@@ -380,14 +380,21 @@ pub const MAX_OBJECTS: usize = futex::MAX_WORDS;
 
 /// Whether this kernel can run [`wait`] on several words: it needs `futex_waitv`, Linux 5.16.
 pub fn supported() -> Result<(), String> {
-    if futex::has_waitv() {
+    #[cfg(windows)]
+    {
         return Ok(());
     }
-    let release = std::fs::read_to_string("/proc/sys/kernel/osrelease")
-        .map_or_else(|_| "unknown".to_owned(), |release| release.trim().to_owned());
-    Err(format!(
-        "Linux 5.16 or later is needed for futex_waitv, which waits on several objects at once; this kernel is {release}"
-    ))
+    #[cfg(not(windows))]
+    {
+        if futex::has_waitv() {
+            return Ok(());
+        }
+        let release = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .map_or_else(|_| "unknown".to_owned(), |release| release.trim().to_owned());
+        Err(format!(
+            "Linux 5.16 or later is needed for futex_waitv, which waits on several objects at once; this kernel is {release}"
+        ))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

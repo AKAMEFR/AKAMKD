@@ -397,9 +397,16 @@ pub fn current_nice() -> i32 {
 /// On Linux `RLIMIT_NICE` is encoded as `ceiling = 20 - nice` for `rlim_cur >= 1`:
 /// `1..=19` map to positive floors `19..=1`, `20` maps to `0`, and `21..=40` map to `-1..=-20`.
 pub fn nice_floor() -> Option<i32> {
-    let (cur, _) = sys::rlimit(libc::RLIMIT_NICE).ok().filter(|&(cur, _)| cur != 0)?;
-    let cur = cur.min(40) as i32;
-    Some((20 - cur).clamp(-20, 19))
+    #[cfg(windows)]
+    {
+        return Some(-20);
+    }
+    #[cfg(not(windows))]
+    {
+        let (cur, _) = sys::rlimit(libc::RLIMIT_NICE).ok().filter(|&(cur, _)| cur != 0)?;
+        let cur = cur.min(40) as i32;
+        Some((20 - cur).clamp(-20, 19))
+    }
 }
 
 /// Lowers the calling thread to `nice` (`setpriority` on its own tid): a higher nice value needs
@@ -446,8 +453,16 @@ pub fn set_timer_slack_ns(ns: u64) -> Option<u64> {
     if ns == 0 {
         return None;
     }
-    sys::set_timer_slack(ns).ok()?;
-    sys::timer_slack().ok()
+    #[cfg(windows)]
+    {
+        // High-resolution WaitableTimerExW in clock.rs already avoids coarse timer slack.
+        Some(ns)
+    }
+    #[cfg(not(windows))]
+    {
+        sys::set_timer_slack(ns).ok()?;
+        sys::timer_slack().ok()
+    }
 }
 
 /// Sets the class of a registered thread that runs title code to the Windows `priority` the title

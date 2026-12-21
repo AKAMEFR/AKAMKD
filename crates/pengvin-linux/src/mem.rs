@@ -37,6 +37,18 @@ fn counter(text: &str, name: &str) -> Option<usize> {
 }
 
 pub fn available() -> usize {
+    #[cfg(windows)]
+    {
+        use std::mem::{size_of, zeroed};
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut st: MEMORYSTATUSEX = unsafe { zeroed() };
+        st.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut st) } != 0 {
+            return st.ullAvailPhys as usize;
+        }
+        return 0;
+    }
+    #[cfg(not(windows))]
     let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let mut free = counter(&info, "MemAvailable:")
         .unwrap_or_default()
@@ -124,6 +136,66 @@ const PROCMAP_VMA_SHARED: u64 = 1 << 3;
 
 /// The mapping holding `at`, else the first one after it, from a kernel that answers for one
 /// (6.11 on). `Unsupported` from an older kernel.
+#[cfg(windows)]
+fn queried_from(at: usize) -> io::Result<Option<KernelMapping>> {
+    use std::mem::{size_of, zeroed};
+    use windows_sys::Win32::System::Memory::{
+        MEM_FREE, MEM_MAPPED, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE, PAGE_EXECUTE_READ,
+        PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_READONLY, PAGE_READWRITE,
+        PAGE_WRITECOPY, VirtualQuery,
+    };
+    let mut cursor = at;
+    loop {
+        let mut mbi: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
+        let got = unsafe {
+            VirtualQuery(
+                cursor as *const core::ffi::c_void,
+                &mut mbi,
+                size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        };
+        if got == 0 || mbi.RegionSize == 0 {
+            return Ok(None);
+        }
+        let start = mbi.BaseAddress as usize;
+        let end = start.saturating_add(mbi.RegionSize);
+        if mbi.State == MEM_FREE {
+            if end <= cursor {
+                return Ok(None);
+            }
+            cursor = end;
+            continue;
+        }
+        let p = mbi.Protect & 0xFF;
+        let mut prot = 0;
+        if matches!(
+            p,
+            PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY
+        ) {
+            prot |= 1; // PROT_READ
+        }
+        if matches!(
+            p,
+            PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY
+        ) {
+            prot |= 2; // PROT_WRITE
+        }
+        if matches!(
+            p,
+            PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY
+        ) {
+            prot |= 4; // PROT_EXEC
+        }
+        return Ok(Some(KernelMapping {
+            range: start..end,
+            prot,
+            shared: mbi.Type == MEM_MAPPED,
+            inode: 0,
+        }));
+    }
+}
+
+#[cfg(unix)]
 fn queried_from(at: usize) -> io::Result<Option<KernelMapping>> {
     use std::os::fd::AsRawFd;
     static MAPS: std::sync::OnceLock<Option<std::fs::File>> = std::sync::OnceLock::new();
