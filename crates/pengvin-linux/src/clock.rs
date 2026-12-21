@@ -13,6 +13,7 @@ fn read(clock: libc::clockid_t) -> Duration {
 
 #[cfg(windows)]
 mod win_clock {
+    use std::cell::Cell;
     use std::sync::OnceLock;
     use std::time::Duration;
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
@@ -27,8 +28,46 @@ mod win_clock {
 
     // Windows FILETIME epoch (1601-01-01) to Unix epoch (1970-01-01) in 100ns ticks.
     const WINDOWS_TO_UNIX_EPOCH_100NS: u64 = 116_444_736_000_000_000;
+    // Spin-wait window for final sub-millisecond frame-pacing accuracy.
+    const SPIN_MARGIN: Duration = Duration::from_micros(150);
 
-    fn qpc_frequency() -> u64 {
+    struct ThreadTimer(Cell<HANDLE>);
+
+    impl ThreadTimer {
+        fn get(&self) -> HANDLE {
+            let h = self.0.get();
+            if !h.is_null() {
+                return h;
+            }
+            // SAFETY: creates an unnamed high-resolution waitable timer owned by this TLS slot.
+            let fresh = unsafe {
+                CreateWaitableTimerExW(
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                    TIMER_ALL_ACCESS,
+                )
+            };
+            self.0.set(fresh);
+            fresh
+        }
+    }
+
+    impl Drop for ThreadTimer {
+        fn drop(&mut self) {
+            let h = self.0.get();
+            if !h.is_null() {
+                // SAFETY: `h` was created by `CreateWaitableTimerExW` and is owned uniquely here.
+                unsafe { CloseHandle(h) };
+            }
+        }
+    }
+
+    thread_local! {
+        static HIGH_RES_TIMER: ThreadTimer = const { ThreadTimer(Cell::new(std::ptr::null_mut())) };
+    }
+
+    pub fn qpc_frequency() -> u64 {
         static FREQ: OnceLock<u64> = OnceLock::new();
         *FREQ.get_or_init(|| {
             let mut f: i64 = 0;
@@ -36,6 +75,14 @@ mod win_clock {
             unsafe { QueryPerformanceFrequency(&mut f) };
             (f as u64).max(1)
         })
+    }
+
+    pub fn qpc_ticks_to_ns(ticks: u64) -> u64 {
+        let freq = qpc_frequency() as u128;
+        let t = ticks as u128;
+        let secs = t / freq;
+        let rem = t % freq;
+        ((secs * 1_000_000_000) + (rem * 1_000_000_000) / freq) as u64
     }
 
     pub fn monotonic() -> Duration {
@@ -58,43 +105,61 @@ mod win_clock {
         unsafe { GetSystemTimePreciseAsFileTime(&mut ft) };
         let ticks = ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64);
         let unix_100ns = ticks.saturating_sub(WINDOWS_TO_UNIX_EPOCH_100NS);
-        Duration::new(unix_100ns / 10_000_000, ((unix_100ns % 10_000_000) * 100) as u32)
+        Duration::new(
+            unix_100ns / 10_000_000,
+            ((unix_100ns % 10_000_000) * 100) as u32,
+        )
     }
 
-    pub fn sleep_high_res(span: Duration) {
-        if span.is_zero() {
+    pub fn sleep_until_monotonic(target: Duration) {
+        let now = monotonic();
+        let Some(rem) = target.checked_sub(now) else {
             return;
+        };
+        if rem > SPIN_MARGIN {
+            let coarse = rem - SPIN_MARGIN;
+            HIGH_RES_TIMER.with(|slot| {
+                let handle = slot.get();
+                if handle.is_null() {
+                    std::thread::sleep(coarse);
+                    return;
+                }
+                let due_100ns = -((coarse.as_nanos() / 100).max(1) as i64);
+                // SAFETY: `handle` is a valid TLS waitable timer handle.
+                unsafe {
+                    let ok = SetWaitableTimerEx(
+                        handle,
+                        &due_100ns,
+                        0,
+                        None,
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        0,
+                    );
+                    if ok != 0 {
+                        WaitForSingleObject(handle, INFINITE);
+                    } else {
+                        std::thread::sleep(coarse);
+                    }
+                }
+            });
         }
-        // High-resolution waitable timer (Windows 10 1803+) avoids 15.6ms timer granularity jitter.
-        // SAFETY: Win32 waitable timer handle lifecycle is scoped to this call.
-        unsafe {
-            let handle: HANDLE = CreateWaitableTimerExW(
-                std::ptr::null(),
-                std::ptr::null(),
-                CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                TIMER_ALL_ACCESS,
-            );
-            if handle.is_null() {
-                std::thread::sleep(span);
-                return;
-            }
-            let due_100ns = -((span.as_nanos() / 100).max(1) as i64);
-            let ok = SetWaitableTimerEx(
-                handle,
-                &due_100ns,
-                0,
-                None,
-                std::ptr::null(),
-                std::ptr::null(),
-                0,
-            );
-            if ok != 0 {
-                WaitForSingleObject(handle, INFINITE);
-            } else {
-                std::thread::sleep(span);
-            }
-            CloseHandle(handle);
+        while monotonic() < target {
+            std::hint::spin_loop();
         }
+    }
+}
+
+/// Converts raw `VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR` ticks into nanoseconds.
+/// On Unix, Vulkan calibrated timestamps already use nanosecond domains, so this returns `ticks`.
+pub fn qpc_ticks_to_ns(ticks: u64) -> u64 {
+    #[cfg(unix)]
+    {
+        ticks
+    }
+    #[cfg(windows)]
+    {
+        win_clock::qpc_ticks_to_ns(ticks)
     }
 }
 
@@ -176,16 +241,11 @@ pub fn sleep_until(deadline: Deadline) {
             Deadline::Never => loop {
                 std::thread::sleep(Duration::from_secs(3_600));
             },
-            Deadline::Monotonic(at) => {
-                let now = monotonic();
-                if let Some(rem) = at.checked_sub(now) {
-                    win_clock::sleep_high_res(rem);
-                }
-            }
+            Deadline::Monotonic(at) => win_clock::sleep_until_monotonic(at),
             Deadline::Realtime(at) => {
                 let now = wall();
                 if let Some(rem) = at.checked_sub(now) {
-                    win_clock::sleep_high_res(rem);
+                    win_clock::sleep_until_monotonic(monotonic().saturating_add(rem));
                 }
             }
         }
