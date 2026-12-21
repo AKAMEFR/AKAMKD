@@ -116,11 +116,37 @@ pub fn day(last: i64, now: i64, date: impl Fn(i64) -> String) -> String {
     if last == 0 {
         return "Never".to_owned();
     }
-    let local_day = |at: i64| {
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        // SAFETY: localtime_r fills `tm` from a valid time.
-        unsafe { libc::localtime_r(&at, &mut tm) };
-        (at + tm.tm_gmtoff).div_euclid(86_400)
+    let local_day = |at: i64| -> i64 {
+        #[cfg(unix)]
+        {
+            let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+            // SAFETY: localtime_r fills `tm` from a valid time.
+            unsafe { libc::localtime_r(&at, &mut tm) };
+            (at + tm.tm_gmtoff).div_euclid(86_400)
+        }
+        #[cfg(windows)]
+        {
+            #[repr(C)]
+            #[derive(Clone, Copy, Default)]
+            struct FileTime {
+                low: u32,
+                high: u32,
+            }
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn FileTimeToLocalFileTime(lpFileTime: *const FileTime, lpLocalFileTime: *mut FileTime) -> i32;
+            }
+            const EPOCH_DIFF: i64 = 11_644_473_600;
+            let ticks = ((at.saturating_add(EPOCH_DIFF)).max(0) as u64).saturating_mul(10_000_000);
+            let utc = FileTime { low: ticks as u32, high: (ticks >> 32) as u32 };
+            let mut local = FileTime::default();
+            if unsafe { FileTimeToLocalFileTime(&utc, &mut local) } != 0 {
+                let local_ticks = ((local.high as u64) << 32) | (local.low as u64);
+                ((local_ticks / 10_000_000) as i64 - EPOCH_DIFF).div_euclid(86_400)
+            } else {
+                at.div_euclid(86_400)
+            }
+        }
     };
     match local_day(now) - local_day(last) {
         0 => "Today".to_owned(),

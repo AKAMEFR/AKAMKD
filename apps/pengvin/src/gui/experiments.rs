@@ -94,6 +94,7 @@ fn date(seconds: Option<u64>, time_only: bool) -> String {
         .and_then(|n| chrono_lite(UNIX_EPOCH + Duration::from_secs(n), time_only))
         .unwrap_or_default()
 }
+#[cfg(unix)]
 fn chrono_lite(at: std::time::SystemTime, time_only: bool) -> Option<String> {
     let seconds = libc::time_t::try_from(at.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()?;
     let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
@@ -113,6 +114,48 @@ fn chrono_lite(at: std::time::SystemTime, time_only: bool) -> Option<String> {
             )
         })
     }
+}
+
+#[cfg(windows)]
+fn chrono_lite(at: std::time::SystemTime, time_only: bool) -> Option<String> {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct SystemTimeWin {
+        year: u16,
+        month: u16,
+        day_of_week: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        milliseconds: u16,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn FileTimeToLocalFileTime(lpFileTime: *const FileTime, lpLocalFileTime: *mut FileTime) -> i32;
+        fn FileTimeToSystemTime(lpFileTime: *const FileTime, lpSystemTime: *mut SystemTimeWin) -> i32;
+    }
+    let secs = at.duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let ticks = secs.checked_add(11_644_473_600)?.checked_mul(10_000_000)?;
+    let utc = FileTime { low: ticks as u32, high: (ticks >> 32) as u32 };
+    let mut local = FileTime::default();
+    let mut st = SystemTimeWin::default();
+    if unsafe { FileTimeToLocalFileTime(&utc, &mut local) } == 0
+        || unsafe { FileTimeToSystemTime(&local, &mut st) } == 0
+    {
+        return None;
+    }
+    Some(if time_only {
+        format!("{:02}:{:02}", st.hour, st.minute)
+    } else {
+        format!("{:04}-{:02}-{:02}", st.year, st.month, st.day)
+    })
 }
 fn dimensions(value: &Value) -> Option<String> {
     let (w, h) = (value.get(0)?.as_u64()?, value.get(1)?.as_u64()?);

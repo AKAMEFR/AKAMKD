@@ -300,6 +300,7 @@ mod tests {
         assert!(!saved.notify_updates());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_change_that_fails_to_save_is_not_saved_by_a_later_one() {
         use std::os::unix::fs::PermissionsExt;

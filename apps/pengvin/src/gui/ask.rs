@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::rc::Rc;
@@ -95,17 +96,20 @@ pub fn open_dialog(args: &[&str], input: &str) -> Option<String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
-    let title = std::process::id() as libc::pid_t;
-    unsafe {
-        dialog.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if libc::getppid() != title {
-                libc::_exit(1);
-            }
-            Ok(())
-        });
+    #[cfg(unix)]
+    {
+        let title = std::process::id() as libc::pid_t;
+        unsafe {
+            dialog.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != title {
+                    libc::_exit(1);
+                }
+                Ok(())
+            });
+        }
     }
     let ran = dialog.spawn().and_then(|mut child| {
         // The dialog reads all of its input before it opens, and prints only once it closes. One that ends
