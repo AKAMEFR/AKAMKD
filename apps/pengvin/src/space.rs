@@ -409,6 +409,7 @@ mod tests {
             .collect()
     }
 
+    #[cfg(unix)]
     #[test]
     fn old_logs_go_and_the_newest_run_the_last_links_and_other_files_stay() {
         let folder = tempfile::tempdir().unwrap();
@@ -539,6 +540,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_linked_folder_inside_the_target_refuses_the_cleanup() {
         let target = tempfile::tempdir().unwrap();
@@ -562,6 +564,7 @@ mod tests {
         assert!(no_links_above(&through_link, target.path()).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_listed_folder_counts_what_it_holds_once_without_following_links() {
         let target = tempfile::tempdir().unwrap();

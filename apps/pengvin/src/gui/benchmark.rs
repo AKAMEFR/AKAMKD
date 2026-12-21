@@ -347,6 +347,7 @@ pub(super) fn history(dir: &Path) -> Vec<Row> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     use super::{

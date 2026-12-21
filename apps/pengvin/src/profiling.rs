@@ -606,20 +606,23 @@ pub fn run(cli: Cli) -> Result<ExitCode> {
 pub fn attach(fd: i32) -> Result<()> {
     let options = pengvin_probe::Options { expand: crate::settings::get().profiling.expand.clone() };
     pengvin_probe::attach(fd, options).map_err(|why| anyhow!("the probes: {why}"))?;
-    let exe = std::fs::read_link("/proc/self/exe")?;
-    let symbols = pengvin_profile::symbols::Elf::load(&exe);
-    let maps = std::fs::read_to_string("/proc/self/maps")?;
-    let exe = exe.to_string_lossy();
-    let bias = maps.lines().filter(|line| line.ends_with(&*exe)).find_map(|line| {
-        let mut fields = line.split_ascii_whitespace();
-        let (start, _) = fields.next()?.split_once('-')?;
-        fields.next()?.contains('x').then_some(())?;
-        let offset = u64::from_str_radix(fields.next()?, 16).ok()?;
-        symbols.as_ref()?.bias(u64::from_str_radix(start, 16).ok()?, offset)
-    });
-    pengvin_gpu::probe_boundaries(&|address| {
-        let (_, name) = symbols.as_ref()?.find((address as u64).wrapping_sub(bias?))?;
-        Some(pengvin_profile::symbols::boundary(&name))
-    });
+    #[cfg(unix)]
+    {
+        let exe = std::fs::read_link("/proc/self/exe")?;
+        let symbols = pengvin_profile::symbols::Elf::load(&exe);
+        let maps = std::fs::read_to_string("/proc/self/maps")?;
+        let exe = exe.to_string_lossy();
+        let bias = maps.lines().filter(|line| line.ends_with(&*exe)).find_map(|line| {
+            let mut fields = line.split_ascii_whitespace();
+            let (start, _) = fields.next()?.split_once('-')?;
+            fields.next()?.contains('x').then_some(())?;
+            let offset = u64::from_str_radix(fields.next()?, 16).ok()?;
+            symbols.as_ref()?.bias(u64::from_str_radix(start, 16).ok()?, offset)
+        });
+        pengvin_gpu::probe_boundaries(&|address| {
+            let (_, name) = symbols.as_ref()?.find((address as u64).wrapping_sub(bias?))?;
+            Some(pengvin_profile::symbols::boundary(&name))
+        });
+    }
     Ok(())
 }
