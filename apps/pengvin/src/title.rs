@@ -1275,6 +1275,7 @@ fn absent_title_dlls(imported: &[&str], mapped: &[&str], missing: &[&str]) -> Ve
 }
 
 fn stack_bounds() -> (usize, usize) {
+    #[cfg(unix)]
     // SAFETY: reads this thread's own attributes into a zeroed struct, then frees them.
     unsafe {
         let mut attr: libc::pthread_attr_t = std::mem::zeroed();
@@ -1285,6 +1286,17 @@ fn stack_bounds() -> (usize, usize) {
         libc::pthread_attr_getstack(&attr, &mut addr, &mut size);
         libc::pthread_attr_destroy(&mut attr);
         (addr as usize, addr as usize + size)
+    }
+    #[cfg(windows)]
+    // SAFETY: kernel32 fills the current thread's exact low/high stack bounds.
+    unsafe {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentThreadStackLimits(low: *mut usize, high: *mut usize);
+        }
+        let (mut low, mut high) = (0usize, 0usize);
+        GetCurrentThreadStackLimits(&mut low, &mut high);
+        (low, high)
     }
 }
 

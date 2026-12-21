@@ -4,6 +4,7 @@ mod vdf;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -19,7 +20,7 @@ pub enum Target {
 impl Target {
     fn name(self) -> &'static str {
         match self {
-            Self::Launcher => "PengVIn Launcher",
+            Self::Launcher => "AKAMKD Launcher",
             Self::Title => "Grand Theft Auto VI",
         }
     }
@@ -153,7 +154,7 @@ impl Shortcut {
                 .truncate(false)
                 .open(config.join("pengvin-shortcuts.lock"))?;
             lock.try_lock()
-                .context("Another PengVIn window is adding a Steam shortcut")?;
+                .context("Another AKAMKD window is adding a Steam shortcut")?;
             let path = config.join("shortcuts.vdf");
             let original = read_optional(&path)?;
             let (bytes, appid) = self
@@ -292,14 +293,27 @@ fn quote(text: &str) -> Result<String> {
 
 fn configs(home: &Path) -> Result<Vec<PathBuf>> {
     let mut configs = vec![];
-    for root in [
+    let mut roots: Vec<PathBuf> = [
         ".local/share/Steam/userdata",
         ".steam/root/userdata",
         ".steam/steam/userdata",
         ".var/app/com.valvesoftware.Steam/.local/share/Steam/userdata",
         "snap/steam/common/.local/share/Steam/userdata",
-    ] {
-        let entries = match fs::read_dir(home.join(root)) {
+    ]
+    .into_iter()
+    .map(|r| home.join(r))
+    .collect();
+    #[cfg(windows)]
+    {
+        for var in ["PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"] {
+            if let Some(base) = std::env::var_os(var) {
+                roots.push(PathBuf::from(base).join("Steam").join("userdata"));
+            }
+        }
+        roots.push(PathBuf::from(r"C:\Steam\userdata"));
+    }
+    for root in roots {
+        let entries = match fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == ErrorKind::NotFound => continue,
             Err(error) => return Err(error.into()),
@@ -323,15 +337,32 @@ fn configs(home: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn steam_closed() -> Result<()> {
-    let uid = fs::metadata("/proc/self")?.uid();
-    for process in fs::read_dir("/proc")? {
-        let process = process?;
-        if process.metadata().is_ok_and(|m| m.uid() == uid)
-            && fs::read(process.path().join("comm")).is_ok_and(|name| name == b"steam\n")
+    #[cfg(unix)]
+    {
+        let uid = fs::metadata("/proc/self")?.uid();
+        for process in fs::read_dir("/proc")? {
+            let process = process?;
+            if process.metadata().is_ok_and(|m| m.uid() == uid)
+                && fs::read(process.path().join("comm")).is_ok_and(|name| name == b"steam\n")
+            {
+                anyhow::bail!(
+                    "Exit Steam before adding a shortcut, then reopen it to see your library"
+                );
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(out) = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq steam.exe", "/NH"])
+            .output()
         {
-            anyhow::bail!(
-                "Exit Steam before adding a shortcut, then reopen it to see your library"
-            );
+            let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+            if text.contains("steam.exe") {
+                anyhow::bail!(
+                    "Exit Steam before adding a shortcut, then reopen it to see your library"
+                );
+            }
         }
     }
     Ok(())

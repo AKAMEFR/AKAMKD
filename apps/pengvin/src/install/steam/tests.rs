@@ -203,6 +203,7 @@ fn both_shortcuts_install_distinct_artwork_and_keep_a_backup() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn steam_accounts_are_deduplicated_and_flatpak_and_snap_are_found() {
     let home = tempfile::tempdir().unwrap();
