@@ -7,12 +7,15 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(windows)]
+use object::read::pe::PeFile64;
 use object::read::{ReadCache, elf::ElfFile64};
 use object::{Architecture, Object, ObjectKind, ObjectSymbol, SymbolKind};
 use pengvin_core::paths;
@@ -530,8 +533,8 @@ impl CatalogSnapshot {
 fn builtin_label(source: SourceKind) -> String {
     match source {
         SourceKind::GitHub => "GitHub".to_owned(),
-        SourceKind::Radicle => format!("PengVIn catalog · rad:{RADICLE_RID}"),
-        SourceKind::GtaHub => format!("PengVIn catalog · {}/{GTAHUB_REPOSITORY}", sources::GTAHUB_HOST),
+        SourceKind::Radicle => format!("AKAMKD catalog · rad:{RADICLE_RID}"),
+        SourceKind::GtaHub => format!("AKAMKD catalog · {}/{GTAHUB_REPOSITORY}", sources::GTAHUB_HOST),
     }
 }
 
@@ -1566,7 +1569,7 @@ fn check_install_ownership(mods_root: &Path, item: &CatalogMod) -> Result<()> {
         );
         if dest.join(BUILTIN_MARK).is_file() {
             bail!(
-                "{} is managed by PengVIn's built-in mods and cannot be overwritten by the Mod Browser.",
+                "{} is managed by AKAMKD's built-in mods and cannot be overwritten by the Mod Browser.",
                 item.name
             );
         }
@@ -1579,7 +1582,7 @@ fn check_install_ownership(mods_root: &Path, item: &CatalogMod) -> Result<()> {
             && record.origin != item.origin_key
         {
             let from = |key: &str| {
-                if key.is_empty() { "PengVIn's catalog".to_owned() } else { key.to_owned() }
+                if key.is_empty() { "AKAMKD's catalog".to_owned() } else { key.to_owned() }
             };
             bail!(
                 "{} is installed from {}, not {}. Remove it first to install this one.",
@@ -1602,29 +1605,48 @@ fn check_install_ownership(mods_root: &Path, item: &CatalogMod) -> Result<()> {
     Ok(())
 }
 
-/// Validates that `path` is a genuine Linux x86-64 ELF shared object exporting a PengVIn entry point.
+fn is_mod_entry_symbol(name: &str) -> bool {
+    matches!(
+        name,
+        "pengvin_mod_entry" | "pengvin_mod_v2" | "pengvin_mod_v1" | "villain_wear_addon_v1"
+    )
+}
+
+/// Validates that `path` is a genuine x86-64 native mod library (Windows PE DLL on Windows,
+/// Linux ELF `.so` on Unix) exporting an AKAMKD/PengVIn entry point.
 fn verify_elf_mod(path: &Path) -> Result<()> {
     let file = File::open(path).with_context(|| path.display().to_string())?;
     let info = file.metadata()?;
     ensure!(info.is_file() && info.len() <= MAX_ARCHIVE_BYTES, "invalid mod library size");
     let bytes = ReadCache::new(file);
+    #[cfg(windows)]
+    {
+        if let Ok(pe) = PeFile64::parse(&bytes) {
+            ensure!(
+                pe.architecture() == Architecture::X86_64 && pe.kind() == ObjectKind::Dynamic,
+                "prebuilt library must be a Windows x86-64 DLL"
+            );
+            let exports = pe.exports().context("reading PE export table")?;
+            let has_entry = exports
+                .iter()
+                .filter_map(|exp| std::str::from_utf8(exp.name()).ok())
+                .any(is_mod_entry_symbol);
+            ensure!(has_entry, "prebuilt library does not export an AKAMKD mod entry point");
+            return Ok(());
+        }
+    }
     let elf = ElfFile64::<object::LittleEndian, _>::parse(&bytes)
-        .context("prebuilt library is not a valid Linux x86-64 ELF shared object")?;
+        .context("prebuilt library is not a valid x86-64 ELF shared object (or Windows PE DLL)")?;
     ensure!(
         elf.architecture() == Architecture::X86_64 && elf.kind() == ObjectKind::Dynamic,
-        "prebuilt library must be a Linux x86-64 shared object"
+        "prebuilt library must be an x86-64 shared object"
     );
     let has_entry = elf
         .dynamic_symbols()
         .filter(|sym| sym.is_definition() && sym.is_global() && sym.kind() == SymbolKind::Text)
         .filter_map(|sym| sym.name().ok())
-        .any(|name| {
-            matches!(
-                name,
-                "pengvin_mod_entry" | "pengvin_mod_v2" | "pengvin_mod_v1" | "villain_wear_addon_v1"
-            )
-        });
-    ensure!(has_entry, "prebuilt library does not export a PengVIn mod entry point");
+        .any(is_mod_entry_symbol);
+    ensure!(has_entry, "prebuilt library does not export an AKAMKD mod entry point");
     Ok(())
 }
 
@@ -2162,7 +2184,7 @@ pub(crate) fn stage_package(
             .with_context(|| manifest_src.display().to_string())?;
         let staged_lib = staging.join(&item.library);
         fs::copy(library_path, &staged_lib).with_context(|| library_path.display().to_string())?;
-        verify_elf_mod(&staged_lib).with_context(|| format!("{} did not build a PengVIn mod", item.name))?;
+        verify_elf_mod(&staged_lib).with_context(|| format!("{} did not build an AKAMKD mod", item.name))?;
         let record = InstalledRecord {
             id: item.id.clone(),
             version: item.version.clone(),
@@ -2207,6 +2229,69 @@ impl Provenance<'static> {
 /// Acquires an exclusive advisory lock file for browser builds/installs.
 struct BuildLock(File);
 
+#[cfg(windows)]
+mod win_lock {
+    use std::ffi::c_void;
+    use std::fs::File;
+    use std::os::windows::io::AsRawHandle;
+
+    const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x0000_0002;
+
+    #[repr(C)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        h_event: *mut c_void,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LockFileEx(
+            h_file: *mut c_void,
+            dw_flags: u32,
+            dw_reserved: u32,
+            n_number_of_bytes_to_lock_low: u32,
+            n_number_of_bytes_to_lock_high: u32,
+            lp_overlapped: *mut Overlapped,
+        ) -> i32;
+        fn UnlockFileEx(
+            h_file: *mut c_void,
+            dw_reserved: u32,
+            n_number_of_bytes_to_unlock_low: u32,
+            n_number_of_bytes_to_unlock_high: u32,
+            lp_overlapped: *mut Overlapped,
+        ) -> i32;
+    }
+
+    pub(super) fn lock_exclusive(file: &File) -> bool {
+        let mut overlapped = Overlapped {
+            internal: 0,
+            internal_high: 0,
+            offset: 0,
+            offset_high: 0,
+            h_event: std::ptr::null_mut(),
+        };
+        // SAFETY: `file` owns a valid Win32 file handle and `overlapped` is a valid stack struct.
+        unsafe { LockFileEx(file.as_raw_handle().cast(), LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &mut overlapped) != 0 }
+    }
+
+    pub(super) fn unlock(file: &File) {
+        let mut overlapped = Overlapped {
+            internal: 0,
+            internal_high: 0,
+            offset: 0,
+            offset_high: 0,
+            h_event: std::ptr::null_mut(),
+        };
+        // SAFETY: `file` is still open during `Drop`; unlocking a previously locked range is safe.
+        unsafe {
+            let _ = UnlockFileEx(file.as_raw_handle().cast(), 0, 1, 0, &mut overlapped);
+        }
+    }
+}
+
 impl BuildLock {
     fn acquire(dir: &Path) -> Result<Self> {
         fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
@@ -2217,20 +2302,32 @@ impl BuildLock {
             .write(true)
             .open(&path)
             .with_context(|| path.display().to_string())?;
-        // SAFETY: `file` is an open file descriptor owned by `BuildLock`; `flock` takes a valid fd
-        // and advisory lock flags with no pointer dereferences.
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-        ensure!(rc == 0, "could not lock {}: {}", path.display(), io::Error::last_os_error());
+        #[cfg(unix)]
+        let ok = {
+            // SAFETY: `file` is an open file descriptor owned by `BuildLock`; `flock` takes a valid fd
+            // and advisory lock flags with no pointer dereferences.
+            unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) == 0 }
+        };
+        #[cfg(windows)]
+        let ok = win_lock::lock_exclusive(&file);
+        ensure!(ok, "could not lock {}: {}", path.display(), io::Error::last_os_error());
         Ok(Self(file))
     }
 }
 
 impl Drop for BuildLock {
     fn drop(&mut self) {
-        // SAFETY: `self.0` is still open until after `Drop::drop` returns; unlocking an advisory
-        // flock on a valid owned fd is always safe.
-        unsafe {
-            libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
+        #[cfg(unix)]
+        {
+            // SAFETY: `self.0` is still open until after `Drop::drop` returns; unlocking an advisory
+            // flock on a valid owned fd is always safe.
+            unsafe {
+                libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
+            }
+        }
+        #[cfg(windows)]
+        {
+            win_lock::unlock(&self.0);
         }
     }
 }
@@ -3158,12 +3255,15 @@ mod tests {
         fs::remove_file(mods_root.join("libvise.so")).unwrap();
 
         // Symlinked mod folder must never be followed or deleted by `remove_mod`.
-        let outside = tmp.path().join("outside");
-        fs::create_dir_all(&outside).unwrap();
-        fs::write(outside.join("important.txt"), "keep").unwrap();
-        std::os::unix::fs::symlink(&outside, mods_root.join("vise")).unwrap();
-        assert!(remove_mod(&mods_root, "vise").unwrap_err().to_string().contains("symlink"));
-        assert!(outside.join("important.txt").is_file());
+        #[cfg(unix)]
+        {
+            let outside = tmp.path().join("outside");
+            fs::create_dir_all(&outside).unwrap();
+            fs::write(outside.join("important.txt"), "keep").unwrap();
+            std::os::unix::fs::symlink(&outside, mods_root.join("vise")).unwrap();
+            assert!(remove_mod(&mods_root, "vise").unwrap_err().to_string().contains("symlink"));
+            assert!(outside.join("important.txt").is_file());
+        }
     }
 
     #[test]

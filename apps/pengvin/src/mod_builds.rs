@@ -12,7 +12,10 @@ mod spotify;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -59,7 +62,7 @@ pub static SPECS: [Spec; 5] = [
     Spec {
         id: "cheat-menu",
         name: "Cheat Menu",
-        author: "PengVIn",
+        author: "AKAMKD",
         description: "F11, or Down and Y on a controller, opens player, vehicle, teleport, weather and world options in the title.",
         icon: include_bytes!("../../../mods/cheat-menu/icon.svg"),
         package: "cheat-menu",
@@ -123,7 +126,7 @@ pub static SPECS: [Spec; 5] = [
     Spec {
         id: "radio-volume",
         name: "Radio volume",
-        author: "PengVIn",
+        author: "AKAMKD",
         description: "G, or Y on a controller, in the radio wheel sets the volume of the car radio and the headphones.",
         icon: include_bytes!("../../../mods/radio-volume/icon.svg"),
         package: "radio-volume",
@@ -258,8 +261,8 @@ impl Source {
 
     pub fn verified(root: PathBuf) -> Result<Self> {
         let head = git(&root, &["rev-parse", "HEAD"])
-            .map_err(|_| anyhow::anyhow!("PengVIn's source checkout is missing. Update PengVIn, then try again."))?;
-        ensure!(head.trim() == crate::revision::COMMIT, "PengVIn's source checkout holds another build. Update PengVIn, then try again.");
+            .map_err(|_| anyhow::anyhow!("AKAMKD's source checkout is missing. Update AKAMKD, then try again."))?;
+        ensure!(head.trim() == crate::revision::COMMIT, "AKAMKD's source checkout holds another build. Update AKAMKD, then try again.");
         Ok(Self::installer(root))
     }
 
@@ -286,7 +289,7 @@ impl Source {
                 store: None,
             });
         }
-        bail!("This PengVIn has no source checkout to build mods from.")
+        bail!("This AKAMKD has no source checkout to build mods from.")
     }
 
     /// Whether the checkout has `spec`'s crate.
@@ -320,11 +323,11 @@ impl Source {
     /// one. A development build leaves that folder alone: what it builds would load there.
     fn refuses_beside(&self, spec: &Spec, mods: &Path, installed: Option<&Path>) -> Option<String> {
         if !self.has(spec) {
-            return Some(format!("This PengVIn's source has no {}.", spec.name));
+            return Some(format!("This AKAMKD's source has no {}.", spec.name));
         }
         let same = |a: &Path, b: &Path| a == b || fs::canonicalize(a).is_ok_and(|a| fs::canonicalize(b).is_ok_and(|b| a == b));
         (self.store.is_none() && installed.is_some_and(|installed| same(mods, installed)))
-            .then(|| "To build these mods, pick another Mods folder in Settings: this one belongs to your installed PengVIn.".to_owned())
+            .then(|| "To build these mods, pick another Mods folder in Settings: this one belongs to your installed AKAMKD.".to_owned())
     }
 
     fn folder(&self, spec: &Spec) -> PathBuf {
@@ -589,11 +592,59 @@ pub(crate) fn lock() -> Result<File> {
     fs::create_dir_all(&home).with_context(|| home.display().to_string())?;
     let path = home.join("update.lock");
     let file = OpenOptions::new().append(true).create(true).open(&path).with_context(|| path.display().to_string())?;
-    // SAFETY: the descriptor is open for as long as `file` lives; the lock goes with it.
-    let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+    let taken = try_lock_exclusive(&file);
     ensure!(taken, "An update is running. Try again when it finishes.");
     Ok(file)
 }
+#[cfg(unix)]
+fn try_lock_exclusive(file: &File) -> bool {
+    // SAFETY: the descriptor is open for as long as `file` lives; the lock goes with it.
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
+}
+
+#[cfg(windows)]
+fn try_lock_exclusive(file: &File) -> bool {
+    const LOCKFILE_FAIL_IMMEDIATELY: u32 = 0x0000_0001;
+    const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x0000_0002;
+    #[repr(C)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        h_event: *mut std::ffi::c_void,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LockFileEx(
+            h_file: *mut std::ffi::c_void,
+            dw_flags: u32,
+            dw_reserved: u32,
+            n_number_of_bytes_to_lock_low: u32,
+            n_number_of_bytes_to_lock_high: u32,
+            lp_overlapped: *mut Overlapped,
+        ) -> i32;
+    }
+    let mut overlapped = Overlapped {
+        internal: 0,
+        internal_high: 0,
+        offset: 0,
+        offset_high: 0,
+        h_event: std::ptr::null_mut(),
+    };
+    // SAFETY: `file` owns a valid Win32 file handle and `overlapped` is a valid stack struct.
+    unsafe {
+        LockFileEx(
+            file.as_raw_handle().cast(),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            1,
+            0,
+            &mut overlapped,
+        ) != 0
+    }
+}
+
 
 fn git(root: &Path, args: &[&str]) -> Result<String> {
     let mut git = Command::new("git");
@@ -615,21 +666,35 @@ pub(crate) fn search_path() -> OsString {
     std::env::join_paths(folders).unwrap_or_default()
 }
 
-/// The C++ compiler a build runs: `CXX`'s program, else `c++`.
+/// The C++ compiler a build runs: `CXX`'s program, else `cl.exe` on Windows / `c++` on Unix.
 fn compiler() -> String {
-    std::env::var("CXX").ok().and_then(|cxx| cxx.split_whitespace().next().map(str::to_owned)).unwrap_or_else(|| "c++".to_owned())
+    std::env::var("CXX")
+        .ok()
+        .and_then(|cxx| cxx.split_whitespace().next().map(str::to_owned))
+        .unwrap_or_else(|| {
+            if cfg!(windows) { "cl.exe".to_owned() } else { "c++".to_owned() }
+        })
 }
 
 /// Why `spec` can't be built without the C++ compiler `cxx`, when it needs one and `path` lacks it.
 fn missing_compiler(spec: &Spec, cxx: &str, path: &OsString) -> Option<String> {
-    (spec.cxx && !on_path(cxx, path)).then(|| format!("{} needs a C++ compiler: install GCC's (g++), then try again.", spec.name))
+    (spec.cxx && !on_path(cxx, path)).then(|| {
+        if cfg!(windows) {
+            format!("{} needs a C++ compiler: install Visual Studio Build Tools (MSVC), then try again.", spec.name)
+        } else {
+            format!("{} needs a C++ compiler: install GCC's (g++), then try again.", spec.name)
+        }
+    })
 }
 
 fn on_path(program: &str, path: &OsString) -> bool {
-    if program.contains('/') {
+    if program.contains('/') || (cfg!(windows) && program.contains('\\')) {
         return Path::new(program).is_file();
     }
-    std::env::split_paths(path).any(|folder| folder.join(program).is_file())
+    std::env::split_paths(path).any(|folder| {
+        folder.join(program).is_file()
+            || (cfg!(windows) && !program.ends_with(".exe") && folder.join(format!("{program}.exe")).is_file())
+    })
 }
 
 /// The last line of a cargo log that says what failed.
@@ -927,6 +992,7 @@ mod tests {
         assert!(!old_package.join(MARK).exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn spotify_placement_does_not_follow_a_package_symlink_or_a_leftover_partial_file() {
         let checkout = Checkout::new(&[SPOTIFY]);
@@ -1037,9 +1103,12 @@ mod tests {
         assert_eq!(read(&folder.join(legacy.library)).as_deref(), Some("old library"));
 
         write(&folder.join("legacy-signature"), "recognized");
-        fs::create_dir_all(&checkout.other).unwrap();
-        std::os::unix::fs::symlink(&folder, checkout.other.join(legacy.id)).unwrap();
-        assert!(checkout.source.place(&legacy, &built, &checkout.other).is_err());
+        #[cfg(unix)]
+        {
+            fs::create_dir_all(&checkout.other).unwrap();
+            std::os::unix::fs::symlink(&folder, checkout.other.join(legacy.id)).unwrap();
+            assert!(checkout.source.place(&legacy, &built, &checkout.other).is_err());
+        }
         checkout.source.place(&legacy, &built, &checkout.mods).unwrap();
         assert_eq!(read(&folder.join(legacy.library)).as_deref(), Some("new library"));
         assert!(folder.join(MARK).is_file());

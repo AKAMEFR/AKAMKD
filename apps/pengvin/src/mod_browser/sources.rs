@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -667,22 +668,30 @@ fn clear_interrupted_git(checkout: &Path) {
 /// Stops `child` and every process it started (git runs `git-remote-https`, which holds the
 /// connection): first asking, so git removes its lock files, then by force.
 fn stop_group(child: &mut Child) {
-    let Ok(group) = i32::try_from(child.id()).map(|pid| -pid) else {
+    #[cfg(unix)]
+    {
+        let Ok(group) = i32::try_from(child.id()).map(|pid| -pid) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        };
+        // SAFETY: `kill` takes a process group id and a signal number, with no pointers. The group is
+        // the one `child` leads (spawned with `process_group(0)`), and `child` is not reaped before the
+        // final signal unless it exited, so the id names no unrelated group.
+        unsafe { libc::kill(group, libc::SIGTERM) };
+        let grace = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < grace && matches!(child.try_wait(), Ok(None)) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: as above; a group that is already gone only makes `kill` fail with ESRCH.
+        unsafe { libc::kill(group, libc::SIGKILL) };
+        let _ = child.wait();
+    }
+    #[cfg(not(unix))]
+    {
         let _ = child.kill();
         let _ = child.wait();
-        return;
-    };
-    // SAFETY: `kill` takes a process group id and a signal number, with no pointers. The group is
-    // the one `child` leads (spawned with `process_group(0)`), and `child` is not reaped before the
-    // final signal unless it exited, so the id names no unrelated group.
-    unsafe { libc::kill(group, libc::SIGTERM) };
-    let grace = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < grace && matches!(child.try_wait(), Ok(None)) {
-        std::thread::sleep(Duration::from_millis(20));
     }
-    // SAFETY: as above; a group that is already gone only makes `kill` fail with ESRCH.
-    unsafe { libc::kill(group, libc::SIGKILL) };
-    let _ = child.wait();
 }
 
 /// Runs a git fetch with [`GIT_GUARDS`], stopping it after [`FETCH_TIMEOUT`] or once `cancel` is
@@ -699,14 +708,13 @@ fn fetch_bounded(cwd: &Path, args: &[&str], use_gh_credential: bool, cancel: &At
     if use_gh_credential {
         cmd.args(["-c", "credential.helper=!gh auth git-credential"]);
     }
-    let mut child = cmd
-        .args(args)
-        .process_group(0)
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(stderr.try_clone().context("git")?)
-        .spawn()
-        .context("git")?;
+        .stderr(stderr.try_clone().context("git")?);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = cmd.spawn().context("git")?;
     let deadline = Instant::now() + FETCH_TIMEOUT;
     let status = loop {
         if let Some(status) = child.try_wait().context("git")? {
@@ -1376,6 +1384,7 @@ mod tests {
         assert!(!tmp_pack.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn refuses_symlinks_out_of_the_checkout() {
         let tmp = tempfile::tempdir().unwrap();
