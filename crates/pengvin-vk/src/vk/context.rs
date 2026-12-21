@@ -445,15 +445,22 @@ impl Drop for Pending {
 
 #[cfg(target_os = "linux")]
 fn async_reprojection_loaded() -> bool {
-    unsafe extern "C" fn visit(info: *mut libc::dl_phdr_info, _: usize, _: *mut c_void) -> libc::c_int {
-        let name = unsafe { (*info).dlpi_name };
-        if name.is_null() {
-            return 0;
+    #[cfg(unix)]
+    {
+        unsafe extern "C" fn visit(info: *mut libc::dl_phdr_info, _: usize, _: *mut c_void) -> libc::c_int {
+            let name = unsafe { (*info).dlpi_name };
+            if name.is_null() {
+                return 0;
+            }
+            let path = unsafe { CStr::from_ptr(name) }.to_bytes();
+            i32::from(path.rsplit(|&b| b == b'/').next() == Some(b"libasync_reproj_layer.so"))
         }
-        let path = unsafe { CStr::from_ptr(name) }.to_bytes();
-        i32::from(path.rsplit(|&b| b == b'/').next() == Some(b"libasync_reproj_layer.so"))
+        unsafe { libc::dl_iterate_phdr(Some(visit), std::ptr::null_mut()) != 0 }
     }
-    unsafe { libc::dl_iterate_phdr(Some(visit), std::ptr::null_mut()) != 0 }
+    #[cfg(not(unix))]
+    {
+        false
+    }
 }
 
 #[cfg(not(target_os = "linux"))]

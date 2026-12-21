@@ -1,7 +1,9 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::CStr;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use super::arena::{HostFd, HostPunch};
 use std::sync::Arc;
 use pengvin_probe::{Mutex, MutexGuard};
 
@@ -31,7 +33,7 @@ pub enum CardWaits {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PagesFrom {
-    pub fd: RawFd,
+    pub fd: HostFd,
     /// The pages are buffers of the card driver's: one maps only from its first byte.
     pub card: bool,
 }
@@ -137,13 +139,13 @@ impl Provider {
                 card: true,
             }),
             Self::Arena(memory) => memory.ram().pools.get(&pool).map(|pool| PagesFrom {
-                fd: pool.fd.as_raw_fd(),
+                fd: pool.raw_fd(),
                 card: false,
             }),
         }
     }
 
-    pub(crate) fn memory_fd(&self, memory: VkDeviceMemory, fd: &mut RawFd) -> VkResult {
+    pub(crate) fn memory_fd(&self, memory: VkDeviceMemory, fd: &mut HostFd) -> VkResult {
         match self {
             Self::Driver(driver) => driver.memory_fd(memory, fd),
             Self::Arena(_) => VK_ERROR_FEATURE_NOT_PRESENT,
@@ -292,7 +294,7 @@ impl Driver {
         }
     }
 
-    fn memory_fd(&self, memory: VkDeviceMemory, fd: &mut RawFd) -> VkResult {
+    fn memory_fd(&self, memory: VkDeviceMemory, fd: &mut HostFd) -> VkResult {
         let info = VkMemoryGetFdInfoKHR {
             sType: VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
             pNext: std::ptr::null(),
@@ -303,11 +305,99 @@ impl Driver {
     }
 }
 
+#[cfg(not(unix))]
+struct WinPoolMem {
+    ptr: *mut u8,
+    len: usize,
+}
+
+#[cfg(not(unix))]
+unsafe impl Send for WinPoolMem {}
+#[cfg(not(unix))]
+unsafe impl Sync for WinPoolMem {}
+
+#[cfg(not(unix))]
+impl WinPoolMem {
+    fn alloc(bytes: usize) -> Option<Self> {
+        #[cfg(target_os = "windows")]
+        {
+            const MEM_COMMIT: u32 = 0x1000;
+            const MEM_RESERVE: u32 = 0x2000;
+            const PAGE_READWRITE: u32 = 0x04;
+            unsafe extern "system" {
+                fn VirtualAlloc(
+                    lpAddress: *mut std::ffi::c_void,
+                    dwSize: usize,
+                    flAllocationType: u32,
+                    flProtect: u32,
+                ) -> *mut std::ffi::c_void;
+            }
+            let ptr = unsafe { VirtualAlloc(std::ptr::null_mut(), bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
+            if ptr.is_null() { None } else { Some(Self { ptr: ptr.cast(), len: bytes }) }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let mut buf = vec![0u8; bytes].into_boxed_slice();
+            let ptr = buf.as_mut_ptr();
+            std::mem::forget(buf);
+            Some(Self { ptr, len: bytes })
+        }
+    }
+
+    fn decommit(&self) {
+        #[cfg(target_os = "windows")]
+        {
+            const MEM_DECOMMIT: u32 = 0x4000;
+            unsafe extern "system" {
+                fn VirtualFree(lpAddress: *mut std::ffi::c_void, dwSize: usize, dwFreeType: u32) -> i32;
+            }
+            unsafe { VirtualFree(self.ptr.cast(), self.len, MEM_DECOMMIT) };
+        }
+    }
+}
+
+#[cfg(not(unix))]
+impl Drop for WinPoolMem {
+    fn drop(&mut self) {
+        #[cfg(target_os = "windows")]
+        {
+            const MEM_RELEASE: u32 = 0x8000;
+            unsafe extern "system" {
+                fn VirtualFree(lpAddress: *mut std::ffi::c_void, dwSize: usize, dwFreeType: u32) -> i32;
+            }
+            unsafe { VirtualFree(self.ptr.cast(), 0, MEM_RELEASE) };
+        }
+        #[cfg(not(target_os = "windows"))]
+        unsafe {
+            let _ = Box::from_raw(std::ptr::slice_from_raw_parts_mut(self.ptr, self.len));
+        }
+    }
+}
+
 struct Pool {
+    #[cfg(unix)]
     fd: Arc<OwnedFd>,
+    #[cfg(not(unix))]
+    mem: Arc<WinPoolMem>,
     start: u64,
     bytes: u64,
     grain: u64,
+}
+
+impl Pool {
+    fn raw_fd(&self) -> HostFd {
+        #[cfg(unix)]
+        { self.fd.as_raw_fd() }
+        #[cfg(not(unix))]
+        { -1 }
+    }
+
+    fn punch_handle(&self) -> HostPunch {
+        #[cfg(unix)]
+        { self.fd.clone() }
+        #[cfg(not(unix))]
+        { () }
+    }
 }
 
 struct Ranges<T>(BTreeMap<u64, (u64, T)>);
@@ -389,7 +479,10 @@ struct Shown {
     hosts: Vec<View>,
     made: u64,
     /// The file stays open while any of this arena's pools can be mapped.
+    #[cfg(unix)]
     backing: Option<Arc<OwnedFd>>,
+    #[cfg(not(unix))]
+    backing: Option<()>,
     end: u64,
     cpu_generation: u64,
     card_generation: u64,
@@ -415,6 +508,12 @@ struct PoolWindow {
 }
 
 impl PoolWindow {
+    #[cfg(not(unix))]
+    fn reserve() -> Option<Self> {
+        None
+    }
+
+    #[cfg(unix)]
     fn reserve() -> Option<Self> {
         let base = unsafe {
             libc::mmap(
@@ -441,6 +540,10 @@ impl PoolWindow {
         })
     }
 
+    #[cfg(not(unix))]
+    fn extend(&mut self, _pool: &Pool) {}
+
+    #[cfg(unix)]
     fn extend(&mut self, pool: &Pool) {
         let end = pool.start + pool.bytes;
         if pool.start != self.mapped || end > POOL_WINDOW as u64 {
@@ -501,6 +604,12 @@ impl PoolWindow {
     }
 
     // Only free can punch holes. Cache positive probes until then.
+    #[cfg(not(unix))]
+    fn backed(&self, _start: u64) -> bool {
+        false
+    }
+
+    #[cfg(unix)]
     fn backed(&self, start: u64) -> bool {
         let page = start / PAGE;
         let bits = &self.backed[(page / 64) as usize];
@@ -520,6 +629,7 @@ impl PoolWindow {
 
 impl Drop for PoolWindow {
     fn drop(&mut self) {
+        #[cfg(unix)]
         if self.reserved != 0 {
             unsafe { libc::munmap(self.base as *mut _, self.reserved) };
         }
@@ -599,26 +709,38 @@ impl feed::Title for Shown {
         let Some(pool) = self.pools.get(&pool) else {
             return Ok(false);
         };
-        let offset = pool.file_range(offset, out.len())?;
-        read_full(out, offset, |out, offset| {
-            let offset = libc::off_t::try_from(offset)
-                .ok()
-                .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EOVERFLOW))?;
-            let got = unsafe {
-                libc::pread(
-                    pool.fd.as_raw_fd(),
-                    out.as_mut_ptr().cast(),
-                    out.len(),
-                    offset,
-                )
-            };
-            if got < 0 {
-                Err(std::io::Error::last_os_error())
-            } else {
-                Ok(got as usize)
+        #[cfg(unix)]
+        {
+            let offset = pool.file_range(offset, out.len())?;
+            read_full(out, offset, |out, offset| {
+                let offset = libc::off_t::try_from(offset)
+                    .ok()
+                    .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EOVERFLOW))?;
+                let got = unsafe {
+                    libc::pread(
+                        pool.fd.as_raw_fd(),
+                        out.as_mut_ptr().cast(),
+                        out.len(),
+                        offset,
+                    )
+                };
+                if got < 0 {
+                    Err(std::io::Error::last_os_error())
+                } else {
+                    Ok(got as usize)
+                }
+            })
+            .map(|()| true)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = pool.file_range(offset, out.len())?;
+            let at = usize::try_from(offset).map_err(|_| VK_ERROR_MEMORY_MAP_FAILED)?;
+            unsafe {
+                std::ptr::copy_nonoverlapping(pool.mem.ptr.add(at), out.as_mut_ptr(), out.len());
             }
-        })
-        .map(|()| true)
+            Ok(true)
+        }
     }
 
     fn changed_page_run(
@@ -712,23 +834,35 @@ impl feed::Title for Shown {
         let Some(pool) = self.pools.get(&pool) else {
             return Ok(false);
         };
-        let (mut bytes, mut offset) = (bytes, pool.file_range(offset, bytes.len())?);
-        while !bytes.is_empty() {
-            let at = libc::off_t::try_from(offset).ok().ok_or(VK_ERROR_MEMORY_MAP_FAILED)?;
-            let put = unsafe {
-                libc::pwrite(pool.fd.as_raw_fd(), bytes.as_ptr().cast(), bytes.len(), at)
-            };
-            match put {
-                0 => return Err(VK_ERROR_MEMORY_MAP_FAILED),
-                put if put > 0 => {
-                    offset += put as u64;
-                    bytes = &bytes[put as usize..];
+        #[cfg(unix)]
+        {
+            let (mut bytes, mut offset) = (bytes, pool.file_range(offset, bytes.len())?);
+            while !bytes.is_empty() {
+                let at = libc::off_t::try_from(offset).ok().ok_or(VK_ERROR_MEMORY_MAP_FAILED)?;
+                let put = unsafe {
+                    libc::pwrite(pool.fd.as_raw_fd(), bytes.as_ptr().cast(), bytes.len(), at)
+                };
+                match put {
+                    0 => return Err(VK_ERROR_MEMORY_MAP_FAILED),
+                    put if put > 0 => {
+                        offset += put as u64;
+                        bytes = &bytes[put as usize..];
+                    }
+                    _ if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {}
+                    _ => return Err(VK_ERROR_MEMORY_MAP_FAILED),
                 }
-                _ if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {}
-                _ => return Err(VK_ERROR_MEMORY_MAP_FAILED),
             }
+            Ok(true)
         }
-        Ok(true)
+        #[cfg(not(unix))]
+        {
+            let _ = pool.file_range(offset, bytes.len())?;
+            let at = usize::try_from(offset).map_err(|_| VK_ERROR_MEMORY_MAP_FAILED)?;
+            unsafe {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), pool.mem.ptr.add(at), bytes.len());
+            }
+            Ok(true)
+        }
     }
 
     fn sparse_run(&self, pool: u64, offset: u64, end: u64) -> Option<(bool, u64)> {
@@ -736,39 +870,46 @@ impl feed::Title for Shown {
         if offset >= end || end > pool.bytes {
             return Some((false, end));
         }
-        let Ok(file_start) = libc::off_t::try_from(pool.start + offset) else {
+        #[cfg(not(unix))]
+        {
             return Some((false, end));
-        };
-        // SAFETY: `pool.fd` is an open memfd owned by `self.pools`; every other reader/writer on
-        // this fd uses positional `pread`/`pwrite` or `mmap`, so moving the fd's file offset with
-        // `lseek(SEEK_DATA/SEEK_HOLE)` while holding the `Shown` lock cannot race with them.
-        let found = unsafe { libc::lseek(pool.fd.as_raw_fd(), file_start, libc::SEEK_DATA) };
-        if found < 0 {
-            if std::io::Error::last_os_error().raw_os_error() == Some(libc::ENXIO) {
+        }
+        #[cfg(unix)]
+        {
+            let Ok(file_start) = libc::off_t::try_from(pool.start + offset) else {
+                return Some((false, end));
+            };
+            // SAFETY: `pool.fd` is an open memfd owned by `self.pools`; every other reader/writer on
+            // this fd uses positional `pread`/`pwrite` or `mmap`, so moving the fd's file offset with
+            // `lseek(SEEK_DATA/SEEK_HOLE)` while holding the `Shown` lock cannot race with them.
+            let found = unsafe { libc::lseek(pool.fd.as_raw_fd(), file_start, libc::SEEK_DATA) };
+            if found < 0 {
+                if std::io::Error::last_os_error().raw_os_error() == Some(libc::ENXIO) {
+                    return Some((true, end));
+                }
+                return Some((false, end));
+            }
+            let found = found as u64;
+            if found >= pool.start + end {
                 return Some((true, end));
             }
-            return Some((false, end));
+            let data_at = (found.saturating_sub(pool.start) & !(PAGE - 1)).clamp(offset, end);
+            if data_at > offset {
+                return Some((true, data_at));
+            }
+            // SAFETY: same as above (`pool.fd` is valid and all other accesses are positional/`mmap`).
+            let hole = unsafe { libc::lseek(pool.fd.as_raw_fd(), file_start, libc::SEEK_HOLE) };
+            if hole < 0 {
+                return Some((false, end));
+            }
+            let hole = hole as u64;
+            if hole >= pool.start + end {
+                return Some((false, end));
+            }
+            let min_end = offset.saturating_add(PAGE).min(end);
+            let hole_at = (hole.saturating_sub(pool.start) & !(PAGE - 1)).clamp(min_end, end);
+            Some((false, hole_at))
         }
-        let found = found as u64;
-        if found >= pool.start + end {
-            return Some((true, end));
-        }
-        let data_at = (found.saturating_sub(pool.start) & !(PAGE - 1)).clamp(offset, end);
-        if data_at > offset {
-            return Some((true, data_at));
-        }
-        // SAFETY: same as above (`pool.fd` is valid and all other accesses are positional/`mmap`).
-        let hole = unsafe { libc::lseek(pool.fd.as_raw_fd(), file_start, libc::SEEK_HOLE) };
-        if hole < 0 {
-            return Some((false, end));
-        }
-        let hole = hole as u64;
-        if hole >= pool.start + end {
-            return Some((false, end));
-        }
-        let min_end = offset.saturating_add(PAGE).min(end);
-        let hole_at = (hole.saturating_sub(pool.start) & !(PAGE - 1)).clamp(min_end, end);
-        Some((false, hole_at))
     }
 
     fn piece_of(&self, page: u64) -> Option<(u64, u64)> {
@@ -823,31 +964,56 @@ impl Shown {
         if !grain.is_power_of_two() || grain < PAGE || bytes == 0 || !aligned(bytes) {
             return VK_ERROR_MEMORY_MAP_FAILED;
         }
-        let Some(end) = self
-            .end
-            .checked_add(bytes)
-            .and_then(|end| libc::off_t::try_from(end).ok())
-        else {
-            return VK_ERROR_OUT_OF_HOST_MEMORY;
-        };
-        if self.backing.is_none() {
-            let fd = unsafe { libc::memfd_create(c"pengvin-pools".as_ptr(), libc::MFD_CLOEXEC) };
-            if fd < 0 {
-                return pool_file_error("memfd_create", VK_ERROR_OUT_OF_HOST_MEMORY);
+        #[cfg(unix)]
+        let made = {
+            let Some(end) = self
+                .end
+                .checked_add(bytes)
+                .and_then(|end| libc::off_t::try_from(end).ok())
+            else {
+                return VK_ERROR_OUT_OF_HOST_MEMORY;
+            };
+            if self.backing.is_none() {
+                let fd = unsafe { libc::memfd_create(c"pengvin-pools".as_ptr(), libc::MFD_CLOEXEC) };
+                if fd < 0 {
+                    return pool_file_error("memfd_create", VK_ERROR_OUT_OF_HOST_MEMORY);
+                }
+                self.backing = Some(Arc::new(unsafe { OwnedFd::from_raw_fd(fd) }));
             }
-            self.backing = Some(Arc::new(unsafe { OwnedFd::from_raw_fd(fd) }));
-        }
-        let fd = self.backing.as_ref().unwrap();
-        if unsafe { libc::ftruncate(fd.as_raw_fd(), end) } != 0 {
-            return pool_file_error("ftruncate", VK_ERROR_OUT_OF_HOST_MEMORY);
-        }
-        let made = Pool {
-            fd: fd.clone(),
-            start: self.end,
-            bytes,
-            grain,
+            let fd = self.backing.as_ref().unwrap();
+            if unsafe { libc::ftruncate(fd.as_raw_fd(), end) } != 0 {
+                return pool_file_error("ftruncate", VK_ERROR_OUT_OF_HOST_MEMORY);
+            }
+            let made = Pool {
+                fd: fd.clone(),
+                start: self.end,
+                bytes,
+                grain,
+            };
+            self.end = end as u64;
+            made
         };
-        self.end = end as u64;
+        #[cfg(not(unix))]
+        let made = {
+            let Some(end) = self.end.checked_add(bytes) else {
+                return VK_ERROR_OUT_OF_HOST_MEMORY;
+            };
+            let Ok(size) = usize::try_from(bytes) else {
+                return VK_ERROR_OUT_OF_HOST_MEMORY;
+            };
+            let Some(mem) = WinPoolMem::alloc(size) else {
+                return pool_file_error("VirtualAlloc", VK_ERROR_OUT_OF_HOST_MEMORY);
+            };
+            self.backing = Some(());
+            let made = Pool {
+                mem: Arc::new(mem),
+                start: self.end,
+                bytes,
+                grain,
+            };
+            self.end = end;
+            made
+        };
         self.made += 1;
         if made.start == 0 {
             self.window = PoolWindow::reserve();
@@ -918,20 +1084,27 @@ impl Shown {
         }
         // The table has closed this pool's CPU mappings, and the card shows none of it.
         // Drop only its pages; neighbours in the same file must keep their bytes.
-        let discard = if punch {
-            unsafe {
-                libc::fallocate(
-                    made.fd.as_raw_fd(),
-                    libc::FALLOC_FL_PUNCH_HOLE | libc::FALLOC_FL_KEEP_SIZE,
-                    made.start as libc::off_t,
-                    made.bytes as libc::off_t,
-                )
+        #[cfg(unix)]
+        {
+            let discard = if punch {
+                unsafe {
+                    libc::fallocate(
+                        made.fd.as_raw_fd(),
+                        libc::FALLOC_FL_PUNCH_HOLE | libc::FALLOC_FL_KEEP_SIZE,
+                        made.start as libc::off_t,
+                        made.bytes as libc::off_t,
+                    )
+                }
+            } else {
+                0
+            };
+            if discard != 0 {
+                return pool_file_error("fallocate(PUNCH_HOLE)", VK_ERROR_MEMORY_MAP_FAILED);
             }
-        } else {
-            0
-        };
-        if discard != 0 {
-            return pool_file_error("fallocate(PUNCH_HOLE)", VK_ERROR_MEMORY_MAP_FAILED);
+        }
+        #[cfg(not(unix))]
+        if punch {
+            made.mem.decommit();
         }
         if let Some(window) = &self.window {
             window.forget(made);
@@ -1062,7 +1235,7 @@ impl ArenaMemory {
                     None
                 }
             };
-            let file = self.ram().pools.get(&pool).map(|made| (made.fd.clone(), made.start));
+            let file = self.ram().pools.get(&pool).map(|made| (made.punch_handle(), made.start));
             if self.arena.hide_from_host(at, after, file) {
                 punch = false;
             } else {
@@ -1088,9 +1261,9 @@ impl ArenaMemory {
             if ram.card.covered(at, end) {
                 return Err(VK_ERROR_MEMORY_MAP_FAILED);
             }
-            (made.fd.clone(), made.start)
+            (made.raw_fd(), made.start)
         };
-        self.arena.show_from_host(at, len, fd.as_raw_fd(), start)?;
+        self.arena.show_from_host(at, len, fd, start)?;
         let mut ram = self.ram();
         ram.hosts.push(View {
             at,
