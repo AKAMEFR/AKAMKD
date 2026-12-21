@@ -124,8 +124,14 @@ impl Channel {
         if (slot as usize) >= MAX_CLIP_SLOTS {
             return false;
         }
-        use std::os::unix::ffi::OsStrExt;
-        if !std::path::Path::new(std::ffi::OsStr::from_bytes(path.to_bytes())).is_file() {
+        #[cfg(unix)]
+        let exists = {
+            use std::os::unix::ffi::OsStrExt;
+            std::path::Path::new(std::ffi::OsStr::from_bytes(path.to_bytes())).is_file()
+        };
+        #[cfg(not(unix))]
+        let exists = path.to_str().is_ok_and(|p| std::path::Path::new(p).is_file());
+        if !exists {
             return false;
         }
         let Some((rate, channels, samples)) = decode(path) else {

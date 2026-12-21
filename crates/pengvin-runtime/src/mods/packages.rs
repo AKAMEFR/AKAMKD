@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -562,8 +563,15 @@ fn legacy_library(dir: &Path) -> Option<PathBuf> {
 }
 
 fn read_manifest(path: &Path) -> std::io::Result<String> {
-    let mut file = OpenOptions::new().read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(std::io::Error::other("symlinked mod.toml is not allowed"));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let mut file = opts.open(path)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::other("mod.toml must be a regular file"));
     }
@@ -687,6 +695,7 @@ fn resolve_dependencies(all: &mut [DiscoveredMod]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     use super::*;

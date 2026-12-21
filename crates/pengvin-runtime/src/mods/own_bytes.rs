@@ -3,7 +3,33 @@
 //! over them since changes nothing. The file is opened at the first call; plain play pays nothing.
 
 use std::fs::File;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
+
+fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let _ = &mut offset;
+        file.read_exact_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        while !buf.is_empty() {
+            match file.seek_read(buf, offset) {
+                Ok(0) => return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "unexpected EOF")),
+                Ok(n) => {
+                    buf = &mut buf[n..];
+                    offset += n as u64;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+}
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -82,7 +108,7 @@ impl Image {
             .ok()?;
         let length = file.metadata().ok()?.len();
         let mut headers = vec![0; HEADER_PROBE.min(length as usize)];
-        file.read_exact_at(&mut headers, 0).ok()?;
+        read_exact_at(&file, &mut headers, 0).ok()?;
         let stamp = layout::file_header_offset(&headers)?.checked_add(FILE_HEADER_TIME_DATE_STAMP)?;
         if layout::read_u32(&headers, stamp)? != title.timestamp {
             tracing::warn!(path = %title.path.display(), "mods: the title's executable changed since it was mapped; its own bytes are not answered");
@@ -123,7 +149,7 @@ impl Image {
         for s in std::iter::once(&header).chain(&self.sections) {
             let (from, to) = (rva.max(s.rva), end.min(s.rva + s.len));
             if from < to {
-                self.file.read_exact_at(&mut out[from - rva..to - rva], s.file_offset + (from - s.rva) as u64)?;
+                read_exact_at(&self.file, &mut out[from - rva..to - rva], s.file_offset + (from - s.rva) as u64)?;
             }
         }
         Ok(())

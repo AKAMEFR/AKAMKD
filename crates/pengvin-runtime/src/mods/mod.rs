@@ -2277,12 +2277,18 @@ static MODS: OnceLock<ModRuntime> = OnceLock::new();
 
 fn library_copy(path: &Path) -> std::io::Result<Option<tempfile::NamedTempFile>> {
     use std::io::{self, ErrorKind, Read};
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
 
-    let source = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    #[cfg(not(unix))]
+    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(io::Error::from(ErrorKind::InvalidInput));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let source = opts.open(path)?;
     let before = source.metadata()?;
     if !before.is_file() {
         return Err(io::Error::from(ErrorKind::InvalidInput));

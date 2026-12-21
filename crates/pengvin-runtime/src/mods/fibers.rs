@@ -28,10 +28,78 @@ pub(super) unsafe extern "C" fn cancel_ffi(ctx: usize, handle: u64) -> bool {
         .is_some_and(|c| c.session.fibers.unregister(ctx, Handle::from_u64(handle)))
 }
 
+#[cfg(unix)]
 fn page_size() -> usize {
     // SAFETY: querying `_SC_PAGESIZE` is thread-safe and has no preconditions.
     let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
     if size > 0 { size as usize } else { 4096 }
+}
+
+#[cfg(windows)]
+fn page_size() -> usize {
+    #[repr(C)]
+    struct SystemInfo {
+        oem_id: u32,
+        page_size: u32,
+        min_app_addr: *mut std::ffi::c_void,
+        max_app_addr: *mut std::ffi::c_void,
+        active_processor_mask: usize,
+        number_of_processors: u32,
+        processor_type: u32,
+        allocation_granularity: u32,
+        processor_level: u16,
+        processor_revision: u16,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetSystemInfo(lp_system_info: *mut SystemInfo);
+    }
+    let mut info = std::mem::MaybeUninit::<SystemInfo>::zeroed();
+    // SAFETY: `GetSystemInfo` writes a valid `SystemInfo` struct to our stack buffer.
+    unsafe {
+        GetSystemInfo(info.as_mut_ptr());
+        let size = info.assume_init().page_size as usize;
+        if size > 0 { size } else { 4096 }
+    }
+}
+
+#[cfg(windows)]
+mod win_mem {
+    use std::ffi::c_void;
+
+    const MEM_COMMIT: u32 = 0x0000_1000;
+    const MEM_RESERVE: u32 = 0x0000_2000;
+    const MEM_RELEASE: u32 = 0x0000_8000;
+    const PAGE_NOACCESS: u32 = 0x01;
+    const PAGE_READWRITE: u32 = 0x04;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn VirtualAlloc(addr: *mut c_void, size: usize, alloc_type: u32, protect: u32) -> *mut c_void;
+        fn VirtualProtect(addr: *mut c_void, size: usize, new_protect: u32, old_protect: *mut u32) -> i32;
+        fn VirtualFree(addr: *mut c_void, size: usize, free_type: u32) -> i32;
+    }
+
+    pub(super) fn alloc_guarded(total: usize, guard: usize) -> Option<*mut c_void> {
+        // SAFETY: requests a fresh private read-write region from the OS.
+        let raw = unsafe { VirtualAlloc(std::ptr::null_mut(), total, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
+        if raw.is_null() {
+            return None;
+        }
+        let mut old = 0u32;
+        // SAFETY: `raw` is page-aligned and `guard` covers the bottom page.
+        if unsafe { VirtualProtect(raw, guard, PAGE_NOACCESS, &mut old) } == 0 {
+            // SAFETY: releases the allocation we just created.
+            let _ = unsafe { VirtualFree(raw, 0, MEM_RELEASE) };
+            return None;
+        }
+        Some(raw)
+    }
+
+    pub(super) unsafe fn free(base: *mut c_void) {
+        // SAFETY: caller guarantees `base` came from `alloc_guarded` and is no longer in use.
+        let _ = unsafe { VirtualFree(base, 0, MEM_RELEASE) };
+    }
 }
 
 struct Stack {
@@ -49,26 +117,32 @@ impl Stack {
         let guard = page_size();
         let usable = STACK_BYTES.next_multiple_of(guard);
         let total = guard.checked_add(usable)?;
-        // SAFETY: requests a fresh kernel-placed anonymous mapping.
-        let raw = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                total,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
-            )
+        #[cfg(unix)]
+        let raw = {
+            // SAFETY: requests a fresh kernel-placed anonymous mapping.
+            let raw = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    total,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                    -1,
+                    0,
+                )
+            };
+            if raw == libc::MAP_FAILED {
+                return None;
+            }
+            // SAFETY: `raw` is page-aligned and `guard` bytes cover the bottom page of the mapping.
+            if unsafe { libc::mprotect(raw, guard, libc::PROT_NONE) } != 0 {
+                // SAFETY: unmaps the region just mapped.
+                let _ = unsafe { libc::munmap(raw, total) };
+                return None;
+            }
+            raw
         };
-        if raw == libc::MAP_FAILED {
-            return None;
-        }
-        // SAFETY: `raw` is page-aligned and `guard` bytes cover the bottom page of the mapping.
-        if unsafe { libc::mprotect(raw, guard, libc::PROT_NONE) } != 0 {
-            // SAFETY: unmaps the region just mapped.
-            let _ = unsafe { libc::munmap(raw, total) };
-            return None;
-        }
+        #[cfg(windows)]
+        let raw = win_mem::alloc_guarded(total, guard)?;
         let base = NonNull::new(raw.cast::<u8>())?;
         let top = base.as_ptr() as usize + total;
         debug_assert_eq!(top % 16, 0);
@@ -106,9 +180,17 @@ impl Stack {
 
 impl Drop for Stack {
     fn drop(&mut self) {
-        // SAFETY: `base`/`total` come from `mmap`; a stack is only dropped while its fiber is
-        // switched out.
-        let _ = unsafe { libc::munmap(self.base.as_ptr().cast(), self.total) };
+        #[cfg(unix)]
+        {
+            // SAFETY: `base`/`total` come from `mmap`; a stack is only dropped while its fiber is
+            // switched out.
+            let _ = unsafe { libc::munmap(self.base.as_ptr().cast(), self.total) };
+        }
+        #[cfg(windows)]
+        {
+            // SAFETY: `base` came from `win_mem::alloc_guarded` and the fiber is switched out.
+            unsafe { win_mem::free(self.base.as_ptr().cast()) };
+        }
     }
 }
 

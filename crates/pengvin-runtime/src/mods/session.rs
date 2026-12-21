@@ -93,6 +93,7 @@ unsafe fn put_path(text: &str, out: *mut u8, cap: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt;
     use std::sync::atomic::AtomicBool;
     use std::sync::{Mutex, mpsc};
