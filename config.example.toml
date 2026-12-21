@@ -1,4 +1,4 @@
-# PengVIn settings. Copy this file to ~/.config/PengVIn/config.toml (under $XDG_CONFIG_HOME when that is set).
+# AKAMKD settings. Windows: %APPDATA%\AKAMKD\config.toml (ou config.windows-nvidia.example.toml). Linux: ~/.config/AKAMKD/config.toml.
 #
 # Everything here is commented out, so copying it changes nothing. Remove the leading # from the keys you
 # want, together with the [section] line above them. The values shown are suggestions, not the defaults;
@@ -30,7 +30,7 @@
 # perf_hud_scale = 1.0           # Panel scale from 0.5 to 2, limited by the output size; default: 1
 # perf_hud_corner = "top_right"  # "top_left", "top_right", "bottom_left" or "bottom_right"; default: "top_left"
 #
-# The pause menu's PengVIn page also lets you adjust window mode, output size, frame rate, VSync,
+# The pause menu's AKAMKD page also lets you adjust window mode, output size, frame rate, VSync,
 # the upscaler, graphics effects and the performance overlay. Changes are saved to the active profile.
 
 # [run]

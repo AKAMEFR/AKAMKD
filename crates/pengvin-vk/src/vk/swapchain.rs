@@ -105,9 +105,9 @@ fn probe_wayland_mailbox_uncached() -> bool {
     let app = VkApplicationInfo {
         sType: VK_STRUCTURE_TYPE_APPLICATION_INFO,
         pNext: std::ptr::null(),
-        pApplicationName: c"PengVIn".as_ptr(),
+        pApplicationName: c"AKAMKD".as_ptr(),
         applicationVersion: 1,
-        pEngineName: c"PengVIn".as_ptr(),
+        pEngineName: c"akamkd-gpu".as_ptr(),
         engineVersion: 1,
         apiVersion: VK_API_VERSION_1_3,
     };

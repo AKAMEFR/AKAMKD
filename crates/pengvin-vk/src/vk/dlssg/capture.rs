@@ -231,7 +231,7 @@ impl Writer {
         file.write_all(&header(0, 0))?;
         let path = path.to_owned();
         let (tx, rx) = mpsc::sync_channel::<Option<Vec<u8>>>(capacity);
-        let worker = std::thread::Builder::new().name("pengvin-capture".into()).spawn(move || {
+        let worker = std::thread::Builder::new().name("akamkd-capture".into()).spawn(move || {
             let write = || -> std::io::Result<u32> {
                 let mut out = BufWriter::with_capacity(4 * 1024 * 1024, file);
                 let mut count = 0;
@@ -396,7 +396,7 @@ impl Recorder {
         frame.send(src);
         if let Some(images) = sb.sample.take().and_then(|sample| sample.collect(src)) {
             let path = self.recording.cfg.path.clone();
-            self.preview_writer = std::thread::Builder::new().name("pengvin-fg-preview".into())
+            self.preview_writer = std::thread::Builder::new().name("akamkd-fg-preview".into())
                 .spawn(move || images.save(path.as_ref()))
                 .inspect_err(|why| tracing::warn!(%why, "Cannot start frame preview writer")).ok();
         }
