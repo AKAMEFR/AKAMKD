@@ -16,15 +16,15 @@ export component ExperimentsIntro inherits Rectangle {
                 }
             }
             if !Privacy.blocked: VerticalLayout { spacing: Ink.space-3;
-                SectionTitle { text: "Test PengVIn on this PC"; font-size: 30px; }
-                BodyText { text: "Experiments measure how changes to PengVIn affect frame rates, shader compilation and memory use. A run can use all of your CPU and GPU, and you can stop it at any time."; color: Ink.muted; }
+                SectionTitle { text: "Test AKAMKD on this PC"; font-size: 30px; }
+                BodyText { text: "Experiments measure how changes to AKAMKD affect frame rates, shader compilation and memory use. A run can use all of your CPU and GPU, and you can stop it at any time."; color: Ink.muted; }
             }
             if !Privacy.blocked: Rectangle {
                 background: Ink.raised; border-radius: Ink.card-radius;
                 height: share.preferred-height;
                 share := VerticalLayout { padding: Ink.space-5; spacing: Ink.space-2;
                     SectionTitle { text: "What you share"; }
-                    BodyText { text: "Each run sends your installation ID, hardware, driver, settings, progress and results to PengVIn, sometimes with screenshots of the test scene and memory use by category."; color: Ink.muted; }
+                    BodyText { text: "Each run sends your installation ID, hardware, driver, settings, progress and results to AKAMKD, sometimes with screenshots of the test scene and memory use by category."; color: Ink.muted; }
                 }
             }
             if !Privacy.blocked: HorizontalLayout { alignment: start; spacing: Ink.space-3;

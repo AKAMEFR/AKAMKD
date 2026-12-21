@@ -154,7 +154,7 @@ component SharedData inherits ScrollView {
         width: parent.width; padding: Ink.space-3; spacing: Ink.space-4; alignment: start;
         SectionTitle { text: "With either permission"; }
         DataGroup { title: "Your PC"; detail: "Processor, graphics card, memory, Linux kernel and graphics driver."; }
-        DataGroup { title: "Your setup"; detail: "PengVIn version, display and graphics settings, shader cache and number of mods."; }
+        DataGroup { title: "Your setup"; detail: "AKAMKD version, display and graphics settings, shader cache and number of mods."; }
         Rectangle { height: 1px; background: Ink.line-soft; }
         SectionTitle { text: "Performance"; }
         DataGroup { title: "How the title runs"; detail: "Frame rates, delays, loading times and changes since a previous version on this PC."; }
@@ -234,7 +234,7 @@ export component PrivacyPage inherits Rectangle {
                 Card {
                     VerticalLayout {
                         padding-left: Ink.space-5; padding-right: Ink.space-5; padding-top: Ink.space-4; padding-bottom: Ink.space-2;
-                        SectionTitle { text: Privacy.blocked ? "Sharing paused" : "Share with the PengVIn team"; }
+                        SectionTitle { text: Privacy.blocked ? "Sharing paused" : "Share with the AKAMKD team"; }
                         if Privacy.changed: HorizontalLayout {
                             padding-top: Ink.space-3; spacing: Ink.space-2;
                             VerticalLayout { alignment: center; Glyph { name: "alert"; colour: Ink.warn-text; } }

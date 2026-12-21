@@ -1,19 +1,19 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/splash.svg">
-    <img src="assets/logo-light.svg" alt="PengVIn" width="460">
+    <img src="assets/logo-light.svg" alt="AKAMKD" width="460">
   </picture>
 </p>
 
-<h1 align="center">PengVIn</h1>
+<h1 align="center">AKAMKD</h1>
 
 <p align="center">
-  The penguin supremacy
+  Windows & NVIDIA RTX Edition (fork AKAMKD)
 </p>
 
 ## Note
 
-Windows is not and will not be supported. Nvidia support will come later.
+AKAMKD est le fork orienté Windows natif + NVIDIA RTX (Vulkan/DLSS/Reflex) avec UI dédiée.
 
 
 ## Requirements

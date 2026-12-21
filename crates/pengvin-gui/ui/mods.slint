@@ -55,7 +55,7 @@ export struct BrowserMod {
     has-prebuilt: bool,
     prebuilt-info: string,
     status: BrowserStatus,
-    // The added source that lists it; empty for PengVIn's own catalog.
+    // The added source that lists it; empty for AKAMKD's own catalog.
     origin: string,
     // Installed by Browse, which may then update, reinstall or remove it; not a folder put there by hand.
     managed: bool,
@@ -65,7 +65,7 @@ export struct BrowserMod {
     icon: image, wordmark: bool, initial: string, tint: int,
 }
 
-// A catalog or mod source: PengVIn's own catalog, or a GitHub, GTAHub or Radicle link the user added.
+// A catalog or mod source: AKAMKD's own catalog, or a GitHub, GTAHub or Radicle link the user added.
 export struct BrowserSource {
     key: string,
     label: string,
@@ -78,7 +78,7 @@ export struct BrowserSource {
 export struct ModEntry {
     file: string, title: string, label: string, byline: string, description: string,
     problem: string, enabled: bool, switchable: bool, last-load: string, load-error: string,
-    // Not in the mods folder yet: PengVIn builds it there when it is switched on.
+    // Not in the mods folder yet: AKAMKD builds it there when it is switched on.
     offered: bool,
     // Where it keeps its files, for a mod with a folder of its own in the mods folder.
     folder: string,
@@ -587,7 +587,7 @@ component Detail inherits Card {
                 enabled: root.editable && !Mods.build-busy;
                 activate => { Mods.update(Mods.chosen.file); }
             }
-            // A mod PengVIn has yet to build is neither: its row's switch builds it.
+            // A mod AKAMKD has yet to build is neither: its row's switch builds it.
             if !Mods.chosen.offered: VerticalLayout { alignment: center;
                 Pill { label: Mods.chosen.enabled ? "Enabled" : "Disabled";
                     variant: Mods.chosen.enabled ? PillVariant.ok : PillVariant.accent; }
@@ -932,7 +932,7 @@ component BrowserDetail inherits Card {
                     HorizontalLayout { padding: Ink.space-3; spacing: Ink.space-2;
                         VerticalLayout { alignment: center; Glyph { name: "globe"; colour: Ink.warn; } }
                         BodyText {
-                            text: "From " + root.item.origin + ", a source you added. PengVIn has not reviewed it.";
+                            text: "From " + root.item.origin + ", a source you added. AKAMKD has not reviewed it.";
                             vertical-alignment: center; horizontal-stretch: 1;
                         }
                     }
@@ -1102,7 +1102,7 @@ component SourcesPanel inherits Card {
             }
         }
         Caption {
-            text: "Added sources are not reviewed by PengVIn. Their mods are built and run on your computer, so only add sources you trust.";
+            text: "Added sources are not reviewed by AKAMKD. Their mods are built and run on your computer, so only add sources you trust.";
             color: Ink.warn-text;
         }
     }
