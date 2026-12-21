@@ -126,7 +126,7 @@ pub struct Modules {
 }
 
 fn driver(name: &str) -> bool {
-    const DRIVERS: [&str; 9] = [
+    const DRIVERS: [&str; 15] = [
         "libvulkan_",
         "libnvidia",
         "libGLX_nvidia",
@@ -136,6 +136,12 @@ fn driver(name: &str) -> bool {
         "libLLVM",
         "libVkLayer",
         "libnvoptix",
+        "nvoglv64",
+        "_nvngx",
+        "nvngx_dlss",
+        "nvngx_dlssg",
+        "nvml",
+        "vulkan-1",
     ];
     DRIVERS.iter().any(|prefix| name.starts_with(prefix))
 }

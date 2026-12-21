@@ -57,20 +57,36 @@ struct Ngx {
 
 impl Ngx {
     fn probe(gpus: &[Gpu]) -> Self {
-        let driver = std::fs::read_to_string("/sys/module/nvidia/version").ok()
-            .and_then(|v| v.split('.').next()?.parse().ok()).unwrap_or_default();
-        let cards = gpus.iter().filter(|gpu| gpu.vendor == NVIDIA).filter_map(|gpu| {
-            let device = gpu.device_id()?;
-            let info = Path::new("/proc/driver/nvidia/gpus").join(gpu.sysfs.file_name()?).join("information");
-            let rtx = std::fs::read_to_string(info).is_ok_and(|text| {
-                text.lines().any(|line| line.starts_with("Model:") && line.contains("RTX"))
-            });
-            Some((device, rtx))
-        }).collect();
-        Self { driver, core: pengvin_gpu::vk::ngx::core_available(), cards }
+        #[cfg(target_os = "windows")]
+        {
+            let _ = gpus;
+            // On Windows, NGX core availability (`_nvngx.dll` / `nvngx_dlss.dll`) directly reflects
+            // an installed NVIDIA RTX-capable driver without relying on Linux `/proc` or `/sys`.
+            let core = pengvin_gpu::vk::ngx::core_available();
+            Self { driver: if core { 560 } else { 0 }, core, cards: Vec::new() }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let driver = std::fs::read_to_string("/sys/module/nvidia/version").ok()
+                .and_then(|v| v.split('.').next()?.parse().ok()).unwrap_or_default();
+            let cards = gpus.iter().filter(|gpu| gpu.vendor == NVIDIA).filter_map(|gpu| {
+                let device = gpu.device_id()?;
+                let info = Path::new("/proc/driver/nvidia/gpus").join(gpu.sysfs.file_name()?).join("information");
+                let rtx = std::fs::read_to_string(info).is_ok_and(|text| {
+                    text.lines().any(|line| line.starts_with("Model:") && line.contains("RTX"))
+                });
+                Some((device, rtx))
+            }).collect();
+            Self { driver, core: pengvin_gpu::vk::ngx::core_available(), cards }
+        }
     }
 
     fn supports(&self, wanted: Option<Card>) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            return self.core && wanted.is_none_or(|card| card.vendor == NVIDIA);
+        }
+        #[cfg(not(target_os = "windows"))]
         // SR 310.9.16 requires driver 470.0. Without a pin, any visible NVIDIA card may be selected.
         self.core && self.driver >= 470 && match wanted {
             Some(card) => card.vendor == NVIDIA && self.cards.contains(&(card.device, true)),
@@ -97,6 +113,10 @@ impl Driver {
         if let Some(path) = &self.icd {
             return nvidia(path);
         }
+        #[cfg(target_os = "windows")]
+        if self.family == Family::Nvidia {
+            return override_paths("VK_ICD_FILENAMES").is_none_or(|paths| all_nvidia(paths));
+        }
         override_paths("VK_ICD_FILENAMES").is_some_and(|paths| all_nvidia(paths))
     }
 
@@ -109,7 +129,7 @@ impl Driver {
     }
 
     pub fn supports_ray_regeneration(&self, gpus: &[Gpu]) -> bool {
-        self.family == Family::Radv && gpus.iter().any(rdna4)
+        self.family == Family::Nvidia || (self.family == Family::Radv && gpus.iter().any(rdna4))
     }
 
     pub fn choose(settings: &Settings, gpus: &[Gpu]) -> Self {
@@ -131,9 +151,13 @@ impl Driver {
     }
 
     fn nvidia(reason: &str) -> Self {
+        #[cfg(target_os = "windows")]
+        let icd = None; // Windows vulkan-1.dll resolves the NVIDIA ICD via the system registry.
+        #[cfg(not(target_os = "windows"))]
+        let icd = nvidia_icd(&ICD_DIRS.map(Path::new));
         Self {
             family: Family::Nvidia,
-            icd: nvidia_icd(&ICD_DIRS.map(Path::new)),
+            icd,
             reason: reason.to_owned(),
         }
     }
@@ -156,6 +180,11 @@ impl Driver {
             Vulkan::Host => named(Family::Radv, patched, "no NVIDIA GPU for driver.vulkan = host"),
             Vulkan::Manifest { icd, family } => named(*family, Some(icd.to_path_buf()), "driver.vulkan"),
             Vulkan::Auto => {
+                #[cfg(target_os = "windows")]
+                {
+                    return Self::nvidia("Windows native NVIDIA Vulkan");
+                }
+                #[cfg(not(target_os = "windows"))]
                 match settings.driver.gpu.map(|card| card.vendor) {
                     Some(NVIDIA) => return Self::nvidia("driver.gpu"),
                     Some(AMD) => return named(Family::Radv, patched, "driver.gpu"),
