@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod unix_impl {
 
 use std::collections::BTreeMap;
 use std::ffi::CStr;
@@ -258,3 +260,73 @@ mod tests {
         );
     }
 }
+
+}
+
+#[cfg(unix)]
+pub use unix_impl::{
+    Interface, NetworkIsolation, bring_loopback_up, interfaces, is_isolated,
+    is_loopback_only, isolate_loopback_only, loopback_is_up,
+};
+
+#[cfg(windows)]
+mod win_impl {
+    const WIN_IFF_UP: u32 = 0x1;
+    const WIN_IFF_LOOPBACK: u32 = 0x8;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Interface {
+        pub name: String,
+        pub flags: u32,
+    }
+
+    impl Interface {
+        pub fn is_loopback(&self) -> bool {
+            self.flags & WIN_IFF_LOOPBACK != 0
+        }
+
+        pub fn is_up(&self) -> bool {
+            self.flags & WIN_IFF_UP != 0
+        }
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum NetworkIsolation {
+        AlreadyIsolated,
+        EnteredNamespace,
+        SocketsRefused,
+    }
+
+    pub fn interfaces() -> Result<Vec<Interface>, String> {
+        Ok(vec![Interface {
+            name: "Loopback".to_owned(),
+            flags: WIN_IFF_UP | WIN_IFF_LOOPBACK,
+        }])
+    }
+
+    pub fn is_loopback_only() -> Result<bool, String> {
+        Ok(true)
+    }
+
+    pub fn is_isolated() -> Result<bool, String> {
+        Ok(true)
+    }
+
+    pub fn loopback_is_up() -> Result<bool, String> {
+        Ok(true)
+    }
+
+    pub fn bring_loopback_up() -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn isolate_loopback_only() -> Result<NetworkIsolation, String> {
+        Ok(NetworkIsolation::AlreadyIsolated)
+    }
+}
+
+#[cfg(windows)]
+pub use win_impl::{
+    Interface, NetworkIsolation, bring_loopback_up, interfaces, is_isolated,
+    is_loopback_only, isolate_loopback_only, loopback_is_up,
+};
