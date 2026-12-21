@@ -66,6 +66,7 @@ pub(super) fn phase() -> u8 {
     }
 }
 
+#[cfg(not(windows))]
 fn pressure(path: &str) -> f32 {
     std::fs::read_to_string(path)
         .ok()
@@ -74,6 +75,40 @@ fn pressure(path: &str) -> f32 {
                 .find_map(|field| field.strip_prefix("avg10=")?.parse().ok())
         })
         .unwrap_or(0.)
+}
+
+#[cfg(windows)]
+fn system_headroom_ok() -> bool {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(lpBuffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status: MemoryStatusEx = unsafe { std::mem::zeroed() };
+    status.length = std::mem::size_of::<MemoryStatusEx>() as u32;
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        status.avail_phys >= (3 << 30) && status.memory_load < 90
+    } else {
+        true
+    }
+}
+
+#[cfg(not(windows))]
+fn system_headroom_ok() -> bool {
+    super::available() >= 3 << 30
+        && pressure("/proc/pressure/cpu") < 10.
+        && pressure("/proc/pressure/memory") < 1.
 }
 
 thread_local! {
@@ -92,10 +127,7 @@ pub(in crate::d3d12x) fn yield_to_title() {
             if CHECKED.get() > time {
                 return;
             }
-            if super::available() >= 3 << 30
-                && pressure("/proc/pressure/cpu") < 10.
-                && pressure("/proc/pressure/memory") < 1.
-            {
+            if system_headroom_ok() {
                 CHECKED.set(time + 100_000);
                 return;
             }
