@@ -47,7 +47,10 @@ mod tree_lod;
 mod vignette;
 mod world_markers;
 
+#[cfg(unix)]
 use std::os::fd::RawFd;
+#[cfg(not(unix))]
+type RawFd = i32;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -56,9 +59,9 @@ use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(
-    name = "pengvin",
+    name = "akamkd",
     version,
-    about = "Run an Xbox Series title natively on Linux"
+    about = "AKAMKD — Native Windows & NVIDIA RTX Recompilation Engine"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -233,6 +236,7 @@ fn maps_the_title() -> bool {
 }
 
 fn main() -> ExitCode {
+    let _gaming_boost = pengvin_core::win_perf::GamingBoostGuard::enter();
     let helper = std::env::args_os().nth(1);
     if helper.as_ref().is_some_and(|command| command == pengvin_win32::steam_overlay::HELPER) {
         pengvin_win32::steam_overlay::serve();

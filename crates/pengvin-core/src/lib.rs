@@ -10,3 +10,4 @@ pub mod measurement;
 pub mod paths;
 pub mod picture;
 pub mod radv;
+pub mod win_perf;

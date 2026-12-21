@@ -64,12 +64,12 @@ pub(super) fn keep_line(app: &Ui<'_>, line: &str) -> bool {
             }
             "build" => (
                 UpdateStage::Build,
-                "Building PengVIn",
+                "Building AKAMKD",
                 "Preparing the local build",
             ),
             "install" => (
                 UpdateStage::Install,
-                "Installing PengVIn",
+                "Installing AKAMKD",
                 "Switching to the new build",
             ),
             "confirm" => (
