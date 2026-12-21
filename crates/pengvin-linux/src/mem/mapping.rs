@@ -45,13 +45,19 @@ impl Mapping {
         };
         #[cfg(windows)]
         let at = {
-            use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_COMMIT, MEM_RESERVE};
+            use windows_sys::Win32::System::Memory::{
+                VirtualAlloc, MEM_COMMIT, MEM_RESERVE, MEM_WRITE_WATCH,
+            };
+            let watch_flag = match access {
+                Access::ReadExecute | Access::ReadWriteExecute => 0,
+                _ => MEM_WRITE_WATCH,
+            };
             // SAFETY: lpAddress = null lets Windows pick a fresh private allocation.
             let p = unsafe {
                 VirtualAlloc(
                     std::ptr::null(),
                     len,
-                    MEM_RESERVE | MEM_COMMIT,
+                    MEM_RESERVE | MEM_COMMIT | watch_flag,
                     win_protect(access),
                 )
             };
