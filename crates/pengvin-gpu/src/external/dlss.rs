@@ -163,27 +163,58 @@ fn lib() -> Result<&'static Lib, String> {
         .map_err(Clone::clone)
 }
 
-pub(super) fn symbols(path: &Path) -> Result<impl Fn(&CStr) -> Result<*mut c_void, String> + '_, String> {
-    let c_path = CString::new(path.as_os_str().as_encoded_bytes())
-        .map_err(|why| format!("{}: {why}", path.display()))?;
-    // SAFETY: dlopen of a path; the handle is kept for the process's life.
-    let handle = unsafe { libc::dlopen(c_path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-    if handle.is_null() {
-        // SAFETY: dlerror's message, read right after the failed call.
-        let why = unsafe { libc::dlerror() };
-        let why = if why.is_null() {
-            String::from("not loaded")
-        } else {
-            // SAFETY: as above, NUL-terminated.
-            unsafe { CStr::from_ptr(why) }
-                .to_string_lossy()
-                .into_owned()
-        };
-        return Err(format!("{}: {why}", path.display()));
+#[cfg(windows)]
+mod win32_dlss_dl {
+    use std::ffi::{c_char, c_void};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn LoadLibraryW(lpLibFileName: *const u16) -> *mut c_void;
+        pub fn GetProcAddress(hModule: *mut c_void, lpProcName: *const c_char) -> *mut c_void;
+        pub fn GetLastError() -> u32;
     }
+}
+
+pub(super) fn symbols(path: &Path) -> Result<impl Fn(&CStr) -> Result<*mut c_void, String> + '_, String> {
+    #[cfg(unix)]
+    let handle = {
+        let c_path = CString::new(path.as_os_str().as_encoded_bytes())
+            .map_err(|why| format!("{}: {why}", path.display()))?;
+        // SAFETY: dlopen of a path; the handle is kept for the process's life.
+        let handle = unsafe { libc::dlopen(c_path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        if handle.is_null() {
+            // SAFETY: dlerror's message, read right after the failed call.
+            let why = unsafe { libc::dlerror() };
+            let why = if why.is_null() {
+                String::from("not loaded")
+            } else {
+                // SAFETY: as above, NUL-terminated.
+                unsafe { CStr::from_ptr(why) }
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            return Err(format!("{}: {why}", path.display()));
+        }
+        handle
+    };
+    #[cfg(windows)]
+    let handle = {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: LoadLibraryW of a null-terminated UTF-16 path; kept for the process's life.
+        let handle = unsafe { win32_dlss_dl::LoadLibraryW(wide.as_ptr()) };
+        if handle.is_null() {
+            let err = unsafe { win32_dlss_dl::GetLastError() };
+            return Err(format!("{}: Win32 error {err}", path.display()));
+        }
+        handle
+    };
     Ok(move |name: &CStr| {
+        #[cfg(unix)]
         // SAFETY: a symbol of the library just opened.
         let at = unsafe { libc::dlsym(handle, name.as_ptr()) };
+        #[cfg(windows)]
+        // SAFETY: a symbol of the DLL just opened.
+        let at = unsafe { win32_dlss_dl::GetProcAddress(handle, name.as_ptr()) };
         (!at.is_null())
             .then_some(at)
             .ok_or_else(|| format!("{} has no {}", path.display(), name.to_string_lossy()))

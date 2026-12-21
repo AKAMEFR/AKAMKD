@@ -243,13 +243,20 @@ const PAGE: usize = 4 << 10;
 
 /// This thread's minor page faults so far (`getrusage(RUSAGE_THREAD)`); 0 if the call fails.
 fn minor_faults() -> u64 {
-    // SAFETY: an all-zero `rusage` is valid, and `getrusage` only writes it.
-    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
-    // SAFETY: `u` is a valid out pointer for the call.
-    if unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut u) } != 0 {
-        return 0;
+    #[cfg(unix)]
+    {
+        // SAFETY: an all-zero `rusage` is valid, and `getrusage` only writes it.
+        let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+        // SAFETY: `u` is a valid out pointer for the call.
+        if unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut u) } != 0 {
+            return 0;
+        }
+        u.ru_minflt as u64
     }
-    u.ru_minflt as u64
+    #[cfg(not(unix))]
+    {
+        0
+    }
 }
 
 /// Reads one byte of each page of `[at, at + len)`, lowest first, so the whole CPU mapping is

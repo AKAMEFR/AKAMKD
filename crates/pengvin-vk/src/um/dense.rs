@@ -1,10 +1,12 @@
+#[cfg(target_os = "linux")]
+mod linux_dense {
 use std::fs::OpenOptions;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::ptr;
 
 use pengvin_linux::{mem, sys};
 
-use super::{GRAIN, Um, binds, stores};
+use super::super::{GRAIN, Um, binds, stores};
 use crate::vk::ffi::*;
 
 #[repr(C)]
@@ -94,5 +96,14 @@ impl Um {
             let _ = mem::close(store);
         }
         made
+    }
+}
+
+}
+
+#[cfg(not(target_os = "linux"))]
+impl super::Um {
+    pub(super) fn dense_heap(&self, _bytes: u64) -> Option<(super::binds::Name, usize)> {
+        None
     }
 }
