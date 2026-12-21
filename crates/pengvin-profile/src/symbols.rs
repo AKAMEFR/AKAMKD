@@ -124,11 +124,14 @@ impl Downloads {
     pub fn close(&self) {
         let running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         self.closed.store(true, Release);
+        #[cfg(unix)]
         for &pid in running.iter() {
             // SAFETY: no pointers. `run` takes a pid off this list, under the lock held here,
             // before it reaps the child, so the pid is still that child's.
             unsafe { libc::kill(pid as i32, libc::SIGKILL) };
         }
+        #[cfg(not(unix))]
+        let _ = running;
     }
 
     fn run(&self, command: &mut Command) -> Option<(ExitStatus, String)> {
@@ -139,11 +142,14 @@ impl Downloads {
         let mut child = command.spawn().ok()?;
         running.push(child.id());
         drop(running);
-        let mut ended = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
-        // SAFETY: `ended` is a writable `siginfo_t`.
-        while unsafe { libc::waitid(libc::P_PID, child.id(), ended.as_mut_ptr(), libc::WEXITED | libc::WNOWAIT) } == -1
-            && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
-        {}
+        #[cfg(unix)]
+        {
+            let mut ended = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
+            // SAFETY: `ended` is a writable `siginfo_t`.
+            while unsafe { libc::waitid(libc::P_PID, child.id(), ended.as_mut_ptr(), libc::WEXITED | libc::WNOWAIT) } == -1
+                && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+            {}
+        }
         self.running.lock().unwrap_or_else(|e| e.into_inner()).retain(|&pid| pid != child.id());
         let status = child.wait().ok()?;
         let mut said = String::new();

@@ -369,35 +369,52 @@ struct Described {
 }
 
 pub struct Reader {
+    #[cfg(unix)]
     map: *const u8,
+    #[cfg(unix)]
     len: usize,
+    #[cfg(not(unix))]
+    buf: Vec<u8>,
     described: HashMap<u16, Described>,
     pub entries: Vec<Entry>,
     pub whole: bool,
 }
 
+#[cfg(unix)]
 // SAFETY: `map` is the reader's own private read-only mapping, never written and unmapped only
 // on drop, so it may move to another thread.
 unsafe impl Send for Reader {}
+#[cfg(unix)]
 // SAFETY: as above, `&Reader` only reads the mapping.
 unsafe impl Sync for Reader {}
 
 impl Reader {
     pub fn open(path: &Path) -> io::Result<Self> {
-        use std::os::fd::AsRawFd;
-        let file = File::open(path)?;
-        let len = file.metadata()?.len() as usize;
         let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {what}", path.display()));
-        if len < FILE_HEADER {
-            return Err(bad("not a recording"));
-        }
-        // SAFETY: a new mapping where the kernel chooses, of an open descriptor; nothing of ours
-        // is replaced.
-        let map = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
-        if map == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
-        let mut reader = Self { map: map.cast(), len, described: HashMap::new(), entries: Vec::new(), whole: false };
+        #[cfg(unix)]
+        let mut reader = {
+            use std::os::fd::AsRawFd;
+            let file = File::open(path)?;
+            let len = file.metadata()?.len() as usize;
+            if len < FILE_HEADER {
+                return Err(bad("not a recording"));
+            }
+            // SAFETY: a new mapping where the kernel chooses, of an open descriptor; nothing of ours
+            // is replaced.
+            let map = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_PRIVATE, file.as_raw_fd(), 0) };
+            if map == libc::MAP_FAILED {
+                return Err(io::Error::last_os_error());
+            }
+            Self { map: map.cast(), len, described: HashMap::new(), entries: Vec::new(), whole: false }
+        };
+        #[cfg(not(unix))]
+        let mut reader = {
+            let buf = std::fs::read(path)?;
+            if buf.len() < FILE_HEADER {
+                return Err(bad("not a recording"));
+            }
+            Self { buf, described: HashMap::new(), entries: Vec::new(), whole: false }
+        };
         if &reader.data()[..8] == b"PVPROF1\n" {
             return Err(bad("recorded before facts had a schema; record it again"));
         }
@@ -413,9 +430,14 @@ impl Reader {
     }
 
     fn data(&self) -> &[u8] {
+        #[cfg(unix)]
         // SAFETY: `open` mapped `len` readable bytes that live until drop. The recording is a
         // finished one: truncating the file under the mapping would fault the read.
         unsafe { std::slice::from_raw_parts(self.map, self.len) }
+        #[cfg(not(unix))]
+        {
+            &self.buf
+        }
     }
 
     fn header(&self, offset: u64) -> Option<(Entry, u16, usize, usize)> {
@@ -568,6 +590,7 @@ impl Reader {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Reader {
     fn drop(&mut self) {
         // SAFETY: the mapping `open` made, whose slices all borrowed `self`.

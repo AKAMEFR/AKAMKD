@@ -104,13 +104,29 @@ pub fn class(reason: Reason) -> Class {
             0x49 | 0x52 | 0x47 | 0xc3 | 0xca => Class::Card,
             _ => Class::Kernel,
         },
-        Reason::Call { number, .. } => match i64::from(number) {
-            libc::SYS_futex | libc::SYS_futex_waitv => Class::Signal,
-            libc::SYS_clock_nanosleep | libc::SYS_nanosleep => Class::Timer,
-            libc::SYS_poll | libc::SYS_ppoll | libc::SYS_epoll_wait | libc::SYS_epoll_pwait | libc::SYS_select | libc::SYS_pselect6 => Class::Display,
-            libc::SYS_read | libc::SYS_pread64 | libc::SYS_readv | libc::SYS_preadv | libc::SYS_io_uring_enter | libc::SYS_io_getevents => Class::Io,
-            _ => Class::Kernel,
-        },
+        Reason::Call { number, .. } => {
+            #[cfg(target_os = "linux")]
+            {
+                match i64::from(number) {
+                    libc::SYS_futex | libc::SYS_futex_waitv => Class::Signal,
+                    libc::SYS_clock_nanosleep | libc::SYS_nanosleep => Class::Timer,
+                    libc::SYS_poll | libc::SYS_ppoll | libc::SYS_epoll_wait | libc::SYS_epoll_pwait | libc::SYS_select | libc::SYS_pselect6 => Class::Display,
+                    libc::SYS_read | libc::SYS_pread64 | libc::SYS_readv | libc::SYS_preadv | libc::SYS_io_uring_enter | libc::SYS_io_getevents => Class::Io,
+                    _ => Class::Kernel,
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                // Linux x86_64 syscall numbers stored in `.pvprof` recordings.
+                match i64::from(number) {
+                    202 | 449 => Class::Signal,                               // futex, futex_waitv
+                    230 | 35 => Class::Timer,                                 // clock_nanosleep, nanosleep
+                    7 | 271 | 232 | 281 | 23 | 270 => Class::Display,         // poll, ppoll, epoll_wait, epoll_pwait, select, pselect6
+                    0 | 17 | 19 | 295 | 426 | 208 => Class::Io,               // read, pread64, readv, preadv, io_uring_enter, io_getevents
+                    _ => Class::Kernel,
+                }
+            }
+        }
         Reason::Unknown => Class::Signal,
     }
 }

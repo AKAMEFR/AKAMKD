@@ -16,9 +16,17 @@ pub struct Ask<'a> {
     pub json: bool,
 }
 
+#[cfg(target_os = "linux")]
 macro_rules! syscalls {
     ($($name:ident)*) => {
         const SYSCALLS: &[(i64, &str)] = &[$((libc::$name, stringify!($name)),)*];
+    };
+}
+
+#[cfg(not(target_os = "linux"))]
+macro_rules! syscalls {
+    ($($name:ident)*) => {
+        const SYSCALLS: &[(i64, &str)] = &[];
     };
 }
 

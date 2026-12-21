@@ -116,26 +116,10 @@ fn host_time_domain(ctx: &VkContext) -> Option<i32> {
     }
 }
 
-#[cfg(windows)]
-fn qpc_ticks_to_ns(ticks: u64) -> u64 {
-    static QPC_FREQ: OnceLock<u64> = OnceLock::new();
-    let freq = *QPC_FREQ.get_or_init(|| {
-        #[link(name = "kernel32")]
-        unsafe extern "system" {
-            fn QueryPerformanceFrequency(lp_frequency: *mut i64) -> i32;
-        }
-        let mut f: i64 = 0;
-        // SAFETY: `f` is a valid out-pointer; QPC frequency is invariant on Windows.
-        unsafe { QueryPerformanceFrequency(&mut f) };
-        (f as u64).max(1)
-    });
-    ((u128::from(ticks) * 1_000_000_000) / u128::from(freq)) as u64
-}
-
 fn host_timestamp_to_ns(domain: i32, raw: u64) -> u64 {
     #[cfg(windows)]
     if domain == VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR {
-        return qpc_ticks_to_ns(raw);
+        return pengvin_linux::clock::qpc_ticks_to_ns(raw);
     }
     let _ = domain;
     raw

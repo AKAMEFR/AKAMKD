@@ -15,7 +15,7 @@ use super::ffi::{
     VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_EXT, VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_INFO_EXT,
     VK_STRUCTURE_TYPE_PAST_PRESENTATION_TIMING_PROPERTIES_EXT, VK_STRUCTURE_TYPE_SWAPCHAIN_CALIBRATED_TIMESTAMP_INFO_EXT,
     VK_STRUCTURE_TYPE_SWAPCHAIN_TIMING_PROPERTIES_EXT, VK_SUBOPTIMAL_KHR, VK_SUCCESS, VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR, VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR,
-    VK_TIME_DOMAIN_DEVICE_KHR,
+    VK_TIME_DOMAIN_DEVICE_KHR, VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR,
     VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT, VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT, VK_TIMEOUT, VkCalibratedTimestampInfoKHR,
     VkPastPresentationTimingEXT, VkPastPresentationTimingInfoEXT, VkPastPresentationTimingPropertiesEXT,
     VkPresentStageTimeEXT, VkResult, VkSwapchainCalibratedTimestampInfoEXT, VkSwapchainKHR, VkSwapchainTimingPropertiesEXT,
@@ -383,15 +383,38 @@ pub(super) fn device_domains(ctx: &VkContext) -> &'static [i32] {
 /// (`offered`). A time on `CLOCK_MONOTONIC` is read as it is; one on another clock is read beside it by a device that
 /// calibrates the domains `device`, `CLOCK_MONOTONIC` one of them, and `CLOCK_MONOTONIC_RAW` too for a time on it. The
 /// swapchain's own domains are the swapchain's, not the device's: a time on one is read through the swapchain.
+fn host_clock_domain(device: &[i32]) -> Option<i32> {
+    #[cfg(windows)]
+    if device.contains(&VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR) {
+        return Some(VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR);
+    }
+    if device.contains(&VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR) {
+        Some(VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR)
+    } else if device.contains(&VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR) {
+        Some(VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR)
+    } else {
+        None
+    }
+}
+
+fn domain_to_monotonic_ns(domain: i32, raw: u64) -> u64 {
+    #[cfg(windows)]
+    if domain == VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR {
+        return pengvin_linux::clock::qpc_ticks_to_ns(raw);
+    }
+    let _ = domain;
+    raw
+}
+
 fn readable_beside_monotonic(device: &[i32], offered: &[(i32, u64)], domain: i32, id: u64) -> bool {
     offered.contains(&(domain, id))
         && match domain {
-            VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR => true,
+            VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR | VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR => true,
             VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT | VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT => {
-                device.contains(&VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR)
+                host_clock_domain(device).is_some()
             }
             VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR => {
-                device.contains(&VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR) && device.contains(&domain)
+                host_clock_domain(device).is_some() && device.contains(&domain)
             }
             _ => false,
         }
@@ -402,7 +425,7 @@ fn readable_beside_monotonic(device: &[i32], offered: &[(i32, u64)], domain: i32
 /// `CLOCK_MONOTONIC_RAW`. `None` without one: presents do not ask.
 pub(super) fn asked_domain(device: &[i32], offered: &[(i32, u64)]) -> Option<(i32, u64)> {
     let rank = |domain| match domain {
-        VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR => 0,
+        VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR | VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR => 0,
         VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT | VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT => 1,
         _ => 2,
     };
@@ -430,9 +453,12 @@ pub(super) fn scanout_ns(ctx: &VkContext, swapchain: VkSwapchainKHR, offered: &[
         return None;
     }
     let monotonic = match domain {
-        VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR => time,
+        VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR | VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR => {
+            domain_to_monotonic_ns(domain, time)
+        }
         _ => {
             let get = ctx.dev.get_calibrated_timestamps_khr?;
+            let host_domain = host_clock_domain(device_domains(ctx))?;
             let stage = VkSwapchainCalibratedTimestampInfoEXT {
                 sType: VK_STRUCTURE_TYPE_SWAPCHAIN_CALIBRATED_TIMESTAMP_INFO_EXT,
                 pNext: std::ptr::null(),
@@ -442,7 +468,7 @@ pub(super) fn scanout_ns(ctx: &VkContext, swapchain: VkSwapchainKHR, offered: &[
             };
             let local = if domain == VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR { std::ptr::null() } else { (&raw const stage).cast() };
             let info = |domain, next| VkCalibratedTimestampInfoKHR { sType: VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, pNext: next, timeDomain: domain };
-            let infos = [info(domain, local), info(VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR, std::ptr::null())];
+            let infos = [info(domain, local), info(host_domain, std::ptr::null())];
             let (mut now, mut deviation) = ([0u64; 2], 0u64);
             // SAFETY: the swapchain is not retired while its records are read, and `stage`, `infos` and the outputs
             // outlive the call.
@@ -450,7 +476,7 @@ pub(super) fn scanout_ns(ctx: &VkContext, swapchain: VkSwapchainKHR, offered: &[
             if res != VK_SUCCESS || deviation > CALIBRATED_MOST {
                 return None;
             }
-            moved(time, now[0], now[1])?
+            moved(time, now[0], domain_to_monotonic_ns(host_domain, now[1]))?
         }
     };
     Some(monotonic)
@@ -465,6 +491,7 @@ pub(crate) fn to_domain(ctx: &VkContext, swapchain: VkSwapchainKHR, domain_id: u
         return Some(monotonic);
     }
     let get = ctx.dev.get_calibrated_timestamps_khr?;
+    let host_domain = host_clock_domain(device_domains(ctx))?;
     let stage = VkSwapchainCalibratedTimestampInfoEXT {
         sType: VK_STRUCTURE_TYPE_SWAPCHAIN_CALIBRATED_TIMESTAMP_INFO_EXT,
         pNext: std::ptr::null(),
@@ -472,16 +499,22 @@ pub(crate) fn to_domain(ctx: &VkContext, swapchain: VkSwapchainKHR, domain_id: u
         presentStage: VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT,
         timeDomainId: domain_id,
     };
-    let local = if domain == VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR { std::ptr::null() } else { (&raw const stage).cast() };
+    let local = if domain == VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR
+        || domain == VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR
+    {
+        std::ptr::null()
+    } else {
+        (&raw const stage).cast()
+    };
     let info = |domain, next| VkCalibratedTimestampInfoKHR { sType: VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR, pNext: next, timeDomain: domain };
-    let infos = [info(domain, local), info(VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR, std::ptr::null())];
+    let infos = [info(domain, local), info(host_domain, std::ptr::null())];
     let (mut now, mut deviation) = ([0u64; 2], 0u64);
     // SAFETY: the swapchain is not retired while it is presented to, and `stage`, `infos` and the outputs outlive the call.
     let res = unsafe { get(ctx.device, 2, infos.as_ptr(), now.as_mut_ptr(), &mut deviation) };
     if res != VK_SUCCESS || deviation > CALIBRATED_MOST {
         return None;
     }
-    moved(monotonic, now[1], now[0])
+    moved(monotonic, domain_to_monotonic_ns(host_domain, now[1]), now[0])
 }
 
 /// `time` on a clock that read `then` when another read `now`, on that other clock: as far behind `now` or ahead of it
