@@ -1,6 +1,49 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+
+fn meta_mtime_secs(meta: &std::fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        meta.mtime().max(0) as u64
+    }
+    #[cfg(not(unix))]
+    {
+        meta.modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs())
+    }
+}
+
+fn meta_group_key(meta: &std::fs::Metadata, path: &Path) -> (u64, u64) {
+    #[cfg(unix)]
+    {
+        let _ = path;
+        (meta.dev(), meta.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        let hash = blake3::hash(path.to_string_lossy().as_bytes());
+        let bytes = hash.as_bytes();
+        let hi = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+        let lo = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+        let _ = meta;
+        (hi, lo)
+    }
+}
+
+fn meta_disk_bytes(meta: &std::fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    {
+        meta.blocks() * 512
+    }
+    #[cfg(not(unix))]
+    {
+        meta.len()
+    }
+}
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -128,7 +171,7 @@ pub(super) fn prune(base: &Path, open: &[String], limit: u64, current: Option<Ac
         }
         let mut pending = dirs.clone();
         while let Some(path) = pending.pop() {
-            let recent = path.metadata().map_or(0, |m| m.mtime().max(0) as u64);
+            let recent = path.metadata().map_or(0, |m| meta_mtime_secs(&m));
             for entry in path.read_dir().into_iter().flatten().flatten() {
                 let Ok(meta) = entry.metadata() else { continue };
                 if meta.is_dir() {
@@ -143,8 +186,8 @@ pub(super) fn prune(base: &Path, open: &[String], limit: u64, current: Option<Ac
                 if ext != "sobj" && ext != "zst" {
                     continue;
                 }
-                let group = groups.entry((meta.dev(), meta.ino())).or_insert_with(|| {
-                    let bytes = meta.blocks() * 512;
+                let group = groups.entry(meta_group_key(&meta, &file)).or_insert_with(|| {
+                    let bytes = meta_disk_bytes(&meta);
                     total += bytes;
                     Group {
                         bytes,
@@ -156,7 +199,7 @@ pub(super) fn prune(base: &Path, open: &[String], limit: u64, current: Option<Ac
                     .and_then(|s| s.to_str())
                     .and_then(|s| blake3::Hash::from_hex(s).ok());
                 let (used, cost, hits) = key.and_then(|key| stats.get(key.as_bytes()).copied()).unwrap_or((
-                    meta.mtime().max(0) as u64,
+                    meta_mtime_secs(&meta),
                     0,
                     0,
                 ));

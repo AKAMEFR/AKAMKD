@@ -470,15 +470,29 @@ pub(in crate::d3d12x) fn recording<T>(run: impl FnOnce() -> T) -> (T, Vec<Key>, 
 }
 
 fn fingerprint(path: &Path) -> Option<[u8; 24]> {
-    use std::os::unix::fs::MetadataExt;
     let meta = std::fs::symlink_metadata(path).ok()?;
     if meta.is_symlink() {
         return None;
     }
     let mut out = [0; 24];
-    out[..8].copy_from_slice(&meta.ino().to_le_bytes());
-    out[8..16].copy_from_slice(&meta.mtime().to_le_bytes());
-    out[16..].copy_from_slice(&meta.mtime_nsec().to_le_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        out[..8].copy_from_slice(&meta.ino().to_le_bytes());
+        out[8..16].copy_from_slice(&meta.mtime().to_le_bytes());
+        out[16..].copy_from_slice(&meta.mtime_nsec().to_le_bytes());
+    }
+    #[cfg(not(unix))]
+    {
+        let dur = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .unwrap_or_default();
+        out[..8].copy_from_slice(&meta.len().to_le_bytes());
+        out[8..16].copy_from_slice(&(dur.as_secs() as i64).to_le_bytes());
+        out[16..].copy_from_slice(&i64::from(dur.subsec_nanos()).to_le_bytes());
+    }
     Some(out)
 }
 

@@ -1,5 +1,6 @@
 use std::fs::File;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -823,6 +824,7 @@ fn check_entry(raw: &[u8]) -> Result<blake3::Hash, &'static str> {
     Ok(digest)
 }
 
+#[cfg(unix)]
 fn hold_directory(path: &Path) -> std::io::Result<File> {
     loop {
         std::fs::create_dir_all(path)?;
@@ -837,10 +839,36 @@ fn hold_directory(path: &Path) -> std::io::Result<File> {
     }
 }
 
+#[cfg(windows)]
+fn hold_directory(path: &Path) -> std::io::Result<File> {
+    std::fs::create_dir_all(path)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(path.join(".lease"))?;
+    file.lock_shared()?;
+    Ok(file)
+}
+
+#[cfg(unix)]
 fn idle_directory(dir: &Path) -> Option<File> {
     let file = File::open(dir).ok()?;
     file.try_lock().ok()?;
     (file.metadata().ok()?.nlink() != 0).then_some(file)
+}
+
+#[cfg(windows)]
+fn idle_directory(dir: &Path) -> Option<File> {
+    let lease = dir.join(".lease");
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(lease)
+        .ok()?;
+    file.try_lock().ok()?;
+    Some(file)
 }
 
 pub(crate) fn resolve_object_store_dir() -> PathBuf {

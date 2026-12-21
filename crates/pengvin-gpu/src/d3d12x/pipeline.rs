@@ -430,12 +430,59 @@ impl CodeSpill {
         None
     }
 
+    fn write_all_at(file: &std::fs::File, mut buf: &[u8], mut offset: u64) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            file.write_all_at(buf, offset)
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileExt;
+            while !buf.is_empty() {
+                let n = file.seek_write(buf, offset)?;
+                if n == 0 {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::WriteZero,
+                        "failed to write whole buffer",
+                    ));
+                }
+                buf = &buf[n..];
+                offset += n as u64;
+            }
+            Ok(())
+        }
+    }
+
+    fn read_exact_at(file: &std::fs::File, mut buf: &mut [u8], mut offset: u64) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            file.read_exact_at(buf, offset)
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileExt;
+            while !buf.is_empty() {
+                let n = file.seek_read(buf, offset)?;
+                if n == 0 {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "failed to fill whole buffer",
+                    ));
+                }
+                buf = &mut buf[n..];
+                offset += n as u64;
+            }
+            Ok(())
+        }
+    }
+
     fn flush_buf_locked(&self, w: &mut CodeSpillWriter) -> std::io::Result<()> {
-        use std::os::unix::fs::FileExt;
         if w.buf.is_empty() {
             return Ok(());
         }
-        self.file.write_all_at(&w.buf, w.flushed)?;
+        Self::write_all_at(&self.file, &w.buf, w.flushed)?;
         w.flushed += w.buf.len() as u64;
         w.buf.clear();
         self.flushed.store(w.flushed, Ordering::Release);
@@ -443,7 +490,6 @@ impl CodeSpill {
     }
 
     fn append(&self, bytes: &[u8]) -> Option<(u64, u32)> {
-        use std::os::unix::fs::FileExt;
         let mut w = self.writer.lock().unwrap_or_else(|e| e.into_inner());
         if w.failed {
             return None;
@@ -456,7 +502,7 @@ impl CodeSpill {
                 return None;
             }
             if bytes.len() >= w.buf.capacity() {
-                if self.file.write_all_at(bytes, w.flushed).is_err() {
+                if Self::write_all_at(&self.file, bytes, w.flushed).is_err() {
                     w.failed = true;
                     return None;
                 }
@@ -472,11 +518,10 @@ impl CodeSpill {
     }
 
     fn read_timed(&self, offset: u64, len: u32) -> std::io::Result<(Vec<u8>, u64)> {
-        use std::os::unix::fs::FileExt;
         let end = offset + u64::from(len);
         if end <= self.flushed.load(Ordering::Acquire) {
             let mut out = vec![0u8; len as usize];
-            self.file.read_exact_at(&mut out, offset)?;
+            Self::read_exact_at(&self.file, &mut out, offset)?;
             return Ok((out, 0));
         }
         let t_lock = pengvin_probe::ON.then(std::time::Instant::now);
@@ -494,7 +539,7 @@ impl CodeSpill {
             }
         }
         let mut out = vec![0u8; len as usize];
-        self.file.read_exact_at(&mut out, offset)?;
+        Self::read_exact_at(&self.file, &mut out, offset)?;
         Ok((out, lock_wait_us))
     }
 

@@ -1263,9 +1263,29 @@ fn whole(data: &[u8]) -> bool {
 }
 
 fn checkpoint(path: &Path, file: &std::fs::File) -> std::io::Result<()> {
-    use std::os::unix::fs::FileExt;
     let mut bytes = vec![0; file.metadata()?.len() as usize];
-    file.read_exact_at(&mut bytes, 0)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.read_exact_at(&mut bytes, 0)?;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        let mut off = 0u64;
+        let mut dst = bytes.as_mut_slice();
+        while !dst.is_empty() {
+            let n = file.seek_read(dst, off)?;
+            if n == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "failed to fill whole buffer",
+                ));
+            }
+            dst = &mut dst[n..];
+            off += n as u64;
+        }
+    }
     let mut copy = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     copy.write_all(blake3::hash(&bytes).as_bytes())?;
     copy.write_all(&bytes)?;

@@ -7,6 +7,7 @@ use std::ffi::{CStr, c_char, c_void};
 #[cfg(not(target_os = "windows"))]
 use std::ffi::CString;
 #[cfg(not(target_os = "windows"))]
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
@@ -250,18 +251,21 @@ unsafe extern "system" {
     fn GetLastError() -> u32;
 }
 
+#[cfg(windows)]
+mod win32_dl {
+    use std::ffi::{c_char, c_void};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn LoadLibraryW(lpLibFileName: *const u16) -> *mut c_void;
+        pub fn GetProcAddress(hModule: *mut c_void, lpProcName: *const c_char) -> *mut c_void;
+        pub fn FreeLibrary(hLibModule: *mut c_void) -> i32;
+        pub fn GetLastError() -> u32;
+    }
+}
+
 impl Library {
     fn open(root: &Path) -> Result<Self, String> {
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::ffi::OsStrExt;
-            let wide: Vec<u16> = root.join(LIBRARY).as_os_str().encode_wide().chain(Some(0)).collect();
-            // SAFETY: the absolute UTF-16 path names the optional adapter DLL.
-            NonNull::new(unsafe { LoadLibraryW(wide.as_ptr()) })
-                .map(Self)
-                .ok_or_else(dl_error)
-        }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(unix)]
         {
             let path = CString::new(root.join(LIBRARY).as_os_str().as_bytes())
                 .map_err(|why| why.to_string())?;
@@ -270,41 +274,46 @@ impl Library {
                 .map(Self)
                 .ok_or_else(dl_error)
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            let mut wide: Vec<u16> = root.join(LIBRARY).as_os_str().encode_wide().collect();
+            wide.push(0);
+            // SAFETY: null-terminated UTF-16 path to the optional adapter DLL.
+            NonNull::new(unsafe { win32_dl::LoadLibraryW(wide.as_ptr()) })
+                .map(Self)
+                .ok_or_else(dl_error)
+        }
     }
 
     fn symbol(&self, name: &CStr) -> Result<NonNull<c_void>, String> {
-        #[cfg(target_os = "windows")]
-        {
-            // SAFETY: this DLL stays loaded while its functions are in use.
-            NonNull::new(unsafe { GetProcAddress(self.0.as_ptr(), name.as_ptr()) }).ok_or_else(dl_error)
-        }
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(unix)]
         {
             // SAFETY: this library stays loaded while its functions are in use.
             NonNull::new(unsafe { libc::dlsym(self.0.as_ptr(), name.as_ptr()) }).ok_or_else(dl_error)
+        }
+        #[cfg(windows)]
+        {
+            // SAFETY: this library stays loaded while its functions are in use.
+            NonNull::new(unsafe { win32_dl::GetProcAddress(self.0.as_ptr(), name.as_ptr()) })
+                .ok_or_else(dl_error)
         }
     }
 }
 
 impl Drop for Library {
     fn drop(&mut self) {
-        #[cfg(target_os = "windows")]
+        #[cfg(unix)]
+        unsafe { libc::dlclose(self.0.as_ptr()) };
+        #[cfg(windows)]
         unsafe {
-            FreeLibrary(self.0.as_ptr());
-        }
-        #[cfg(not(target_os = "windows"))]
-        unsafe {
-            libc::dlclose(self.0.as_ptr());
+            win32_dl::FreeLibrary(self.0.as_ptr());
         }
     }
 }
 
 fn dl_error() -> String {
-    #[cfg(target_os = "windows")]
-    {
-        format!("Win32 error {}", unsafe { GetLastError() })
-    }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(unix)]
     {
         // SAFETY: dlerror returns a null pointer or a thread-local, terminated string.
         let error = unsafe { libc::dlerror() };
@@ -315,6 +324,10 @@ fn dl_error() -> String {
                 .to_string_lossy()
                 .into_owned()
         }
+    }
+    #[cfg(windows)]
+    {
+        format!("native adapter load failed (Win32 error {})", unsafe { win32_dl::GetLastError() })
     }
 }
 
