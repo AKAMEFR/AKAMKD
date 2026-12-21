@@ -293,6 +293,7 @@ mod win_impl {
     pub fn install_signal_handlers() -> Result<()> {
         frames::register();
         stacks::register();
+        crate::console_insn::install()?;
         pengvin_linux::fault::register(
             pengvin_linux::fault::Order::Title,
             &pengvin_linux::fault::SIGNALS,

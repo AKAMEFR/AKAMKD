@@ -2,6 +2,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use anyhow::Result;
+#[cfg(unix)]
 use libc::{SIGILL, c_int, siginfo_t, ucontext_t};
 use pengvin_linux::fault::{self, Order};
 
@@ -12,9 +13,65 @@ use crate::near::{emit_near_stub, jump};
 
 static SEEN_MASK: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(unix)]
 pub fn install() -> Result<()> {
     fault::register(Order::Instructions, &[SIGILL], on_illegal_instruction)
         .map_err(anyhow::Error::msg)
+}
+
+#[cfg(windows)]
+pub fn install() -> Result<()> {
+    const EXCEPTION_ILLEGAL_INSTRUCTION: libc::c_int = 0xC000_001Du32 as libc::c_int;
+    unsafe fn on_win_illegal_instruction(
+        code: libc::c_int,
+        info: *mut fault::WinExceptionPointers,
+    ) -> bool {
+        if code != EXCEPTION_ILLEGAL_INSTRUCTION || info.is_null() {
+            return false;
+        }
+        let ctx = unsafe { (*info).ContextRecord };
+        if ctx.is_null() {
+            return false;
+        }
+        #[cfg(target_arch = "x86_64")]
+        unsafe {
+            let rip = (*ctx).Rip as usize;
+            let mut bytes = [0u8; 16];
+            let n = read_code(rip, &mut bytes);
+            if n == 0 {
+                return false;
+            }
+            // CLZERO (0F 01 FC): zero 64-byte cache line at [RAX & !63]
+            if n >= 3 && bytes[0] == 0x0f && bytes[1] == 0x01 && bytes[2] == 0xfc {
+                let addr = ((*ctx).Rax as usize) & !63usize;
+                let zeros = [0u8; 64];
+                if fault::write(addr, &zeros) {
+                    (*ctx).Rip = (rip + 3) as u64;
+                    return true;
+                }
+            }
+            // CLWB (66 0F AE /6) / cache hint NOPs on older CPUs
+            if n >= 4 && bytes[0] == 0x66 && bytes[1] == 0x0f && bytes[2] == 0xae {
+                let mut decoder = iced_x86::Decoder::with_ip(64, &bytes[..n], rip as u64, iced_x86::DecoderOptions::NONE);
+                let insn = decoder.decode();
+                if !insn.is_invalid() && insn.len() > 0 {
+                    (*ctx).Rip = (rip + insn.len()) as u64;
+                    return true;
+                }
+            }
+            false
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            false
+        }
+    }
+    fault::register(
+        Order::Instructions,
+        &[EXCEPTION_ILLEGAL_INSTRUCTION],
+        on_win_illegal_instruction,
+    )
+    .map_err(anyhow::Error::msg)
 }
 
 /// The `clzero` loop of 12 bytes at `at` (`clzero; add rax, 0x40; cmp rax, reg; jb -12`)
@@ -371,6 +428,10 @@ fn read_code(at: usize, out: &mut [u8; 16]) -> usize {
     }
     0
 }
+
+#[cfg(unix)]
+mod unix_handler {
+use super::*;
 
 fn reg_index(n: u8) -> usize {
     (match n & 15 {
@@ -1045,3 +1106,7 @@ mod tests {
         assert_eq!(unsafe { std::slice::from_raw_parts(site as *const u8, 12) }, &loop_code[..12]);
     }
 }
+
+}
+#[cfg(unix)]
+use unix_handler::on_illegal_instruction;
