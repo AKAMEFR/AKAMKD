@@ -1,4 +1,5 @@
 use std::io;
+#[cfg(unix)]
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
@@ -67,7 +68,10 @@ const _: () = assert!(std::mem::size_of::<Header>() <= HEADER_BYTES);
 
 pub struct Shared {
     base: *mut u8,
+    #[cfg(unix)]
     fd: OwnedFd,
+    #[cfg(windows)]
+    handle: *mut std::ffi::c_void,
 }
 
 unsafe impl Send for Shared {}
@@ -75,9 +79,62 @@ unsafe impl Sync for Shared {}
 
 impl Drop for Shared {
     fn drop(&mut self) {
+        #[cfg(unix)]
         unsafe {
             libc::munmap(self.base.cast(), BYTES);
         }
+        #[cfg(windows)]
+        unsafe {
+            win32::UnmapViewOfFile(self.base.cast());
+            if !self.handle.is_null() {
+                win32::CloseHandle(self.handle);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+mod win32 {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    pub const INVALID_HANDLE_VALUE: *mut c_void = -1isize as *mut c_void;
+    pub const PAGE_READWRITE: u32 = 0x04;
+    pub const FILE_MAP_ALL_ACCESS: u32 = 0x000F_001F;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        pub fn CreateFileMappingW(
+            file: *mut c_void,
+            attrs: *const c_void,
+            protect: u32,
+            max_high: u32,
+            max_low: u32,
+            name: *const u16,
+        ) -> *mut c_void;
+        pub fn MapViewOfFile(
+            mapping: *mut c_void,
+            access: u32,
+            offset_high: u32,
+            offset_low: u32,
+            bytes: usize,
+        ) -> *mut c_void;
+        pub fn UnmapViewOfFile(base: *const c_void) -> i32;
+        pub fn CloseHandle(handle: *mut c_void) -> i32;
+        pub fn QueryPerformanceCounter(count: *mut i64) -> i32;
+        pub fn QueryPerformanceFrequency(freq: *mut i64) -> i32;
+    }
+
+    pub fn now_ns() -> u64 {
+        static FREQ: OnceLock<u64> = OnceLock::new();
+        let freq = *FREQ.get_or_init(|| {
+            let mut f: i64 = 0;
+            unsafe { QueryPerformanceFrequency(&mut f) };
+            (f as u64).max(1)
+        });
+        let mut ticks: i64 = 0;
+        unsafe { QueryPerformanceCounter(&mut ticks) };
+        ((u128::from(ticks as u64) * 1_000_000_000) / u128::from(freq)) as u64
     }
 }
 
@@ -157,16 +214,24 @@ pub fn settings_id(generation: u64) -> u8 {
 }
 
 pub fn now_ns() -> u64 {
-    let mut time = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    unsafe {
-        libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time);
+    #[cfg(unix)]
+    {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        unsafe {
+            libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time);
+        }
+        time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
     }
-    time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
+    #[cfg(windows)]
+    {
+        win32::now_ns()
+    }
 }
 
+#[cfg(unix)]
 fn map(fd: BorrowedFd<'_>) -> io::Result<*mut u8> {
     let base = unsafe {
         libc::mmap(
@@ -186,20 +251,51 @@ fn map(fd: BorrowedFd<'_>) -> io::Result<*mut u8> {
 
 impl Shared {
     pub fn create() -> io::Result<Self> {
-        let fd = unsafe { libc::memfd_create(c"pengvin-performance".as_ptr(), libc::MFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
+        #[cfg(unix)]
+        {
+            let fd = unsafe { libc::memfd_create(c"akamkd-performance".as_ptr(), libc::MFD_CLOEXEC) };
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+            if unsafe { libc::ftruncate(fd.as_raw_fd(), BYTES as libc::off_t) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let base = map(fd.as_fd())?;
+            let shared = Self { base, fd };
+            shared.header().magic.store(MAGIC, Ordering::Release);
+            Ok(shared)
         }
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        if unsafe { libc::ftruncate(fd.as_raw_fd(), BYTES as libc::off_t) } != 0 {
-            return Err(io::Error::last_os_error());
+        #[cfg(windows)]
+        {
+            let size = BYTES as u64;
+            let handle = unsafe {
+                win32::CreateFileMappingW(
+                    win32::INVALID_HANDLE_VALUE,
+                    std::ptr::null(),
+                    win32::PAGE_READWRITE,
+                    (size >> 32) as u32,
+                    size as u32,
+                    std::ptr::null(),
+                )
+            };
+            if handle.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let base = unsafe {
+                win32::MapViewOfFile(handle, win32::FILE_MAP_ALL_ACCESS, 0, 0, BYTES)
+            };
+            if base.is_null() {
+                unsafe { win32::CloseHandle(handle) };
+                return Err(io::Error::last_os_error());
+            }
+            let shared = Self { base: base.cast(), handle };
+            shared.header().magic.store(MAGIC, Ordering::Release);
+            Ok(shared)
         }
-        let base = map(fd.as_fd())?;
-        let shared = Self { base, fd };
-        shared.header().magic.store(MAGIC, Ordering::Release);
-        Ok(shared)
     }
 
+    #[cfg(unix)]
     pub fn open(fd: OwnedFd) -> io::Result<Self> {
         let mut status: libc::stat = unsafe { std::mem::zeroed() };
         if unsafe { libc::fstat(fd.as_raw_fd(), &mut status) } != 0 {
@@ -222,8 +318,36 @@ impl Shared {
         Ok(shared)
     }
 
+    #[cfg(windows)]
+    pub fn open_handle(handle: *mut std::ffi::c_void) -> io::Result<Self> {
+        if handle.is_null() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "null performance mapping handle"));
+        }
+        let base = unsafe {
+            win32::MapViewOfFile(handle, win32::FILE_MAP_ALL_ACCESS, 0, 0, BYTES)
+        };
+        if base.is_null() {
+            unsafe { win32::CloseHandle(handle) };
+            return Err(io::Error::last_os_error());
+        }
+        let shared = Self { base: base.cast(), handle };
+        if shared.header().magic.load(Ordering::Acquire) != MAGIC {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "performance history has another layout",
+            ));
+        }
+        Ok(shared)
+    }
+
+    #[cfg(unix)]
     pub fn fd(&self) -> BorrowedFd<'_> {
         self.fd.as_fd()
+    }
+
+    #[cfg(windows)]
+    pub fn raw_handle(&self) -> *mut std::ffi::c_void {
+        self.handle
     }
 
     fn header(&self) -> &Header {

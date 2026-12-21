@@ -1,4 +1,5 @@
 use std::io;
+#[cfg(unix)]
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -30,8 +31,7 @@ fn get() -> Option<&'static Shared> {
     SHARED.get()
 }
 
-pub fn attach(fd: OwnedFd) -> io::Result<()> {
-    let shared = Shared::open(fd)?;
+fn finish_attach(shared: Shared) {
     let kept = SHARED.get_or_init(|| shared);
     let pending = PENDING
         .lock()
@@ -41,6 +41,17 @@ pub fn attach(fd: OwnedFd) -> io::Result<()> {
     }
     kept.set_gauge(Gauge::RefreshMhz, REFRESH.load(Relaxed));
     kept.publish_benchmark(BENCHMARK.load(Relaxed));
+}
+
+#[cfg(unix)]
+pub fn attach(fd: OwnedFd) -> io::Result<()> {
+    finish_attach(Shared::open(fd)?);
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn attach_handle(handle: *mut std::ffi::c_void) -> io::Result<()> {
+    finish_attach(Shared::open_handle(handle)?);
     Ok(())
 }
 
