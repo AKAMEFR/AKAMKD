@@ -16,16 +16,30 @@
 AKAMKD est le fork orienté Windows natif + NVIDIA RTX (Vulkan/DLSS/Reflex) avec UI dédiée.
 
 
-## Requirements
+## Requirements (Windows & NVIDIA RTX)
 
-- Linux with an AVX2-capable CPU.
-- AMD, RDNA 2, 3 or 4. Currently mostly optimized for RDNA4.
-- Git, [Rustup](https://rustup.rs), a C compiler and glslang.
-- Radicle.
+- **OS** : Windows 10/11 64-bit (ou Linux x86_64).
+- **GPU** : **NVIDIA GeForce RTX 20 / 30 / 40 / 50** avec pilotes Game Ready récents et **Resizable BAR activé** dans le BIOS (AMD RDNA 2/3/4 reste compatible sous Linux).
+- **CPU** : processeur x86-64 avec AVX2.
+- **Compilation locale** : [Rustup](https://rustup.rs) (`nightly` / `1.100+`), MSVC Build Tools (Visual Studio) et Vulkan SDK.
 
-## Install
+## Fonctionnalités clés AKAMKD (NVIDIA RTX)
 
-PengVIn's releases are signed by its maintainer and shared over [Radicle](https://radicle.dev). The installer and the launcher's updates fetch them from there, so you need Radicle even with a Git clone.
+- **Vulkan natif Windows (`vulkan-1.dll`)** avec surface `VK_KHR_win32_surface` et détection matérielle `nvml.dll`.
+- **NVIDIA DLSS Super Resolution, DLSS Frame Generation (DLSS-G) & DLSS Ray Reconstruction** via NGX natif (`_nvngx.dll` / `nvngx_dlss.dll`).
+- **NVIDIA Reflex (`VK_NV_low_latency2`)** + frame pacing QPC + timer Windows 0,5 ms / MMCSS `Games`.
+- **Arena mémoire VRAM/RAM** portée sur `VirtualAlloc`/`VirtualFree` et pré-compilation multi-workers des shaders (anti-stuttering).
+- **Build automatisé GitHub Actions** : chaque push sur `akamkd-win-nvidia` compile `AKAMKD.exe` (`x86_64-pc-windows-msvc`, `opt-level = 3`, `LTO fat`) sur runner `windows-latest` et publie l'archive testable par la communauté.
+
+## Build rapide sur Windows
+
+```powershell
+.\build-windows-nvidia.ps1
+```
+
+Copiez ensuite `config.windows-nvidia.example.toml` vers `%APPDATA%\AKAMKD\config.toml` et indiquez le chemin de vos fichiers de jeu.
+
+## Install (Linux / Radicle)
 
 Install Radicle:
 

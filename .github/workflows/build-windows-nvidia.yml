@@ -1,0 +1,45 @@
+name: AKAMKD Windows NVIDIA Build
+
+on:
+  push:
+    branches: [ main, akamkd-win-nvidia ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows-msvc:
+    name: Build Windows x64 MSVC (NVIDIA RTX)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout AKAMKD
+        uses: actions/checkout@v4
+
+      - name: Install Rust nightly (edition 2024 / 1.100+)
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build AKAMKD (release, x86_64-pc-windows-msvc)
+        run: cargo build --release --target x86_64-pc-windows-msvc -p pengvin
+
+      - name: Package AKAMKD Windows NVIDIA bundle
+        shell: pwsh
+        run: |
+          $out = "dist/AKAMKD-Windows-NVIDIA-x64"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/pengvin.exe" "$out/AKAMKD.exe"
+          Copy-Item "config.windows-nvidia.example.toml" "$out/config.windows-nvidia.example.toml"
+          Copy-Item "build-windows-nvidia.ps1" "$out/build-windows-nvidia.ps1"
+
+      - name: Upload Windows artifact for community testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: AKAMKD-Windows-NVIDIA-x64
+          path: dist/AKAMKD-Windows-NVIDIA-x64/
+          retention-days: 30
