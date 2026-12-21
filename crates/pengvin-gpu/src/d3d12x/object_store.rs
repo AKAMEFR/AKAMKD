@@ -887,15 +887,50 @@ pub(crate) fn shaders_in(cache: &Path) -> PathBuf {
     cache.join("shaders")
 }
 
+#[cfg(windows)]
+fn fill_random_bytes(buf: &mut [u8]) -> std::io::Result<()> {
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+    #[link(name = "bcrypt")]
+    unsafe extern "system" {
+        fn BCryptGenRandom(
+            hAlgorithm: *mut std::ffi::c_void,
+            pbBuffer: *mut u8,
+            cbBuffer: u32,
+            dwFlags: u32,
+        ) -> i32;
+    }
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            buf.as_mut_ptr(),
+            u32::try_from(buf.len()).unwrap_or(u32::MAX),
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status >= 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "BCryptGenRandom failed: 0x{:08x}",
+            status as u32
+        )))
+    }
+}
+
+#[cfg(not(windows))]
+fn fill_random_bytes(buf: &mut [u8]) -> std::io::Result<()> {
+    use std::io::Read;
+    File::open("/dev/urandom")?.read_exact(buf)
+}
+
 pub(crate) fn new_sampler_generation() -> bool {
     let root = resolve_object_store_dir();
     if !root.exists() {
         return true;
     }
     let begin = || -> std::io::Result<()> {
-        use std::io::Read;
         let mut generation = [0u8; 32];
-        File::open("/dev/urandom")?.read_exact(&mut generation)?;
+        fill_random_bytes(&mut generation)?;
         let mut tmp = tempfile::NamedTempFile::new_in(&root)?;
         tmp.write_all(&generation)?;
         tmp.as_file().sync_data()?;

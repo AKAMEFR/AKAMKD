@@ -25,6 +25,34 @@ const RECORD: usize = 32 + 5 * 4;
 pub(crate) const MAX_INPUTS: usize = 65_536;
 const MAX_WARMED: usize = 4_096;
 
+#[cfg(windows)]
+pub(in crate::d3d12x) fn available() -> u64 {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(lpBuffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status: MemoryStatusEx = unsafe { std::mem::zeroed() };
+    status.length = std::mem::size_of::<MemoryStatusEx>() as u32;
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 && status.avail_phys > 0 {
+        status.avail_phys
+    } else {
+        4 << 30
+    }
+}
+
+#[cfg(not(windows))]
 pub(in crate::d3d12x) fn available() -> u64 {
     std::fs::read_to_string("/proc/meminfo")
         .ok()

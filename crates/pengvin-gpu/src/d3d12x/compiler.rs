@@ -381,11 +381,37 @@ pub(crate) fn parse_memtotal_bytes(meminfo: &str) -> Option<u64> {
     None
 }
 
+#[cfg(windows)]
 pub(crate) fn host_memory_bytes() -> Option<u64> {
-    {
-        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        parse_memtotal_bytes(&text)
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
     }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(lpBuffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status: MemoryStatusEx = unsafe { std::mem::zeroed() };
+    status.length = std::mem::size_of::<MemoryStatusEx>() as u32;
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 && status.total_phys > 0 {
+        Some(status.total_phys)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn host_memory_bytes() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    parse_memtotal_bytes(&text)
 }
 
 /// Tiers by host RAM:

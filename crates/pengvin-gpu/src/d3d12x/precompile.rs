@@ -3881,7 +3881,7 @@ fn plan_from_files(programs: &mut Programs, game: &Path, batched: HashSet<Object
     let held = programs.files.len();
     programs.files.retain(|hash, _| used.contains(hash));
     // Every launch of the step plans again: what it costs is said, to be measured.
-    let resident = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| parse_resident(&s));
+    let resident = read_resident();
     note(&format!(
         "shader files: planned in {:.1} s; {} of {held} files kept for the jobs; {}",
         planning.elapsed().as_secs_f64(),
@@ -4825,8 +4825,50 @@ fn parse_resident(status: &str) -> Option<Resident> {
     })
 }
 
+#[cfg(windows)]
+fn read_resident() -> Option<Resident> {
+    #[repr(C)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn K32GetProcessMemoryInfo(
+            process: *mut std::ffi::c_void,
+            ppsmemCounters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
+    }
+    let mut counters: ProcessMemoryCounters = unsafe { std::mem::zeroed() };
+    counters.cb = std::mem::size_of::<ProcessMemoryCounters>() as u32;
+    if unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) } != 0 {
+        Some(Resident {
+            now: counters.working_set_size as u64,
+            peak: counters.peak_working_set_size as u64,
+        })
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+fn read_resident() -> Option<Resident> {
+    std::fs::read_to_string("/proc/self/status").ok().and_then(|s| parse_resident(&s))
+}
+
 fn resident_since_last() -> Option<Resident> {
-    let r = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| parse_resident(&s));
+    let r = read_resident();
+    #[cfg(not(windows))]
     let _ = std::fs::write("/proc/self/clear_refs", "5");
     r
 }
