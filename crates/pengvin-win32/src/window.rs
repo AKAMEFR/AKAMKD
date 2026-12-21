@@ -63,6 +63,7 @@ pub enum NativeWindow {
 enum WindowHandle {
     Wayland(usize),
     X11(u32),
+    Win32 { hinstance: usize, hwnd: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -241,32 +242,99 @@ pub fn connect_display() -> Result<(), String> {
 
 pub fn title_window() -> Option<NativeWindow> {
     let window = (*WINDOW.lock().unwrap_or_else(|e| e.into_inner()))?;
-    match (display().ok()?, window.handle) {
-        (DisplayServer::Wayland(d), WindowHandle::Wayland(surface)) => {
-            Some(NativeWindow::Wayland {
-                display: d.raw_display(),
-                surface: surface as *mut c_void,
-            })
-        }
-        (DisplayServer::X11(d), WindowHandle::X11(xid)) => Some(NativeWindow::X11 {
-            connection: d.connection(),
-            window: xid,
-        }),
-        _ => None,
+    if let WindowHandle::Win32 { hinstance, hwnd } = window.handle {
+        return Some(NativeWindow::Win32 {
+            hinstance: hinstance as *mut c_void,
+            hwnd: hwnd as *mut c_void,
+        });
     }
+    #[cfg(unix)]
+    {
+        match (display().ok()?, window.handle) {
+            (DisplayServer::Wayland(d), WindowHandle::Wayland(surface)) => {
+                Some(NativeWindow::Wayland {
+                    display: d.raw_display(),
+                    surface: surface as *mut c_void,
+                })
+            }
+            (DisplayServer::X11(d), WindowHandle::X11(xid)) => Some(NativeWindow::X11 {
+                connection: d.connection(),
+                window: xid,
+            }),
+            _ => None,
+        }
+    }
+    #[cfg(windows)]
+    {
+        None
+    }
+}
+
+/// Registers a native Windows `HWND` as the active AKAMKD title window for Vulkan presentation.
+#[cfg(windows)]
+pub fn register_win32_title_window(hinstance: *mut c_void, hwnd: *mut c_void) {
+    let mut slot = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
+    *slot = Some(Window {
+        hwnd: hwnd as usize,
+        handle: WindowHandle::Win32 {
+            hinstance: hinstance as usize,
+            hwnd: hwnd as usize,
+        },
+        thread: pengvin_linux::sys::tid(),
+    });
 }
 
 /// A window or surface of the display, not the title's, for `f` to ask a Vulkan surface of it what it offers.
 pub fn with_probe_surface<R>(f: impl FnOnce(NativeWindow) -> R) -> Option<R> {
-    let made = match display().ok()? {
-        DisplayServer::Wayland(d) => d.with_bare_surface(|surface| {
-            f(NativeWindow::Wayland { display: d.raw_display(), surface })
-        }),
-        DisplayServer::X11(d) => d.with_bare_window(|window| {
-            f(NativeWindow::X11 { connection: d.connection(), window })
-        }),
-    };
-    made.map_err(|error| tracing::warn!(%error, "no probe surface")).ok()
+    #[cfg(unix)]
+    {
+        let made = match display().ok()? {
+            DisplayServer::Wayland(d) => d.with_bare_surface(|surface| {
+                f(NativeWindow::Wayland { display: d.raw_display(), surface })
+            }),
+            DisplayServer::X11(d) => d.with_bare_window(|window| {
+                f(NativeWindow::X11 { connection: d.connection(), window })
+            }),
+        };
+        made.map_err(|error| tracing::warn!(%error, "no probe surface")).ok()
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WS_OVERLAPPED,
+        };
+        // Built-in "STATIC" class avoids registering a custom WNDCLASS for a throwaway Vulkan probe.
+        let class_name: [u16; 7] = [b'S' as u16, b'T' as u16, b'A' as u16, b'T' as u16, b'I' as u16, b'C' as u16, 0];
+        // SAFETY: Win32 probe window is created hidden and destroyed before returning.
+        unsafe {
+            let hinstance = GetModuleHandleW(std::ptr::null());
+            let hwnd = CreateWindowExW(
+                0,
+                class_name.as_ptr(),
+                std::ptr::null(),
+                WS_OVERLAPPED,
+                0,
+                0,
+                16,
+                16,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                hinstance,
+                std::ptr::null(),
+            );
+            if hwnd.is_null() {
+                tracing::warn!("no Win32 probe surface");
+                return None;
+            }
+            let out = f(NativeWindow::Win32 {
+                hinstance: hinstance as *mut c_void,
+                hwnd: hwnd as *mut c_void,
+            });
+            DestroyWindow(hwnd);
+            Some(out)
+        }
+    }
 }
 
 /// The luminances of each output the title may be shown on, with that output: one once its window is on an output

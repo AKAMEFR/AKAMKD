@@ -18,11 +18,20 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
-wayland-client = "0.31.15"
-wayland-protocols = { version = "0.32.13", features = ["client", "unstable", "staging"] }
-x11-dl = "2.21"
-x11rb = { version = "0.13.2", features = ["dl-libxcb", "randr", "screensaver"] }
 pengvin-linux.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(unix)'.dependencies]
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "unstable", "staging"] }
+x11-dl = "2.21"
+x11rb = { version = "0.13.2", features = ["dl-libxcb", "randr", "screensaver"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
