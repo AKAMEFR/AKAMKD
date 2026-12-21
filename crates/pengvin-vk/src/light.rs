@@ -143,13 +143,103 @@ thread_local! {
     static LAST_CPU: std::cell::Cell<(u64,u64)> = const { std::cell::Cell::new((0,0)) };
 }
 
-pub(crate) fn simulation() {
+#[cfg(target_os = "windows")]
+fn filetime_to_ns(low: u32, high: u32) -> u64 {
+    (((high as u64) << 32) | (low as u64)).saturating_mul(100)
+}
+
+#[cfg(target_os = "windows")]
+fn thread_cpu_time_ns() -> Option<u64> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentThread() -> *mut std::ffi::c_void;
+        fn GetThreadTimes(
+            hThread: *mut std::ffi::c_void,
+            lpCreationTime: *mut FileTime,
+            lpExitTime: *mut FileTime,
+            lpKernelTime: *mut FileTime,
+            lpUserTime: *mut FileTime,
+        ) -> i32;
+    }
+    let (mut c, mut e, mut k, mut u) = (
+        FileTime::default(),
+        FileTime::default(),
+        FileTime::default(),
+        FileTime::default(),
+    );
+    if unsafe { GetThreadTimes(GetCurrentThread(), &mut c, &mut e, &mut k, &mut u) } != 0 {
+        Some(filetime_to_ns(k.low, k.high).saturating_add(filetime_to_ns(u.low, u.high)))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn thread_cpu_time_ns() -> Option<u64> {
     let mut t = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
     if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } == 0 {
-        let ns = t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64;
+        Some(t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn process_cpu_time_ns() -> Option<u64> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn GetProcessTimes(
+            hProcess: *mut std::ffi::c_void,
+            lpCreationTime: *mut FileTime,
+            lpExitTime: *mut FileTime,
+            lpKernelTime: *mut FileTime,
+            lpUserTime: *mut FileTime,
+        ) -> i32;
+    }
+    let (mut c, mut e, mut k, mut u) = (
+        FileTime::default(),
+        FileTime::default(),
+        FileTime::default(),
+        FileTime::default(),
+    );
+    if unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) } != 0 {
+        Some(filetime_to_ns(k.low, k.high).saturating_add(filetime_to_ns(u.low, u.high)))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn process_cpu_time_ns() -> Option<u64> {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    if unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut t) } == 0 {
+        Some(t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn simulation() {
+    if let Some(ns) = thread_cpu_time_ns() {
         let epoch = EPOCH.load(Relaxed);
         let (old, last) = LAST_CPU.replace((epoch, ns));
         if last != 0 && old == epoch {
@@ -218,12 +308,7 @@ pub(crate) fn rendered(width: u32, height: u32, hdr: bool) {
     let first = SEQUENCE.fetch_add(1, Relaxed) == 0;
     if let Some(m) = pengvin_core::measurement::metric("cpu.frame_ms") {
         static PREVIOUS: AtomicU64 = AtomicU64::new(0);
-        let mut t = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        if unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut t) } == 0 {
-            let cpu = t.tv_sec as u64 * 1_000_000_000 + t.tv_nsec as u64;
+        if let Some(cpu) = process_cpu_time_ns() {
             let previous = PREVIOUS.swap(cpu, Relaxed);
             if !first && previous > 0 && cpu >= previous {
                 m.record((cpu - previous) as f64 / 1e6);

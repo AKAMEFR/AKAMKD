@@ -1258,10 +1258,13 @@ impl Host {
         }
         let provider = provider_facts;
         let pci_pdev = ctx.pci_address.map(pci_pdev);
+        #[cfg(not(target_os = "windows"))]
         let amdgpu_info = pci_pdev
             .as_deref()
             .filter(|_| properties.vendor_id == MenuFacts::VENDOR_AMD)
             .and_then(pengvin_linux::drm::amdgpu_device_info_at_pci);
+        #[cfg(target_os = "windows")]
+        let amdgpu_info = None;
         let mut shader_facts = ShaderFacts::resolve(
             ctx.driver_id,
             ctx.extensions.shader_stencil_export,

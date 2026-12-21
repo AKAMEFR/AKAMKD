@@ -3,7 +3,10 @@
 //! before dropping a runtime or replacing its swapchain.
 
 use pengvin_probe::{Mutex, MutexGuard};
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CStr, c_char, c_void};
+#[cfg(not(target_os = "windows"))]
+use std::ffi::CString;
+#[cfg(not(target_os = "windows"))]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
@@ -19,6 +22,9 @@ mod hdr;
 #[cfg(test)]
 pub(super) use hdr::Conversion;
 
+#[cfg(target_os = "windows")]
+pub const LIBRARY: &str = "pengvin-dlssnr.dll";
+#[cfg(not(target_os = "windows"))]
 pub const LIBRARY: &str = "libpengvin-dlssnr.so";
 pub const RELEASE: &str = "0.1.1-alpha-hotfix";
 pub const MODEL_SMALL: &str = "CC_SMALL_FP8.bin";
@@ -235,37 +241,80 @@ type Destroy = unsafe extern "C" fn(*mut c_void);
 
 struct Library(NonNull<c_void>);
 
+#[cfg(target_os = "windows")]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn LoadLibraryW(lpLibFileName: *const u16) -> *mut c_void;
+    fn GetProcAddress(hModule: *mut c_void, lpProcName: *const c_char) -> *mut c_void;
+    fn FreeLibrary(hLibModule: *mut c_void) -> i32;
+    fn GetLastError() -> u32;
+}
+
 impl Library {
     fn open(root: &Path) -> Result<Self, String> {
-        let path = CString::new(root.join(LIBRARY).as_os_str().as_bytes())
-            .map_err(|why| why.to_string())?;
-        // SAFETY: the absolute path names the optional adapter built by setup.
-        NonNull::new(unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) })
-            .map(Self)
-            .ok_or_else(dl_error)
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            let wide: Vec<u16> = root.join(LIBRARY).as_os_str().encode_wide().chain(Some(0)).collect();
+            // SAFETY: the absolute UTF-16 path names the optional adapter DLL.
+            NonNull::new(unsafe { LoadLibraryW(wide.as_ptr()) })
+                .map(Self)
+                .ok_or_else(dl_error)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let path = CString::new(root.join(LIBRARY).as_os_str().as_bytes())
+                .map_err(|why| why.to_string())?;
+            // SAFETY: the absolute path names the optional adapter built by setup.
+            NonNull::new(unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) })
+                .map(Self)
+                .ok_or_else(dl_error)
+        }
     }
 
     fn symbol(&self, name: &CStr) -> Result<NonNull<c_void>, String> {
-        // SAFETY: this library stays loaded while its functions are in use.
-        NonNull::new(unsafe { libc::dlsym(self.0.as_ptr(), name.as_ptr()) }).ok_or_else(dl_error)
+        #[cfg(target_os = "windows")]
+        {
+            // SAFETY: this DLL stays loaded while its functions are in use.
+            NonNull::new(unsafe { GetProcAddress(self.0.as_ptr(), name.as_ptr()) }).ok_or_else(dl_error)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            // SAFETY: this library stays loaded while its functions are in use.
+            NonNull::new(unsafe { libc::dlsym(self.0.as_ptr(), name.as_ptr()) }).ok_or_else(dl_error)
+        }
     }
 }
 
 impl Drop for Library {
     fn drop(&mut self) {
-        unsafe { libc::dlclose(self.0.as_ptr()) };
+        #[cfg(target_os = "windows")]
+        unsafe {
+            FreeLibrary(self.0.as_ptr());
+        }
+        #[cfg(not(target_os = "windows"))]
+        unsafe {
+            libc::dlclose(self.0.as_ptr());
+        }
     }
 }
 
 fn dl_error() -> String {
-    // SAFETY: dlerror returns a null pointer or a thread-local, terminated string.
-    let error = unsafe { libc::dlerror() };
-    if error.is_null() {
-        "native adapter could not be loaded".into()
-    } else {
-        unsafe { CStr::from_ptr(error) }
-            .to_string_lossy()
-            .into_owned()
+    #[cfg(target_os = "windows")]
+    {
+        format!("Win32 error {}", unsafe { GetLastError() })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // SAFETY: dlerror returns a null pointer or a thread-local, terminated string.
+        let error = unsafe { libc::dlerror() };
+        if error.is_null() {
+            "native adapter could not be loaded".into()
+        } else {
+            unsafe { CStr::from_ptr(error) }
+                .to_string_lossy()
+                .into_owned()
+        }
     }
 }
 

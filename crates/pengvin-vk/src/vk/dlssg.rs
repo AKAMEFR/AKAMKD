@@ -1878,6 +1878,19 @@ impl Pacer {
                 tracing::info!("Frame generation: pacing thread running with SCHED_FIFO priority 10");
             }
         }
+        #[cfg(target_os = "windows")]
+        {
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetCurrentThread() -> *mut c_void;
+                fn SetThreadPriority(hThread: *mut c_void, nPriority: i32) -> i32;
+            }
+            const THREAD_PRIORITY_TIME_CRITICAL: i32 = 15;
+            // SAFETY: pseudo-handle for the calling pacing thread.
+            if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) } != 0 {
+                tracing::info!("Frame generation: pacing thread running with THREAD_PRIORITY_TIME_CRITICAL");
+            }
+        }
     }
 
     fn run(&self) {
