@@ -115,6 +115,7 @@ pub const VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR: VkStructureType = 1_000_0
 pub const VK_STRUCTURE_TYPE_PRESENT_INFO_KHR: VkStructureType = 1_000_001_001;
 pub const VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR: VkStructureType = 1_000_005_000;
 pub const VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR: VkStructureType = 1_000_006_000;
+pub const VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR: VkStructureType = 1_000_009_000;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2: VkStructureType = 1_000_059_000;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2: VkStructureType = 1_000_059_001;
 pub const VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO: VkStructureType = 1_000_060_000;
@@ -1875,6 +1876,15 @@ pub struct VkWaylandSurfaceCreateInfoKHR {
 }
 
 #[repr(C)]
+pub struct VkWin32SurfaceCreateInfoKHR {
+    pub sType: VkStructureType,
+    pub pNext: *const c_void,
+    pub flags: VkFlags,
+    pub hinstance: *mut c_void,
+    pub hwnd: *mut c_void,
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct VkSurfaceCapabilitiesKHR {
     pub minImageCount: u32,
@@ -2034,6 +2044,12 @@ pub type PFN_vkCreateXcbSurfaceKHR = unsafe extern "system" fn(
 pub type PFN_vkCreateWaylandSurfaceKHR = unsafe extern "system" fn(
     VkInstance,
     *const VkWaylandSurfaceCreateInfoKHR,
+    *const c_void,
+    *mut VkSurfaceKHR,
+) -> VkResult;
+pub type PFN_vkCreateWin32SurfaceKHR = unsafe extern "system" fn(
+    VkInstance,
+    *const VkWin32SurfaceCreateInfoKHR,
     *const c_void,
     *mut VkSurfaceKHR,
 ) -> VkResult;
@@ -2642,14 +2658,39 @@ pub struct VulkanLibrary {
 unsafe impl Send for VulkanLibrary {}
 unsafe impl Sync for VulkanLibrary {}
 
+#[cfg(not(target_os = "windows"))]
 unsafe extern "C" {
     fn dlopen(filename: *const c_char, flags: i32) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 
+#[cfg(target_os = "windows")]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn LoadLibraryA(lpLibFileName: *const c_char) -> *mut c_void;
+    fn GetProcAddress(hModule: *mut c_void, lpProcName: *const c_char) -> *mut c_void;
+}
+
 impl VulkanLibrary {
     pub fn load() -> Result<Self, String> {
-
+        #[cfg(target_os = "windows")]
+        {
+            let handle = unsafe { LoadLibraryA(c"vulkan-1.dll".as_ptr()) };
+            if handle.is_null() {
+                return Err("failed to load vulkan-1.dll".into());
+            }
+            let sym = unsafe { GetProcAddress(handle, c"vkGetInstanceProcAddr".as_ptr()) };
+            if sym.is_null() {
+                return Err("vulkan-1.dll has no vkGetInstanceProcAddr".into());
+            }
+            let get_instance_proc_addr: PFN_vkGetInstanceProcAddr =
+                unsafe { std::mem::transmute_copy(&sym) };
+            Ok(Self {
+                _handle: handle,
+                get_instance_proc_addr,
+            })
+        }
+        #[cfg(not(target_os = "windows"))]
         {
             const RTLD_NOW: i32 = 2;
             const RTLD_LOCAL: i32 = 0;
@@ -2954,6 +2995,7 @@ dispatch! {
     destroy_surface_khr: opt PFN_vkDestroySurfaceKHR,
     create_xcb_surface_khr: opt PFN_vkCreateXcbSurfaceKHR,
     create_wayland_surface_khr: opt PFN_vkCreateWaylandSurfaceKHR,
+    create_win32_surface_khr: opt PFN_vkCreateWin32SurfaceKHR,
     get_physical_device_surface_support_khr: opt PFN_vkGetPhysicalDeviceSurfaceSupportKHR,
     get_physical_device_surface_capabilities_khr: opt PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
     get_physical_device_surface_capabilities2_khr: opt PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR,

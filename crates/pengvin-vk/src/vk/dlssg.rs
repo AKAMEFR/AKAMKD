@@ -90,6 +90,9 @@ pub struct Asked {
     pub folder: PathBuf,
 }
 
+#[cfg(target_os = "windows")]
+pub const LIBRARY_NAME: &str = "nvngx_dlssg.dll";
+#[cfg(not(target_os = "windows"))]
 pub const LIBRARY_NAME: &str = "libnvidia-ngx-dlssg.so";
 
 /// NVIDIA's frame generation library in `folder`: `libnvidia-ngx-dlssg.so`, else the newest versioned
@@ -133,6 +136,9 @@ fn library_name<'a>(names: impl Iterator<Item = &'a str>) -> Option<&'a str> {
 }
 
 /// The NVML stand-in in `folder` (the `pengvin-nvml` crate's build).
+#[cfg(target_os = "windows")]
+pub const NVML: &str = "nvml.dll";
+#[cfg(not(target_os = "windows"))]
 pub const NVML: &str = "libnvidia-ml.so.1";
 /// The nvxrt layer's folder in `folder`: `nvxrt_layer.json` and `libVkLayer_nvxrt.so`.
 pub const LAYER_FOLDER: &str = "nvxrt";
@@ -334,6 +340,12 @@ pub(crate) const EXTENSIONS: [&CStr; 2] = [c"VK_NVX_binary_import", c"VK_NVX_ima
 type EnumerateLayers = unsafe extern "C" fn(*mut u32, *mut ash::vk::LayerProperties) -> VkResult;
 
 pub(crate) fn instance_layer(lib: &VulkanLibrary) -> Option<&'static CStr> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = lib;
+        return None;
+    }
+    #[cfg(not(target_os = "windows"))]
     if !crate::settings::settings().dlssg.as_ref()?.use_nvxrt || GAVE_UP.load(Ordering::Acquire) {
         return None;
     }
@@ -611,7 +623,12 @@ struct Resource {
 const _: () = assert!(size_of::<ImageViewInfo>() == 48);
 const _: () = assert!(size_of::<Resource>() == 56);
 
-type InitExt2 = unsafe extern "C" fn(u64, *const u32, VkInstance, VkPhysicalDevice, VkDevice, *const c_void, *const c_void, u32, *const c_void) -> u32;
+#[cfg(target_os = "windows")]
+type WChar = u16;
+#[cfg(not(target_os = "windows"))]
+type WChar = u32;
+
+type InitExt2 = unsafe extern "C" fn(u64, *const WChar, VkInstance, VkPhysicalDevice, VkDevice, *const c_void, *const c_void, u32, *const c_void) -> u32;
 type Populate = unsafe extern "C" fn(*mut c_void) -> u32;
 type CreateFeature = unsafe extern "C" fn(VkDevice, VkCommandBuffer, i32, *mut c_void, *mut *mut c_void) -> u32;
 type EvaluateFeature = unsafe extern "C" fn(VkCommandBuffer, *const c_void, *mut c_void, *const c_void) -> u32;
@@ -626,6 +643,15 @@ struct Library {
     multi_frame_max: Option<u32>,
 }
 
+#[cfg(target_os = "windows")]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn LoadLibraryW(lpLibFileName: *const u16) -> *mut c_void;
+    fn GetProcAddress(hModule: *mut c_void, lpProcName: *const std::ffi::c_char) -> *mut c_void;
+    fn GetLastError() -> u32;
+}
+
+#[cfg(not(target_os = "windows"))]
 fn dl_error() -> String {
     // SAFETY: dlerror's message, NUL-terminated, or null.
     let e = unsafe { libc::dlerror() };
@@ -638,17 +664,34 @@ fn dl_error() -> String {
 }
 
 pub(super) fn open(path: &Path) -> Result<*mut c_void, String> {
-    let c = CString::new(path.as_os_str().as_encoded_bytes()).map_err(|why| format!("{}: {why}", path.display()))?;
-    // SAFETY: a NUL-terminated path; the library stays loaded for the process.
-    let h = unsafe { libc::dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-    if h.is_null() { Err(format!("{}: {}", path.display(), dl_error())) } else { Ok(h) }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        // SAFETY: a NUL-terminated UTF-16 path; the DLL stays loaded for the process.
+        let h = unsafe { LoadLibraryW(wide.as_ptr()) };
+        if h.is_null() {
+            Err(format!("{}: Win32 error {}", path.display(), unsafe { GetLastError() }))
+        } else {
+            Ok(h)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let c = CString::new(path.as_os_str().as_encoded_bytes()).map_err(|why| format!("{}: {why}", path.display()))?;
+        // SAFETY: a NUL-terminated path; the library stays loaded for the process.
+        let h = unsafe { libc::dlopen(c.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        if h.is_null() { Err(format!("{}: {}", path.display(), dl_error())) } else { Ok(h) }
+    }
 }
 
 /// # Safety
 /// `T` is the C function pointer type of `name` in the library `h`.
 pub(super) unsafe fn symbol<T: Copy>(h: *mut c_void, name: &CStr) -> Result<T, String> {
     debug_assert_eq!(size_of::<T>(), size_of::<usize>());
-    // SAFETY: a loaded library and a NUL-terminated name.
+    #[cfg(target_os = "windows")]
+    let f = unsafe { GetProcAddress(h, name.as_ptr()) };
+    #[cfg(not(target_os = "windows"))]
     let f = unsafe { libc::dlsym(h, name.as_ptr()) };
     if f.is_null() {
         return Err(format!("no {} in the library", name.to_string_lossy()));
@@ -672,14 +715,20 @@ fn load(ctx: &'static VkContext, folder: &Path) -> Result<Library, String> {
     {
         return Err(format!("DLSS-G needs scalar kernels for {}; run pengvin setup dlssg", ctx.device_name));
     }
-    let nvml_path = folder.join(NVML);
-    let nvml = open(&nvml_path).map_err(|e| format!("the NVML stand-in ({e}); cargo build -r -p pengvin-nvml makes it"))?;
-    // SAFETY: the stand-in's setter, by its C signature.
-    let set_uuid: SetUuid = unsafe { symbol(nvml, c"pengvin_nvml_stub_set_uuid") }
-        .map_err(|e| format!("{}: {e} (not the pengvin-nvml crate's build)", nvml_path.display()))?;
     let uuid = ctx.device_uuid;
-    // SAFETY: 16 bytes.
-    unsafe { set_uuid(uuid.as_ptr()) };
+    let is_real_nvidia = ctx.host().card.vendor == pengvin_core::gpu::NVIDIA;
+    if is_real_nvidia {
+        // Real NVIDIA GPU: use the driver's native NVML rather than the AMD Blackwell spoof stub.
+        let _ = open(Path::new(NVML));
+    } else {
+        let nvml_path = folder.join(NVML);
+        let nvml = open(&nvml_path).map_err(|e| format!("the NVML stand-in ({e}); cargo build -r -p pengvin-nvml makes it"))?;
+        // SAFETY: the stand-in's setter, by its C signature.
+        let set_uuid: SetUuid = unsafe { symbol(nvml, c"pengvin_nvml_stub_set_uuid") }
+            .map_err(|e| format!("{}: {e} (not the pengvin-nvml crate's build)", nvml_path.display()))?;
+        // SAFETY: 16 bytes.
+        unsafe { set_uuid(uuid.as_ptr()) };
+    }
     let path = library_in(folder).ok_or_else(|| format!("no {LIBRARY_NAME} in {}", folder.display()))?;
     let lib = open(&path)?;
     // SAFETY: the library's exports, by their C signatures (`nvsdk_ngx_vk.h`).
@@ -698,8 +747,10 @@ fn load(ctx: &'static VkContext, folder: &Path) -> Result<Library, String> {
     // NGX's application data folder (its logs).
     let data = crate::settings::settings().cache.join("dlssg");
     let _ = std::fs::create_dir_all(&data);
-    // `wchar_t` is 32 bits on Linux.
-    let wide: Vec<u32> = data.to_string_lossy().chars().map(u32::from).chain(Some(0)).collect();
+    #[cfg(target_os = "windows")]
+    let wide: Vec<WChar> = data.to_string_lossy().encode_utf16().chain(Some(0)).collect();
+    #[cfg(not(target_os = "windows"))]
+    let wide: Vec<WChar> = data.to_string_lossy().chars().map(u32::from).chain(Some(0)).collect();
     let mut init_params = Params::new();
     // SAFETY: NGX's init on PengVIn's instance and device, which outlive it; the loader's proc-address functions.
     let r = unsafe {

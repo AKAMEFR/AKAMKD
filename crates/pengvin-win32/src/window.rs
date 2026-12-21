@@ -53,6 +53,10 @@ pub enum NativeWindow {
         connection: *mut c_void,
         window: u32,
     },
+    Win32 {
+        hinstance: *mut c_void,
+        hwnd: *mut c_void,
+    },
 }
 
 #[derive(Clone, Copy)]

@@ -710,6 +710,9 @@ impl VkContext {
         if has_surface && avail_inst_exts.contains_key("VK_KHR_wayland_surface") {
             enabled_inst_exts.push(c"VK_KHR_wayland_surface".as_ptr());
         }
+        if has_surface && avail_inst_exts.contains_key("VK_KHR_win32_surface") {
+            enabled_inst_exts.push(c"VK_KHR_win32_surface".as_ptr());
+        }
         if avail_inst_exts.contains_key("VK_EXT_debug_utils") {
             enabled_inst_exts.push(c"VK_EXT_debug_utils".as_ptr());
         }
@@ -724,9 +727,9 @@ impl VkContext {
         let app_info = VkApplicationInfo {
             sType: VK_STRUCTURE_TYPE_APPLICATION_INFO,
             pNext: std::ptr::null(),
-            pApplicationName: c"PengVIn".as_ptr(),
+            pApplicationName: c"AKAMKD".as_ptr(),
             applicationVersion: 1,
-            pEngineName: c"pengvin-gpu".as_ptr(),
+            pEngineName: c"akamkd-gpu".as_ptr(),
             engineVersion: 1,
             apiVersion: requested_api,
         };

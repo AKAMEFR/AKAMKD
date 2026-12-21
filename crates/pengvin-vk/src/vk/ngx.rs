@@ -44,7 +44,7 @@ type FnNgxLogCallback = unsafe extern "C" fn(*const c_char, u32, i32);
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct NgxPathListInfo {
-    path: *const *const u32,
+    path: *const *const WChar,
     length: u32,
 }
 
@@ -92,7 +92,7 @@ struct NgxFeatureDiscoveryInfo {
     sdk_version: u32,
     feature_id: i32,
     identifier: NgxApplicationIdentifier,
-    application_data_path: *const u32,
+    application_data_path: *const WChar,
     feature_info: *const NgxFeatureCommonInfo,
 }
 
@@ -285,7 +285,7 @@ struct Api {
         *const c_char,
         i32,
         *const c_char,
-        *const u32,
+        *const WChar,
         VkInstance,
         VkPhysicalDevice,
         VkDevice,
@@ -317,6 +317,10 @@ pub fn core_available() -> bool {
 impl Api {
     fn load() -> Result<Self, String> {
         use super::dlssg::{open, symbol};
+        #[cfg(target_os = "windows")]
+        let lib = open(Path::new("_nvngx.dll"))
+            .or_else(|_| open(Path::new("nvngx_dlss.dll")))?;
+        #[cfg(not(target_os = "windows"))]
         let lib = open(Path::new("libnvidia-ngx.so.1"))?;
         // SAFETY: Linux NGX core exports, with the C signatures above. The loader keeps lib open.
         unsafe {
@@ -382,15 +386,27 @@ pub struct Libraries {
     pub reconstruction: bool,
 }
 
+#[cfg(target_os = "windows")]
+type WChar = u16;
+#[cfg(not(target_os = "windows"))]
+type WChar = u32;
+
 pub(super) struct Discovery {
     reconstruction: bool,
     api: &'static Api,
-    folder: Vec<u32>,
-    data: Vec<u32>,
+    folder: Vec<WChar>,
+    data: Vec<WChar>,
     names: Vec<CString>,
 }
 
-fn wide(path: &Path) -> Result<Vec<u32>, String> {
+#[cfg(target_os = "windows")]
+fn wide(path: &Path) -> Result<Vec<WChar>, String> {
+    let path = path.to_str().ok_or("non-UTF-8 NGX path")?;
+    Ok(path.encode_utf16().chain([0]).collect())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn wide(path: &Path) -> Result<Vec<WChar>, String> {
     let path = path.to_str().ok_or("non-UTF-8 NGX path")?;
     Ok(path.chars().map(u32::from).chain([0]).collect())
 }

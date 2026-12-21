@@ -233,6 +233,22 @@ impl Surface {
                     create(ctx.instance, &ci, std::ptr::null(), &mut handle)
                 })?;
             }
+            NativeWindow::Win32 { hinstance, hwnd } => {
+                let create = ctx.inst.create_win32_surface_khr.ok_or_else(|| {
+                    VkError::Unsupported("VK_KHR_win32_surface not enabled on VkInstance".into())
+                })?;
+                let ci = VkWin32SurfaceCreateInfoKHR {
+                    sType: VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
+                    pNext: std::ptr::null(),
+                    flags: 0,
+                    hinstance,
+                    hwnd,
+                };
+                // SAFETY: live Win32 HINSTANCE and HWND which outlive the Vulkan surface.
+                VkError::check("vkCreateWin32SurfaceKHR", unsafe {
+                    create(ctx.instance, &ci, std::ptr::null(), &mut handle)
+                })?;
+            }
         }
         Ok(Self { ctx, handle, wayland })
     }
