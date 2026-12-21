@@ -1309,8 +1309,21 @@ struct Shown {
     at: usize,
     len: usize,
     /// The file and offset the mapping is of, whose pages are dropped once the memory is freed.
+    #[cfg(unix)]
     punch: Option<(std::sync::Arc<std::os::fd::OwnedFd>, u64)>,
+    #[cfg(not(unix))]
+    punch: Option<((), u64)>,
 }
+
+#[cfg(unix)]
+pub type HostPunch = std::sync::Arc<std::os::fd::OwnedFd>;
+#[cfg(not(unix))]
+pub type HostPunch = ();
+
+#[cfg(unix)]
+pub type HostFd = std::os::fd::RawFd;
+#[cfg(not(unix))]
+pub type HostFd = i32;
 
 impl VkCard {
     fn offset(&self, at: u64) -> Result<u64, VkResult> {
@@ -1332,7 +1345,7 @@ impl VkCard {
     /// read it in work given before, so it is released once the semaphores reach `after`, or
     /// when the device goes if `after` is unknown; `punch`'s pages are dropped only then. False
     /// if no heap is shown there.
-    fn hide_from_host(&mut self, at: u64, after: Option<Vec<(VkSemaphore, u64)>>, punch: Option<(std::sync::Arc<std::os::fd::OwnedFd>, u64)>) -> bool {
+    fn hide_from_host(&mut self, at: u64, after: Option<Vec<(VkSemaphore, u64)>>, punch: Option<(HostPunch, u64)>) -> bool {
         let Ok(lo) = self.offset(at) else {
             return false;
         };
@@ -1386,7 +1399,7 @@ impl VkCard {
 
     /// Shows `len` bytes of `fd` from `start` at `at`, all in a hole and in no other heap shown
     /// there; the card then reads and writes them in RAM, where the CPU sees them at once.
-    fn show_from_host(&mut self, at: u64, len: u64, fd: std::os::fd::RawFd, start: u64) -> Result<(), VkResult> {
+    fn show_from_host(&mut self, at: u64, len: u64, fd: HostFd, start: u64) -> Result<(), VkResult> {
         let unsupported = VK_ERROR_FEATURE_NOT_PRESENT;
         let lo = self.offset(at)?;
         let end = lo.checked_add(len).ok_or(unsupported)?;
@@ -1413,23 +1426,32 @@ impl VkCard {
         lo: u64,
         len: u64,
         bytes: usize,
-        fd: std::os::fd::RawFd,
+        fd: HostFd,
         start: u64,
         query: PFN_vkGetMemoryHostPointerPropertiesEXT,
     ) -> Result<(), VkResult> {
-        let mapped = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                bytes,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED,
-                fd,
-                start as libc::off_t,
-            )
-        };
-        if mapped == libc::MAP_FAILED {
-            return Err(VK_ERROR_MEMORY_MAP_FAILED);
+        #[cfg(not(unix))]
+        {
+            let _ = (lo, len, bytes, fd, start, query);
+            return Err(VK_ERROR_FEATURE_NOT_PRESENT);
         }
+        #[cfg(unix)]
+        let mapped = {
+            let mapped = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    bytes,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_SHARED,
+                    fd,
+                    start as libc::off_t,
+                )
+            };
+            if mapped == libc::MAP_FAILED {
+                return Err(VK_ERROR_MEMORY_MAP_FAILED);
+            }
+            mapped
+        };
         let mut shown = Shown {
             lo,
             buffer: VK_NULL_HANDLE,
@@ -1689,20 +1711,23 @@ impl VkCard {
         if shown.memory != VK_NULL_HANDLE {
             unsafe { (self.free_memory)(self.device, shown.memory, std::ptr::null()) };
         }
-        unsafe { libc::munmap(shown.at as *mut std::ffi::c_void, shown.len) };
-        if let Some((fd, start)) = shown.punch {
-            use std::os::fd::AsRawFd;
-            // SAFETY: the range is the freed pool's own; nothing maps or imports it any more.
-            let punched = unsafe {
-                libc::fallocate(
-                    fd.as_raw_fd(),
-                    libc::FALLOC_FL_PUNCH_HOLE | libc::FALLOC_FL_KEEP_SIZE,
-                    start as libc::off_t,
-                    shown.len as libc::off_t,
-                )
-            };
-            if punched != 0 {
-                tracing::warn!(error = %std::io::Error::last_os_error(), "a freed heap's RAM was not given back");
+        #[cfg(unix)]
+        {
+            unsafe { libc::munmap(shown.at as *mut std::ffi::c_void, shown.len) };
+            if let Some((fd, start)) = shown.punch {
+                use std::os::fd::AsRawFd;
+                // SAFETY: the range is the freed pool's own; nothing maps or imports it any more.
+                let punched = unsafe {
+                    libc::fallocate(
+                        fd.as_raw_fd(),
+                        libc::FALLOC_FL_PUNCH_HOLE | libc::FALLOC_FL_KEEP_SIZE,
+                        start as libc::off_t,
+                        shown.len as libc::off_t,
+                    )
+                };
+                if punched != 0 {
+                    tracing::warn!(error = %std::io::Error::last_os_error(), "a freed heap's RAM was not given back");
+                }
             }
         }
     }
@@ -2315,12 +2340,12 @@ impl Arena<VkCard> {
     }
 
     /// [`VkCard::show_from_host`], for the title addresses `at..at + len`.
-    pub fn show_from_host(&self, at: u64, len: u64, fd: std::os::fd::RawFd, start: u64) -> Result<(), VkResult> {
+    pub fn show_from_host(&self, at: u64, len: u64, fd: HostFd, start: u64) -> Result<(), VkResult> {
         self.inner().card.show_from_host(at, len, fd, start)
     }
 
     /// [`VkCard::hide_from_host`].
-    pub fn hide_from_host(&self, at: u64, after: Option<Vec<(VkSemaphore, u64)>>, punch: Option<(std::sync::Arc<std::os::fd::OwnedFd>, u64)>) -> bool {
+    pub fn hide_from_host(&self, at: u64, after: Option<Vec<(VkSemaphore, u64)>>, punch: Option<(HostPunch, u64)>) -> bool {
         self.inner().card.hide_from_host(at, after, punch)
     }
 
