@@ -1,11 +1,14 @@
 //! File operations for the launcher's Mods page. Never load a plug-in into the GUI.
 use std::fs::File;
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
+#[cfg(windows)]
+use object::read::pe::PeFile64;
 use object::read::{ReadCache, elf::ElfFile64};
 use object::{Architecture, Object, ObjectKind, ObjectSection, ObjectSymbol, SymbolKind};
 use pengvin_runtime::mods::{self, LastLoad, ModFile};
@@ -60,15 +63,20 @@ pub(super) struct Entry {
 }
 
 fn regular(path: &Path) -> Result<File> {
-    let file = File::options().read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    #[cfg(not(unix))]
+    ensure!(!std::fs::symlink_metadata(path)?.file_type().is_symlink(), "Symlinked mod files are not allowed.");
+    let mut opts = File::options();
+    opts.read(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = opts.open(path)?;
     let info = file.metadata()?;
     ensure!(info.is_file() && info.len() <= MAX_SIZE, "Choose a regular file up to 256 MiB.");
     Ok(file)
 }
 
 fn native(path: &Path) -> bool {
-    path.extension().is_some_and(|s| s == "so" || s == "disabled")
+    path.extension().is_some_and(|s| s == "so" || s == "dll" || s == "disabled")
 }
 
 pub(super) fn disabled(path: &Path) -> bool {
@@ -76,20 +84,46 @@ pub(super) fn disabled(path: &Path) -> bool {
 }
 
 const APIS: [(&[&str], &str); 3] = [
-    (&["pengvin_mod_entry"], "PengVIn Native"),
-    (&["pengvin_mod_v2", "pengvin_mod_v1"], "PengVIn Native (compat)"),
+    (&["pengvin_mod_entry"], "AKAMKD Native"),
+    (&["pengvin_mod_v2", "pengvin_mod_v1"], "AKAMKD Native (compat)"),
     (&["villain_wear_addon_v1"], "Villain Wear Add-on"),
 ];
 const LEGACY: [&str; 5] = ["pengvin_mod_load_v1", "shvi_plugin_load", "vicehook_init", "vh_plugin_init", "vise_plugin_init"];
 
 fn inspect(file: File, path: &Path) -> Result<(&'static str, Metadata)> {
     // Only fetch header, section and symbol ranges. Do not map a library or call a constructor.
-    ensure!(native(path), "Expected a Linux x86-64 shared object.");
+    ensure!(native(path), "Expected a native x86-64 mod library (.dll or .so).");
     let bytes = ReadCache::new(file);
+    #[cfg(windows)]
+    if let Ok(pe) = PeFile64::parse(&bytes) {
+        ensure!(
+            pe.architecture() == Architecture::X86_64 && pe.kind() == ObjectKind::Dynamic,
+            "Expected a Windows x86-64 DLL."
+        );
+        let mut api: Option<usize> = None;
+        let mut legacy = false;
+        for export in pe.exports().context("Reading PE export table.")? {
+            let Ok(name) = std::str::from_utf8(export.name()) else { continue };
+            if let Some(at) = APIS.iter().position(|(names, _)| names.contains(&name)) {
+                api = Some(api.map_or(at, |best| best.min(at)));
+            }
+            legacy |= LEGACY.contains(&name);
+        }
+        let label = match api {
+            Some(at) => APIS[at].1,
+            None if legacy => bail!("Built for an old AKAMKD/PengVIn and will not load."),
+            None => bail!("Not a mod the title can load."),
+        };
+        let meta = pe.section_by_name(".pengvin.mod")
+            .filter(|section| section.size() <= 4096)
+            .and_then(|section| section.data().ok())
+            .and_then(Metadata::parse).unwrap_or_default();
+        return Ok((label, meta));
+    }
     let elf = ElfFile64::<object::LittleEndian, _>::parse(&bytes)
-        .context("Expected a Linux x86-64 shared object.")?;
+        .context("Expected a native x86-64 mod library.")?;
     ensure!(elf.architecture() == Architecture::X86_64 && elf.kind() == ObjectKind::Dynamic,
-        "Expected a Linux x86-64 shared object.");
+        "Expected a native x86-64 mod library.");
     let mut api: Option<usize> = None;
     let mut legacy = false;
     for symbol in elf.dynamic_symbols().filter(|s| s.is_definition() && s.is_global()) {
@@ -102,7 +136,7 @@ fn inspect(file: File, path: &Path) -> Result<(&'static str, Metadata)> {
     }
     let label = match api {
         Some(at) => APIS[at].1,
-        None if legacy => bail!("Built for an old PengVIn and will not load."),
+        None if legacy => bail!("Built for an old AKAMKD/PengVIn and will not load."),
         None => bail!("Not a mod the title can load."),
     };
     let meta = elf.section_by_name(".pengvin.mod")
@@ -116,7 +150,7 @@ fn inspect(file: File, path: &Path) -> Result<(&'static str, Metadata)> {
 // stay at their manifest paths and toggle via `.pengvin/state.toml`.
 pub(super) fn other_name(path: &Path, enabled: bool) -> Result<PathBuf> {
     let _file = path.file_name().and_then(|s| s.to_str()).context("Invalid file name.")?;
-    ensure!(native(path), "Expected a Linux shared object.");
+    ensure!(native(path), "Expected a native mod library (.dll or .so).");
     Ok(match (enabled, disabled(path)) {
         (true, false) => path.with_added_extension("disabled"),
         (false, true) => path.with_extension(""),
@@ -411,6 +445,7 @@ mod tests {
         assert!(keep_one_kerosene(root).unwrap().is_empty(), "one is left");
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_name_the_page_cant_show_gets_a_fixed_row_and_the_rest_stay_usable() {
         use std::os::unix::ffi::OsStrExt;

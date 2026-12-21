@@ -85,6 +85,7 @@ fn a_package_row_shows_its_icon_else_the_one_pengvin_keeps_for_it_else_its_initi
             std::fs::write(root.join(id).join(name), bytes).unwrap();
         }
     }
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, root.join("linked/icon.svg")).unwrap();
 
     let rows: Vec<_> = super::library::list(&root).unwrap().entries.into_iter().map(Entry::row).collect();
