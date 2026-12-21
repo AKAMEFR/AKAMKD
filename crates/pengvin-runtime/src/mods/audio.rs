@@ -214,7 +214,18 @@ fn decode(path: &CStr) -> Option<(u32, u16, Vec<f32>)> {
     static LIB: std::sync::OnceLock<Option<Library>> = std::sync::OnceLock::new();
     // SAFETY: standard Linux libsndfile ABI. No file pointer escapes this function.
     let lib = LIB
-        .get_or_init(|| unsafe { Library::new("libsndfile.so.1") }.ok())
+        .get_or_init(|| {
+            #[cfg(unix)]
+            {
+                unsafe { Library::new("libsndfile.so.1") }.ok()
+            }
+            #[cfg(windows)]
+            {
+                unsafe { Library::new("sndfile.dll") }
+                    .or_else(|_| unsafe { Library::new("libsndfile-1.dll") })
+                    .ok()
+            }
+        })
         .as_ref()?;
     let open = unsafe { lib.get::<Open>(b"sf_open\0") }.ok()?;
     let read = unsafe { lib.get::<Read>(b"sf_readf_float\0") }.ok()?;

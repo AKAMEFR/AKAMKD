@@ -107,6 +107,7 @@ unsafe extern "C" {
     fn pengvin_mod_guard_land();
 }
 
+#[cfg(unix)]
 unsafe fn on_signal(
     sig: libc::c_int,
     _info: &libc::siginfo_t,
@@ -133,16 +134,46 @@ unsafe fn on_signal(
     true
 }
 
+#[cfg(windows)]
+unsafe fn on_signal(code: libc::c_int, info: *mut fault::WinExceptionPointers) -> bool {
+    let Ok(buf) = ACTIVE.try_with(Cell::get) else {
+        return false;
+    };
+    if buf.is_null() || info.is_null() {
+        return false;
+    }
+    let ctx = unsafe { (*info).ContextRecord };
+    if ctx.is_null() {
+        return false;
+    }
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        let rip = (*ctx).Rip as usize;
+        (*buf).faulted = 1;
+        (*buf).signal = code as u32;
+        (*buf).rip = rip;
+        (*ctx).EFlags &= !0x0400; // clear DF
+        (*ctx).Rcx = buf as u64; // Win64 ABI first integer arg
+        (*ctx).Rip = pengvin_mod_guard_land as *const () as usize as u64;
+        return true;
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = code;
+        false
+    }
+}
+
 fn ensure_installed() -> bool {
     static READY: OnceLock<bool> = OnceLock::new();
     *READY.get_or_init(|| {
-        fault::register(
-            Order::ModGuard,
-            &[libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE],
-            on_signal,
-        )
-        .inspect_err(|why| tracing::error!(%why, "mods: cannot guard callbacks"))
-        .is_ok()
+        #[cfg(unix)]
+        let signals = &[libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE];
+        #[cfg(windows)]
+        let signals = &fault::SIGNALS;
+        fault::register(Order::ModGuard, signals, on_signal)
+            .inspect_err(|why| tracing::error!(%why, "mods: cannot guard callbacks"))
+            .is_ok()
     })
 }
 

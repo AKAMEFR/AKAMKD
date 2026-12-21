@@ -1002,17 +1002,21 @@ mod win_imp {
         0
     }
 
+    pub type WinExceptionPointers = EXCEPTION_POINTERS;
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
     pub enum Order {
-        First,
-        Watchpoint,
-        Dirty,
-        Title,
-        Crash,
+        Guarded = 0,
+        Dirty = 1,
+        Instructions = 2,
+        Watches = 3,
+        ModGuard = 4,
+        Title = 5,
+        Crash = 6,
     }
 
     pub type Consumer =
-        unsafe fn(code: c_int, info: *mut EXCEPTION_POINTERS) -> bool;
+        unsafe fn(code: c_int, info: *mut WinExceptionPointers) -> bool;
 
     struct Guard {
         start: usize,

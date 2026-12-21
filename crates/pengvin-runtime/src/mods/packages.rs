@@ -1,3 +1,16 @@
+#[cfg(windows)]
+const NATIVE_LIB_EXT: &str = "dll";
+#[cfg(not(windows))]
+const NATIVE_LIB_EXT: &str = "so";
+#[cfg(windows)]
+const NATIVE_LIB_SUFFIX: &str = ".dll";
+#[cfg(not(windows))]
+const NATIVE_LIB_SUFFIX: &str = ".so";
+#[cfg(windows)]
+const NATIVE_LIB_DISABLED_SUFFIX: &str = ".dll.disabled";
+#[cfg(not(windows))]
+const NATIVE_LIB_DISABLED_SUFFIX: &str = ".so.disabled";
+
 //! Declarative native mod package discovery, manifest validation, enabled-state persistence,
 //! and dependency-ordered load planning with per-mod fault isolation.
 
@@ -330,7 +343,7 @@ fn legacy_enabled_id(entry: fs::DirEntry) -> Option<String> {
     let name = entry.file_name();
     let id = name.to_str()?;
     if kind.is_file() {
-        return id.strip_suffix(".so").filter(|s| is_valid_mod_id(s)).map(str::to_owned);
+        return id.strip_suffix(NATIVE_LIB_SUFFIX).or_else(|| id.strip_suffix(".so")).filter(|s| is_valid_mod_id(s)).map(str::to_owned);
     }
     if !kind.is_dir() || !is_valid_mod_id(id) { return None; }
     let dir = entry.path();
@@ -396,9 +409,9 @@ pub fn inventory(root: &Path) -> Result<Vec<ModFile>> {
             return Some(ModFile { path, windows: true, ..ModFile::default() });
         }
         if !kind.is_file() && !kind.is_symlink() { return None; }
-        let disabled = bytes.ends_with(b".so.disabled");
-        if !disabled && !bytes.ends_with(b".so") { return None; }
-        let mod_id = name.to_str().and_then(|s| s.strip_suffix(".so.disabled").or_else(|| s.strip_suffix(".so")))
+        let disabled = bytes.ends_with(NATIVE_LIB_DISABLED_SUFFIX.as_bytes());
+        if !disabled && !bytes.ends_with(NATIVE_LIB_SUFFIX.as_bytes()) { return None; }
+        let mod_id = name.to_str().and_then(|s| s.strip_suffix(NATIVE_LIB_DISABLED_SUFFIX).or_else(|| s.strip_suffix(NATIVE_LIB_SUFFIX)))
             .filter(|id| is_valid_mod_id(id)).map(str::to_owned);
         let enabled = !disabled && mod_id.as_ref().is_some_and(|id| state.enabled.get(id) == Some(&true));
         Some(ModFile { path, mod_id, enabled, ..ModFile::default() })
@@ -457,8 +470,8 @@ pub fn data_dir(root: &Path, library: &Path) -> Option<PathBuf> {
         first
     } else {
         first
-            .strip_suffix(".so.disabled")
-            .or_else(|| first.strip_suffix(".so"))
+            .strip_suffix(NATIVE_LIB_DISABLED_SUFFIX)
+            .or_else(|| first.strip_suffix(NATIVE_LIB_SUFFIX))
             .unwrap_or(first)
     };
     is_valid_mod_id(mod_id).then(|| root.join(STATE_DIR).join("data").join(mod_id))
@@ -543,7 +556,7 @@ impl DiscoveredMod {
 
 fn legacy_library(dir: &Path) -> Option<PathBuf> {
     fs::read_dir(dir).ok()?.flatten().filter(|entry| {
-        entry.file_name().to_str().is_some_and(|s| !s.starts_with('.') && s.ends_with(".so"))
+        entry.file_name().to_str().is_some_and(|s| !s.starts_with('.') && s.ends_with(NATIVE_LIB_SUFFIX))
             && entry.file_type().is_ok_and(|kind| kind.is_file())
     }).map(|entry| entry.path()).min()
 }
@@ -561,7 +574,7 @@ fn read_manifest(path: &Path) -> std::io::Result<String> {
 
 fn discover_entry(root: &Path, path: &Path, kind: fs::FileType, id: &str, state: &StateFile) -> Option<DiscoveredMod> {
     let loose = || path.file_stem()?.to_str();
-    let so = path.extension() == Some(OsStr::new("so"));
+    let so = path.extension() == Some(OsStr::new(NATIVE_LIB_EXT));
     if kind.is_symlink() {
         let folder = fs::metadata(path).is_ok_and(|m| m.is_dir());
         let id = if so { loose()? } else if folder { id } else { return None };
@@ -618,8 +631,8 @@ fn validate_package_library(dir: &Path, library: &str) -> std::result::Result<Pa
             "library '{library}' must be a plain filename inside the package directory"
         ));
     }
-    if rel.extension() != Some(OsStr::new("so")) {
-        return Err(format!("library '{library}' must end with .so"));
+    if rel.extension() != Some(OsStr::new(NATIVE_LIB_EXT)) {
+        return Err(format!("library '{library}' must end with {NATIVE_LIB_SUFFIX}"));
     }
 
     let full = dir.join(rel);
