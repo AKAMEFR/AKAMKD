@@ -5,7 +5,12 @@ mod walk;
 
 use std::fmt::Write;
 use std::os::fd::RawFd;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
+
+const SIGABRT_CODE: i32 = 6;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -128,7 +133,7 @@ fn remembered(panic: &Panicked) -> String {
 }
 
 fn aborted(host: &Host, event: &Reported) -> Option<Panicked> {
-    let abort = event.source == external::Source::Signal && event.signal == libc::SIGABRT;
+    let abort = event.source == external::Source::Signal && event.signal == SIGABRT_CODE;
     let led = |panic: &Panicked| {
         panic.tid == event.tid && panic.at <= event.at && event.at - panic.at <= RELATED_WITHIN
     };
@@ -629,7 +634,12 @@ impl Collector {
         let read = state
             .limits
             .as_ref()
-            .and_then(|file| file.read_at(&mut text, 0).ok())
+            .and_then(|file| {
+                #[cfg(unix)]
+                { file.read_at(&mut text, 0).ok() }
+                #[cfg(windows)]
+                { file.seek_read(&mut text, 0).ok() }
+            })
             .unwrap_or(0);
         let kills = String::from_utf8_lossy(&text[..read])
             .lines()
@@ -703,7 +713,7 @@ impl Collector {
     fn unwound(&self, state: &State, ended: &Ended) -> Option<Captured> {
         let explained = ended.requested || ended.gpu || ended.oom || state.oom_kills > 0;
         let failed =
-            ended.code.is_some_and(|code| code != 0) || ended.signal == Some(libc::SIGABRT);
+            ended.code.is_some_and(|code| code != 0) || ended.signal == Some(SIGABRT_CODE);
         if explained || !failed {
             return None;
         }

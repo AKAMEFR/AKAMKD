@@ -1,5 +1,7 @@
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -29,30 +31,57 @@ impl File {
             .or_else(|_| std::fs::File::open(path))
             .ok()?;
         let meta = file.metadata().ok()?;
+        #[cfg(unix)]
         let key = (meta.dev(), meta.ino(), meta.mtime(), meta.len());
+        #[cfg(not(unix))]
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            path.hash(&mut hasher);
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0i64, |d| d.as_secs() as i64);
+            (0u64, hasher.finish(), mtime, meta.len())
+        };
         let mut opened = OPENED.lock().unwrap_or_else(|e| e.into_inner());
         opened
             .get_or_insert_with(HashMap::new)
             .entry(key)
             .or_insert_with(|| {
                 let len = usize::try_from(meta.len()).ok().filter(|&len| len > 0)?;
-                let map = unsafe {
-                    libc::mmap(
-                        std::ptr::null_mut(),
-                        len,
-                        libc::PROT_READ,
-                        libc::MAP_PRIVATE,
-                        file.as_raw_fd(),
-                        0,
-                    )
+                #[cfg(unix)]
+                let (data, loads) = {
+                    let map = unsafe {
+                        libc::mmap(
+                            std::ptr::null_mut(),
+                            len,
+                            libc::PROT_READ,
+                            libc::MAP_PRIVATE,
+                            file.as_raw_fd(),
+                            0,
+                        )
+                    };
+                    if map == libc::MAP_FAILED {
+                        return None;
+                    }
+                    let data: &'static [u8] = unsafe { std::slice::from_raw_parts(map.cast(), len) };
+                    let Some(loads) = symbols::loads(data) else {
+                        unsafe { libc::munmap(map, len) };
+                        return None;
+                    };
+                    (data, loads)
                 };
-                if map == libc::MAP_FAILED {
-                    return None;
-                }
-                let data: &'static [u8] = unsafe { std::slice::from_raw_parts(map.cast(), len) };
-                let Some(loads) = symbols::loads(data) else {
-                    unsafe { libc::munmap(map, len) };
-                    return None;
+                #[cfg(not(unix))]
+                let (data, loads) = {
+                    use std::io::Read;
+                    let mut buf = Vec::with_capacity(len);
+                    let mut f = file;
+                    f.read_to_end(&mut buf).ok()?;
+                    let loads = symbols::loads(&buf)?;
+                    let data: &'static [u8] = Box::leak(buf.into_boxed_slice());
+                    (data, loads)
                 };
                 let build_id = object::File::parse(data)
                     .ok()

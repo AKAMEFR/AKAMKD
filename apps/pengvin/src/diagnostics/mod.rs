@@ -10,6 +10,7 @@ mod transport;
 
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -102,10 +103,13 @@ pub struct Selection {
 impl Selection {
     pub fn open(path: &Path) -> anyhow::Result<Self> {
         ensure!(extension(path).is_some(), "Unsupported attachment");
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)?;
+        #[cfg(not(unix))]
+        ensure!(!std::fs::symlink_metadata(path)?.file_type().is_symlink(), "Choose a regular file");
+        let mut opts = std::fs::OpenOptions::new();
+        opts.read(true);
+        #[cfg(unix)]
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = opts.open(path)?;
         let metadata = file.metadata()?;
         ensure!(metadata.is_file(), "Choose a regular file");
         Ok(Self { file, metadata })
@@ -124,13 +128,19 @@ impl Selection {
         let mut bytes = Vec::with_capacity(len as usize);
         (&mut self.file).take(len).read_to_end(&mut bytes)?;
         let version = |m: &std::fs::Metadata| {
-            (
-                m.len(),
-                m.mtime(),
-                m.mtime_nsec(),
-                m.ctime(),
-                m.ctime_nsec(),
-            )
+            #[cfg(unix)]
+            {
+                (m.len(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec())
+            }
+            #[cfg(not(unix))]
+            {
+                let stamp = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map_or((0i64, 0i64), |d| (d.as_secs() as i64, i64::from(d.subsec_nanos())));
+                (m.len(), stamp.0, stamp.1, 0i64, 0i64)
+            }
         };
         ensure!(
             bytes.len() as u64 == len && version(&self.file.metadata()?) == version(&self.metadata),
@@ -166,10 +176,11 @@ fn home() -> PathBuf {
 }
 
 fn private(path: &Path) -> std::io::Result<()> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path)
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.create(path)
 }
 
 fn dumps_allowed() -> bool {

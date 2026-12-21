@@ -89,6 +89,7 @@ fn tasks(pid: i32) -> Vec<i32> {
     tids
 }
 
+#[cfg(unix)]
 pub fn read(pid: i32, from: u64, len: u64) -> Vec<u8> {
     let mut out = vec![0u8; len as usize];
     let mut remote = Vec::new();
@@ -122,6 +123,59 @@ pub fn read(pid: i32, from: u64, len: u64) -> Vec<u8> {
         if got < 0 || got as usize != asked {
             break;
         }
+    }
+    out.truncate(done);
+    out
+}
+
+#[cfg(windows)]
+pub fn read(pid: i32, from: u64, len: u64) -> Vec<u8> {
+    use std::ffi::c_void;
+    const PROCESS_VM_READ: u32 = 0x0010;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> *mut c_void;
+        fn ReadProcessMemory(
+            h_process: *mut c_void,
+            lp_base_address: *const c_void,
+            lp_buffer: *mut c_void,
+            n_size: usize,
+            lp_number_of_bytes_read: *mut usize,
+        ) -> i32;
+        fn CloseHandle(h_object: *mut c_void) -> i32;
+    }
+    let Ok(pid_u32) = u32::try_from(pid) else {
+        return Vec::new();
+    };
+    let handle = unsafe { OpenProcess(PROCESS_VM_READ, 0, pid_u32) };
+    if handle.is_null() {
+        return Vec::new();
+    }
+    let mut out = vec![0u8; len as usize];
+    let mut done = 0usize;
+    let mut at = from;
+    let end = from.saturating_add(len);
+    while at < end {
+        let next = ((at / PAGE + 1) * PAGE).min(end);
+        let chunk = (next - at) as usize;
+        let mut got = 0usize;
+        let ok = unsafe {
+            ReadProcessMemory(
+                handle,
+                at as *const c_void,
+                out[done..].as_mut_ptr().cast(),
+                chunk,
+                &mut got,
+            ) != 0
+        };
+        done += got;
+        if !ok || got != chunk {
+            break;
+        }
+        at = next;
+    }
+    unsafe {
+        CloseHandle(handle);
     }
     out.truncate(done);
     out
