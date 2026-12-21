@@ -111,6 +111,7 @@ fn a_handles_holders_follow_views_copies_tables_frees_and_heaps() {
     forget(&[tex, other]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_holder_is_read_while_readable_and_written_only_while_writable() {
     let m = SlotMap::new();

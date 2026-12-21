@@ -1446,6 +1446,7 @@ mod tests {
         assert_eq!(s.holding(B + BLOCK + 64), Some((B + BLOCK, Grant { slab: 1, index: 0 })));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_prefault_maps_every_page_so_a_second_pass_takes_no_fault() {
         const PAGES: usize = 64;
@@ -1613,6 +1614,7 @@ mod tests {
         assert!(s.cut.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_cpu_copy_faults_in_the_pages_of_its_block_alone_and_only_before_its_first_copy() {
         // A slab's span of fresh memory stands in for its CPU mapping: a page of it is mapped only

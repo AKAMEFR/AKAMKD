@@ -711,6 +711,7 @@ mod tests {
         assert!(!safe_read_bytes(0xffff, &mut buf));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_caller_struct_on_a_page_that_cannot_be_read_is_refused_and_the_process_lives() {
         const PAGE: usize = 4096;
