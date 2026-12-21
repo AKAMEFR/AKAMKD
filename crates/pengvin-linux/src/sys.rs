@@ -528,6 +528,32 @@ pub fn stack() -> io::Result<Range<usize>> {
     }
 }
 
+/// Creates an anonymous pagefile-backed Win32 section handle (Windows equivalent of `memfd`),
+/// suitable for `MapViewOfFile` and `VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT` (`show_from_host`).
+#[cfg(windows)]
+pub fn shared_section(bytes: usize) -> io::Result<*mut core::ffi::c_void> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Memory::{CreateFileMappingW, PAGE_READWRITE};
+    let size = bytes.max(1) as u64;
+    let hi = (size >> 32) as u32;
+    let lo = (size & 0xFFFF_FFFF) as u32;
+    // SAFETY: `INVALID_HANDLE_VALUE` allocates an anonymous pagefile-backed section.
+    let handle = unsafe {
+        CreateFileMappingW(
+            INVALID_HANDLE_VALUE,
+            std::ptr::null(),
+            PAGE_READWRITE,
+            hi,
+            lo,
+            std::ptr::null(),
+        )
+    };
+    if handle.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(handle)
+}
+
 #[cfg(unix)]
 pub fn memfd(name: &CStr, flags: libc::c_uint, bytes: usize) -> io::Result<File> {
     // SAFETY: `name` is NUL-terminated and `memfd_create` reads nothing else; the fd it returns,
