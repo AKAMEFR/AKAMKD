@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod unix_impl {
 //! The signal handler only reads and writes memory: no lock, no allocation; the extended state (upper ymm halves, x87) is saved beside the context.
 //! A fault that is not the title's is left to `pengvin-linux`'s fault router.
 
@@ -267,3 +269,50 @@ const _: () = {
     assert!(offset_of!(Fault, context) == 0);
     assert!(size_of::<FloatSave>() == 512);
 };
+
+}
+
+#[cfg(unix)]
+pub use unix_impl::{Fault, install_signal_handlers, signal_write};
+
+#[cfg(windows)]
+mod win_impl {
+    use anyhow::Result;
+    use libc::c_int;
+    use super::*;
+
+    #[repr(C, align(64))]
+    pub(crate) struct Fault {
+        context: Context,
+        record: ExceptionRecord,
+        state: *const u8,
+        xsave: bool,
+        fail_fast: bool,
+    }
+
+    pub fn install_signal_handlers() -> Result<()> {
+        frames::register();
+        stacks::register();
+        pengvin_linux::fault::register(
+            pengvin_linux::fault::Order::Title,
+            &pengvin_linux::fault::SIGNALS,
+            on_fault,
+        )
+        .map_err(anyhow::Error::msg)
+    }
+
+    pub(crate) fn signal_write(msg: &[u8]) {
+        use std::io::Write;
+        let _ = std::io::stderr().write_all(msg);
+    }
+
+    unsafe fn on_fault(
+        code: c_int,
+        info: *mut pengvin_linux::fault::WinExceptionPointers,
+    ) -> bool {
+        unsafe { crate::title_read::try_recover_guarded_signal(code, info) }
+    }
+}
+
+#[cfg(windows)]
+pub use win_impl::{Fault, install_signal_handlers, signal_write};

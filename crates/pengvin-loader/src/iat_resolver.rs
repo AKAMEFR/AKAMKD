@@ -198,29 +198,65 @@ fn generate_stub(dll: &str, function: &str) -> Result<*const c_void> {
 
     let mut page = PAGE.lock().unwrap_or_else(|e| e.into_inner());
     if page.as_ref().is_none_or(|p| p.used + STUB > PAGE_SIZE) {
-        // SAFETY: a fresh anonymous mapping.
-        let base = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                PAGE_SIZE,
-                libc::PROT_READ | libc::PROT_EXEC,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
-            )
+        #[cfg(unix)]
+        let base = {
+            // SAFETY: a fresh anonymous mapping.
+            let b = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    PAGE_SIZE,
+                    libc::PROT_READ | libc::PROT_EXEC,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                    -1,
+                    0,
+                )
+            };
+            if b == libc::MAP_FAILED {
+                anyhow::bail!("no page for import stubs: {}", std::io::Error::last_os_error());
+            }
+            b as usize
         };
-        if base == libc::MAP_FAILED {
-            anyhow::bail!("no page for import stubs: {}", std::io::Error::last_os_error());
-        }
-        *page = Some(Page { base: base as usize, used: 0 });
+        #[cfg(windows)]
+        let base = {
+            use windows_sys::Win32::System::Memory::{
+                MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READ, VirtualAlloc,
+            };
+            let b = unsafe {
+                VirtualAlloc(
+                    std::ptr::null(),
+                    PAGE_SIZE,
+                    MEM_COMMIT | MEM_RESERVE,
+                    PAGE_EXECUTE_READ,
+                )
+            };
+            if b.is_null() {
+                anyhow::bail!("no page for import stubs: {}", std::io::Error::last_os_error());
+            }
+            b as usize
+        };
+        *page = Some(Page { base, used: 0 });
     }
     let p = page.as_mut().expect("page set above");
     let at = p.base + p.used;
     // SAFETY: our own page; it is writable only while the stub is copied in.
+    #[cfg(unix)]
     unsafe {
         libc::mprotect(p.base as *mut c_void, PAGE_SIZE, libc::PROT_READ | libc::PROT_WRITE);
         std::ptr::copy_nonoverlapping(code.as_ptr(), at as *mut u8, STUB);
         libc::mprotect(p.base as *mut c_void, PAGE_SIZE, libc::PROT_READ | libc::PROT_EXEC);
+    }
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+        use windows_sys::Win32::System::Memory::{
+            PAGE_EXECUTE_READ, PAGE_READWRITE, VirtualProtect,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        let mut old = 0u32;
+        VirtualProtect(p.base as *const c_void, PAGE_SIZE, PAGE_READWRITE, &mut old);
+        std::ptr::copy_nonoverlapping(code.as_ptr(), at as *mut u8, STUB);
+        VirtualProtect(p.base as *const c_void, PAGE_SIZE, PAGE_EXECUTE_READ, &mut old);
+        FlushInstructionCache(GetCurrentProcess(), at as *const c_void, STUB);
     }
     p.used += STUB;
     Ok(at as *const c_void)

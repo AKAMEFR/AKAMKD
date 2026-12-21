@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use pengvin_probe::Mutex;
 
 use anyhow::Result;
+#[cfg(unix)]
 use libc::{SYS_arch_prctl, c_int, c_long, syscall};
 
 use pengvin_pe::ImageInfo;
@@ -121,21 +122,37 @@ fn map(len: usize, what: &str) -> Result<*mut u8> {
             }
         }
     }
-    // SAFETY: a fresh anonymous mapping.
-    let p = unsafe {
-        libc::mmap(
-            ptr::null_mut(),
-            len,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-            -1,
-            0,
-        )
-    };
-    if p == libc::MAP_FAILED {
-        anyhow::bail!("failed to allocate {what}: {}", std::io::Error::last_os_error());
+    #[cfg(unix)]
+    {
+        // SAFETY: a fresh anonymous mapping.
+        let p = unsafe {
+            libc::mmap(
+                ptr::null_mut(),
+                len,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        if p == libc::MAP_FAILED {
+            anyhow::bail!("failed to allocate {what}: {}", std::io::Error::last_os_error());
+        }
+        Ok(p.cast())
     }
-    Ok(p.cast())
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Memory::{
+            MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+        };
+        let p = unsafe {
+            VirtualAlloc(ptr::null(), len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
+        };
+        if p.is_null() {
+            anyhow::bail!("failed to allocate {what}: {}", std::io::Error::last_os_error());
+        }
+        Ok(p.cast())
+    }
 }
 
 fn unmap(base: *mut u8, len: usize) {
@@ -143,7 +160,17 @@ fn unmap(base: *mut u8, len: usize) {
         Ok(_) => {}
         Err(pengvin_linux::mem::Refused::NotReserved) => {
             // SAFETY: not a registered reservation (raw-mapping fallback).
+            #[cfg(unix)]
             unsafe { libc::munmap(base.cast::<c_void>(), len) };
+            #[cfg(windows)]
+            unsafe {
+                let _ = len;
+                windows_sys::Win32::System::Memory::VirtualFree(
+                    base.cast::<c_void>(),
+                    0,
+                    windows_sys::Win32::System::Memory::MEM_RELEASE,
+                );
+            }
         }
         Err(e) => {
             tracing::warn!(base = base as usize, "release refused ({e:?}); leaking the mapping");
@@ -541,10 +568,13 @@ impl TebPeb {
             (*teb).peb = process.peb as *mut u8;
             (*teb).last_error = 0;
         }
-        // SAFETY: points GS at this thread's TEB.
-        let res = unsafe { syscall(SYS_arch_prctl, ARCH_SET_GS as c_long, teb_base as c_long) };
-        if res != 0 {
-            anyhow::bail!("arch_prctl(ARCH_SET_GS) failed: {}", std::io::Error::last_os_error());
+        #[cfg(unix)]
+        {
+            // SAFETY: points GS at this thread's TEB.
+            let res = unsafe { syscall(SYS_arch_prctl, ARCH_SET_GS as c_long, teb_base as c_long) };
+            if res != 0 {
+                anyhow::bail!("arch_prctl(ARCH_SET_GS) failed: {}", std::io::Error::last_os_error());
+            }
         }
         TEB.with(|t| t.set(teb_base as usize));
         if let Some(s) = crate::SERVICES.get() {
@@ -583,6 +613,7 @@ impl Drop for TebPeb {
             let at = live.iter().position(|l| l.teb == self.teb_base as usize);
             at.map(|i| live.swap_remove(i).later).unwrap_or_default()
         };
+        #[cfg(unix)]
         // SAFETY: clears this thread's GS base, then frees what only this thread used.
         unsafe {
             syscall(SYS_arch_prctl, ARCH_SET_GS as c_long, 0);

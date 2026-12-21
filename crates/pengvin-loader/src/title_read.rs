@@ -6,7 +6,10 @@ use std::cell::Cell;
 use std::mem::offset_of;
 use std::sync::Once;
 
+#[cfg(unix)]
 use libc::{SIGBUS, SIGFPE, SIGILL, SIGSEGV, c_int, ucontext_t};
+#[cfg(windows)]
+use libc::c_int;
 
 const MIN_VALID_ADDR: usize = 0x1_0000;
 
@@ -434,6 +437,7 @@ const PAGE_FAULT: i64 = 14;
 /// Signal-level recovery for non-title-SEH hardware faults during [`call_win64_guarded`].
 /// Invoked from `seh::fault::on_fault` (`Order::Title`), after `Order::Dirty`,
 /// `Order::Instructions`, and `Order::Watches` have already run.
+#[cfg(unix)]
 pub(crate) unsafe fn try_recover_guarded_signal(sig: c_int, uc: &mut ucontext_t) -> bool {
     if !matches!(sig, SIGSEGV | SIGBUS | SIGILL | SIGFPE) {
         return false;
@@ -471,6 +475,59 @@ pub(crate) unsafe fn try_recover_guarded_signal(sig: c_int, uc: &mut ucontext_t)
     g[libc::REG_EFL as usize] &= !0x0400; // clear DF
     g[libc::REG_RIP as usize] = pengvin_title_guarded_call_abort as *const () as usize as i64;
     true
+}
+
+
+#[cfg(windows)]
+pub(crate) unsafe fn try_recover_guarded_signal(
+    code: c_int,
+    info: *mut pengvin_linux::fault::WinExceptionPointers,
+) -> bool {
+    if info.is_null() {
+        return false;
+    }
+    let rec_ptr = CURRENT_RECOVERY
+        .try_with(Cell::get)
+        .unwrap_or(std::ptr::null_mut());
+    if rec_ptr.is_null() {
+        return false;
+    }
+    let rec = unsafe { &mut *rec_ptr };
+    if rec.armed == 0 {
+        return false;
+    }
+    let ctx = unsafe { (*info).ContextRecord };
+    let er = unsafe { (*info).ExceptionRecord };
+    if ctx.is_null() {
+        return false;
+    }
+    rec.armed = 0;
+    rec.fault_sig = code as u32;
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        rec.fault_rip = (*ctx).Rip;
+        rec.fault_addr = if !er.is_null() && (*er).NumberParameters >= 2 {
+            (*er).ExceptionInformation[1] as u64
+        } else {
+            0
+        };
+        (*ctx).Rsp = rec.rsp;
+        (*ctx).Rbp = rec.rbp;
+        (*ctx).Rbx = rec.rbx;
+        (*ctx).R12 = rec.r12;
+        (*ctx).R13 = rec.r13;
+        (*ctx).R14 = rec.r14;
+        (*ctx).R15 = rec.r15;
+        (*ctx).Rax = code as u64;
+        (*ctx).EFlags &= !0x0400; // clear DF
+        (*ctx).Rip = pengvin_title_guarded_call_abort as *const () as usize as u64;
+        return true;
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let _ = er;
+        false
+    }
 }
 
 fn ensure_call_guard_installed() {
