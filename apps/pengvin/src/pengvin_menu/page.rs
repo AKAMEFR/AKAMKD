@@ -147,7 +147,7 @@ menu_text! {
     H_DIS_BENCHMARK = 0x5056_070e, c"Benchmark unavailable.";
     H_OPT_FRAME_GEN = 0x5056_0325, c"Frame Generation";
     H_DESC_FRAME_GEN = 0x5056_0326, c"Adds a generated frame between rendered frames. Disabled during benchmarks.";
-    H_OPT_ABOUT_VER = 0x5056_0601, c"PengVIn Version";
+    H_OPT_ABOUT_VER = 0x5056_0601, c"AKAMKD Version";
     H_OPT_ABOUT_BUILD = 0x5056_0603, c"Build";
     H_OPT_ABOUT_TITLE = 0x5056_0607, c"Console";
     H_OPT_ABOUT_GPU = 0x5056_0605, c"Graphics Device";
@@ -155,7 +155,7 @@ menu_text! {
     H_END_CAPTURE = 0x5056_060e, c"Finish Capture";
     H_DESC_CAPTURE = 0x5056_060f, c"Records up to 30 seconds. Shift+F3 starts or stops a capture during play.";
     H_OPT_DIAG = 0x5056_0609, c"Save Diagnostics";
-    H_DESC_DIAG = 0x5056_060a, c"Writes system and settings details to pengvin-menu.log.";
+    H_DESC_DIAG = 0x5056_060a, c"Writes AKAMKD system and settings details to the diagnostics log.";
     H_DIS_NEED_DLSS_ACTIVE = 0x5056_0704, c"Requires NVIDIA DLSS.";
     H_DIS_NEED_FSR = 0x5056_0705, c"Requires AMD FSR.";
     H_DIS_NEED_MBLUR = 0x5056_0708, c"Requires Motion Blur.";
@@ -168,7 +168,7 @@ menu_text! {
     H_DIS_NEED_FSR4 = 0x5056_0718, c"Requires AMD FSR 4.";
     H_DIS_FRAME_GEN = 0x5056_070f, c"Choose FSR, DLSS or XeSS upscaling.";
     H_DIS_UPS_ACTIVE_AA = 0x5056_070d, c"Controlled by the upscaler.";
-    H_DIS_RT_NOT_LOADED = 0x5056_0710, c"Requires Load Ray Tracing in the PengVIn launcher.";
+    H_DIS_RT_NOT_LOADED = 0x5056_0710, c"Requires Load Ray Tracing in the AKAMKD launcher.";
     H_DIS_NEED_RT_CUSTOM = 0x5056_0711, c"Requires Ray Tracing set to Custom.";
 }
 
@@ -251,7 +251,7 @@ static ABOUT_STRINGS: OnceLock<AboutStrings> = OnceLock::new();
 
 fn about_strings() -> &'static AboutStrings {
     ABOUT_STRINGS.get_or_init(|| {
-        let ver_desc = leak_cstr(format!("PengVIn {}", env!("CARGO_PKG_VERSION")));
+        let ver_desc = leak_cstr(format!("AKAMKD {}", env!("CARGO_PKG_VERSION")));
         let build_desc = leak_cstr(format!(
             "{GIT_HASH} ({COMMIT_DATE})\n{} {}",
             std::env::consts::OS,

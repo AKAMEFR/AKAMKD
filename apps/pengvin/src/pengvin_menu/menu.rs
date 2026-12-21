@@ -81,7 +81,7 @@ struct AlertButtons {
     _pad: [u8; 3],
 }
 
-pub static PENGVIN_LABEL_CSTR: &[u8] = b"PengVIn\0";
+pub static PENGVIN_LABEL_CSTR: &[u8] = b"AKAMKD\0";
 pub static EXIT_LABEL_CSTR: &[u8] = b"Exit Game\0";
 
 static GAME_BASE: AtomicUsize = AtomicUsize::new(0);
@@ -527,7 +527,7 @@ fn inject_pengvin_entry(page: usize, open_gen: u64) {
 
     let mut injected = false;
     if let Some((clone, text_node, icon_unfoc, icon_foc)) = clone_sidebar_item(
-        base, ui_alloc, ps, settings_item, PENGVIN_ID_XOR, PENGVIN_EVENT_HASH, "PengVIn",
+        base, ui_alloc, ps, settings_item, PENGVIN_ID_XOR, PENGVIN_EVENT_HASH, "AKAMKD",
     ) {
         injected = true;
         super::icon::set_icon_nodes(icon_unfoc, icon_foc);
