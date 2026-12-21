@@ -1734,8 +1734,11 @@ impl Pacer {
         });
         let run = Arc::clone(&pacer);
         let thread = std::thread::Builder::new()
-            .name("pengvin-dlssg-pace".into())
-            .spawn(move || run.run())
+            .name("akamkd-dlssg-pace".into())
+            .spawn(move || {
+                let _mmcss = pengvin_core::win_perf::MmcssGamesThreadGuard::enter();
+                run.run();
+            })
             .map_err(|e| format!("the pacing thread could not start: {e}"))?;
         Ok((pacer, thread))
     }
