@@ -58,14 +58,45 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// Local `MM/DD/YY` and `HH:MM` of `saved`.
 fn local(saved: i64) -> Option<(String, u32, u32)> {
-    let t = saved as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are to locals.
-    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
-        return None;
+    #[cfg(unix)]
+    {
+        let t = saved as libc::time_t;
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: both pointers are to locals.
+        if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+            return None;
+        }
+        let date = format!("{:02}/{:02}/{:02}", tm.tm_mon + 1, tm.tm_mday, tm.tm_year % 100);
+        Some((date, tm.tm_hour as u32, tm.tm_min as u32))
     }
-    let date = format!("{:02}/{:02}/{:02}", tm.tm_mon + 1, tm.tm_mday, tm.tm_year % 100);
-    Some((date, tm.tm_hour as u32, tm.tm_min as u32))
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct FileTime { low: u32, high: u32 }
+        #[repr(C)]
+        struct SystemTime {
+            year: u16, month: u16, dow: u16, day: u16,
+            hour: u16, minute: u16, second: u16, millis: u16,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn FileTimeToLocalFileTime(ft: *const FileTime, local: *mut FileTime) -> i32;
+            fn FileTimeToSystemTime(ft: *const FileTime, st: *mut SystemTime) -> i32;
+        }
+        const UNIX_EPOCH_SECS: i64 = 11_644_473_600;
+        let ticks = saved.checked_add(UNIX_EPOCH_SECS)?.checked_mul(10_000_000)? as u64;
+        let utc = FileTime { low: ticks as u32, high: (ticks >> 32) as u32 };
+        let mut local_ft = FileTime { low: 0, high: 0 };
+        let mut st = SystemTime { year: 0, month: 0, dow: 0, day: 0, hour: 0, minute: u16::default(), second: 0, millis: 0 };
+        // SAFETY: stack structs passed to kernel32 time conversion routines.
+        unsafe {
+            if FileTimeToLocalFileTime(&utc, &mut local_ft) == 0 || FileTimeToSystemTime(&local_ft, &mut st) == 0 {
+                return None;
+            }
+        }
+        let date = format!("{:02}/{:02}/{:02}", st.month, st.day, st.year % 100);
+        Some((date, u32::from(st.hour), u32::from(st.minute)))
+    }
 }
 
 /// The player's name for the save shown as `label`, `date`, `time`, with the title's progress kept.
