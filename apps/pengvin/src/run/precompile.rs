@@ -353,6 +353,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn progress_window_drop_handles_eof_and_early_exit() {
         let reporter = Reporter::recording();

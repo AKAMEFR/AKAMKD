@@ -41,6 +41,7 @@ mod tests {
             code.extend_from_slice(test);
             code.extend_from_slice(&[0x0F, 0x94, 0xC0, 0x5F, 0x5E, 0xC3]);
             // SAFETY: a fresh private page, filled before it turns executable.
+            #[cfg(unix)]
             unsafe {
                 let page = libc::mmap(
                     std::ptr::null_mut(),
@@ -56,6 +57,24 @@ mod tests {
                     libc::mprotect(page, 4096, libc::PROT_READ | libc::PROT_EXEC),
                     0
                 );
+                Self(page as usize)
+            }
+            #[cfg(windows)]
+            unsafe {
+                #[link(name = "kernel32")]
+                unsafe extern "system" {
+                    fn VirtualAlloc(addr: *mut std::ffi::c_void, size: usize, alloc_type: u32, protect: u32) -> *mut std::ffi::c_void;
+                    fn VirtualProtect(addr: *mut std::ffi::c_void, size: usize, new_protect: u32, old_protect: *mut u32) -> i32;
+                }
+                const MEM_COMMIT: u32 = 0x1000;
+                const MEM_RESERVE: u32 = 0x2000;
+                const PAGE_READWRITE: u32 = 0x04;
+                const PAGE_EXECUTE_READ: u32 = 0x20;
+                let page = VirtualAlloc(std::ptr::null_mut(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+                assert!(!page.is_null());
+                std::ptr::copy_nonoverlapping(code.as_ptr(), page.cast::<u8>(), code.len());
+                let mut old_prot = 0u32;
+                assert_ne!(VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &mut old_prot), 0);
                 Self(page as usize)
             }
         }
@@ -75,7 +94,17 @@ mod tests {
     impl Drop for Test {
         fn drop(&mut self) {
             // SAFETY: the page mapped in `of`, no longer called.
+            #[cfg(unix)]
             unsafe { libc::munmap(self.0 as *mut libc::c_void, 4096) };
+            #[cfg(windows)]
+            unsafe {
+                #[link(name = "kernel32")]
+                unsafe extern "system" {
+                    fn VirtualFree(addr: *mut std::ffi::c_void, size: usize, free_type: u32) -> i32;
+                }
+                const MEM_RELEASE: u32 = 0x8000;
+                let _ = VirtualFree(self.0 as *mut std::ffi::c_void, 0, MEM_RELEASE);
+            }
         }
     }
 

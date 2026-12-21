@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -36,11 +37,11 @@ pub fn filtered(env: &BTreeMap<String, String>) -> Option<Filter> {
         ]);
     let file = path
         .filter_map(|path| {
-            std::fs::File::options()
-                .read(true)
-                .custom_flags(libc::O_NONBLOCK)
-                .open(path)
-                .ok()
+            let mut opts = std::fs::File::options();
+            opts.read(true);
+            #[cfg(unix)]
+            opts.custom_flags(libc::O_NONBLOCK);
+            opts.open(path).ok()
         })
         .next()?;
     if !file.metadata().ok()?.is_file() {
