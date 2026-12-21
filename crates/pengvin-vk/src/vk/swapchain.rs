@@ -405,6 +405,7 @@ struct Chain {
 
 impl Drop for Chain {
     fn drop(&mut self) {
+        super::anti_lag::unregister_swapchain(self.raw);
         if let Some(amd) = self.amd.take() {
             amd.destroy(self.ctx, self.raw);
             super::framegen::release_queue();
@@ -466,9 +467,18 @@ impl Chain {
         if ctx.driver_id == VK_DRIVER_ID_MESA_RADV {
             ci.pNext = (&raw const order).cast();
         }
+        let nv_latency = VkSwapchainLatencyCreateInfoNV {
+            sType: VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV,
+            pNext: ci.pNext,
+            latencyModeEnable: VK_TRUE,
+        };
+        if ctx.extensions.low_latency2 {
+            ci.pNext = (&raw const nv_latency).cast();
+        }
         let raw = VkError::output("vkCreateSwapchainKHR", |out| unsafe {
             (ctx.dev.create_swapchain_khr.unwrap())(ctx.device, &ci, std::ptr::null(), out)
         })?;
+        super::anti_lag::register_swapchain(raw);
         Ok(Self { ctx, raw, amd: None })
     }
 

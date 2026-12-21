@@ -93,6 +93,8 @@ pub struct VkExtensions {
     pub calibrated_timestamps: bool,
     /// VK_AMD_anti_lag is enabled: whenever the card offers it, so the menu can switch Anti-Lag 2 while the title runs.
     pub anti_lag: bool,
+    /// VK_NV_low_latency2 (NVIDIA Reflex) is enabled whenever the card offers it.
+    pub low_latency2: bool,
     pub surface_capabilities2: bool,
     pub surface: bool,
     pub hdr_metadata: bool,
@@ -1409,6 +1411,10 @@ impl VkContext {
             exts.anti_lag = true;
             chain_en!(q_anti_lag);
         }
+        if avail_dev_exts.contains_key("VK_NV_low_latency2") {
+            enabled_dev_exts.push(c"VK_NV_low_latency2".as_ptr());
+            exts.low_latency2 = true;
+        }
         if api_version < VK_API_VERSION_1_4 && avail_dev_exts.contains_key("VK_KHR_map_memory2") {
             enabled_dev_exts.push(c"VK_KHR_map_memory2".as_ptr());
         }
@@ -2704,9 +2710,9 @@ fn imports_host_memory(
 }
 
 fn probe_clock_for(extension: &'static std::ffi::CStr, domains: &[i32]) -> Option<&'static std::ffi::CStr> {
-    if !domains.contains(&VK_TIME_DOMAIN_DEVICE_KHR)
-        || !domains.contains(&VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR)
-    {
+    let has_host_clock = domains.contains(&VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR)
+        || domains.contains(&VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR);
+    if !domains.contains(&VK_TIME_DOMAIN_DEVICE_KHR) || !has_host_clock {
         return None;
     }
     if extension == c"VK_KHR_calibrated_timestamps" {
@@ -3345,6 +3351,12 @@ mod um_caps_tests {
                 c"VK_KHR_calibrated_timestamps",
                 &[VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR][..],
                 None,
+            ),
+            (
+                "khr with device and win32 qpc",
+                c"VK_KHR_calibrated_timestamps",
+                &[VK_TIME_DOMAIN_DEVICE_KHR, VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR][..],
+                Some(c"vkGetCalibratedTimestampsKHR"),
             ),
             ("empty domains", c"VK_KHR_calibrated_timestamps", &[][..], None),
         ];

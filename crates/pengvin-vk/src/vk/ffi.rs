@@ -2484,6 +2484,63 @@ pub struct VkAntiLagDataAMD {
 
 pub type PFN_vkAntiLagUpdateAMD = unsafe extern "system" fn(VkDevice, *const VkAntiLagDataAMD);
 
+// VK_NV_low_latency2 (NVIDIA Reflex)
+pub const VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV: VkStructureType = 1_000_505_000;
+pub const VK_STRUCTURE_TYPE_LATENCY_SLEEP_INFO_NV: VkStructureType = 1_000_505_001;
+pub const VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV: VkStructureType = 1_000_505_002;
+pub const VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV: VkStructureType = 1_000_505_007;
+
+pub const VK_LATENCY_MARKER_SIMULATION_START_NV: u32 = 0;
+pub const VK_LATENCY_MARKER_SIMULATION_END_NV: u32 = 1;
+pub const VK_LATENCY_MARKER_RENDERSUBMIT_START_NV: u32 = 2;
+pub const VK_LATENCY_MARKER_RENDERSUBMIT_END_NV: u32 = 3;
+pub const VK_LATENCY_MARKER_PRESENT_START_NV: u32 = 4;
+pub const VK_LATENCY_MARKER_PRESENT_END_NV: u32 = 5;
+pub const VK_LATENCY_MARKER_INPUT_SAMPLE_NV: u32 = 6;
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct VkSwapchainLatencyCreateInfoNV {
+    pub sType: VkStructureType,
+    pub pNext: *const c_void,
+    pub latencyModeEnable: VkBool32,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct VkLatencySleepModeInfoNV {
+    pub sType: VkStructureType,
+    pub pNext: *const c_void,
+    pub lowLatencyMode: VkBool32,
+    pub lowLatencyBoost: VkBool32,
+    pub minimumIntervalUs: u32,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct VkLatencySleepInfoNV {
+    pub sType: VkStructureType,
+    pub pNext: *const c_void,
+    pub signalSemaphore: VkSemaphore,
+    pub value: u64,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct VkSetLatencyMarkerInfoNV {
+    pub sType: VkStructureType,
+    pub pNext: *const c_void,
+    pub presentID: u64,
+    pub marker: u32,
+}
+
+pub type PFN_vkSetLatencySleepModeNV =
+    unsafe extern "system" fn(VkDevice, VkSwapchainKHR, *const VkLatencySleepModeInfoNV) -> VkResult;
+pub type PFN_vkLatencySleepNV =
+    unsafe extern "system" fn(VkDevice, VkSwapchainKHR, *const VkLatencySleepInfoNV) -> VkResult;
+pub type PFN_vkSetLatencyMarkerNV =
+    unsafe extern "system" fn(VkDevice, VkSwapchainKHR, *const VkSetLatencyMarkerInfoNV);
+
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR: VkStructureType = 1_000_119_000;
 pub const VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR: VkStructureType = 1_000_119_001;
 pub const VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR: VkStructureType = 1_000_479_002;
@@ -2501,6 +2558,7 @@ pub const VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR: VkStructureType = 1_0
 pub const VK_TIME_DOMAIN_DEVICE_KHR: i32 = 0;
 pub const VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR: i32 = 1;
 pub const VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR: i32 = 2;
+pub const VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR: i32 = 3;
 pub const VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT: i32 = 1_000_208_000;
 pub const VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT: i32 = 1_000_208_001;
 pub const VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT: VkFlags = 0x0000_0200;
@@ -3134,6 +3192,9 @@ dispatch! {
     get_calibrated_timestamps_khr: opt PFN_vkGetCalibratedTimestampsKHR or c"vkGetCalibratedTimestampsEXT",
     set_hdr_metadata_ext: opt PFN_vkSetHdrMetadataEXT,
     anti_lag_update_amd: opt PFN_vkAntiLagUpdateAMD,
+    set_latency_sleep_mode_nv: opt PFN_vkSetLatencySleepModeNV,
+    latency_sleep_nv: opt PFN_vkLatencySleepNV,
+    set_latency_marker_nv: opt PFN_vkSetLatencyMarkerNV,
 }
 
 pub const VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT: VkStructureType = 1_000_341_001;

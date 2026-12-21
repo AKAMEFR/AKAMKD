@@ -99,10 +99,52 @@ pub(crate) fn wait_for_gpu(ctx: &'static VkContext, interval_ns: u64) -> bool {
 }
 
 /// Whether `ctx` has the Vulkan 1.3 + calibrated timestamp capabilities required by the title-frame GPU pacer.
+fn host_time_domain(ctx: &VkContext) -> Option<i32> {
+    let domains = super::shown::device_domains(ctx);
+    #[cfg(windows)]
+    {
+        if domains.contains(&VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR) {
+            return Some(VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR);
+        }
+    }
+    if domains.contains(&VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR) {
+        Some(VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR)
+    } else if domains.contains(&VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR) {
+        Some(VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR)
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn qpc_ticks_to_ns(ticks: u64) -> u64 {
+    static QPC_FREQ: OnceLock<u64> = OnceLock::new();
+    let freq = *QPC_FREQ.get_or_init(|| {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn QueryPerformanceFrequency(lp_frequency: *mut i64) -> i32;
+        }
+        let mut f: i64 = 0;
+        // SAFETY: `f` is a valid out-pointer; QPC frequency is invariant on Windows.
+        unsafe { QueryPerformanceFrequency(&mut f) };
+        (f as u64).max(1)
+    });
+    ((u128::from(ticks) * 1_000_000_000) / u128::from(freq)) as u64
+}
+
+fn host_timestamp_to_ns(domain: i32, raw: u64) -> u64 {
+    #[cfg(windows)]
+    if domain == VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR {
+        return qpc_ticks_to_ns(raw);
+    }
+    let _ = domain;
+    raw
+}
+
 fn supported(ctx: &VkContext) -> bool {
     ctx.extensions.calibrated_timestamps
         && ctx.dev.get_calibrated_timestamps_khr.is_some()
-        && super::shown::device_domains(ctx).contains(&VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR)
+        && host_time_domain(ctx).is_some()
         && ctx.host_query_reset
         && ctx.dev.reset_query_pool.is_some()
         && (36..=64).contains(&ctx.timestamp_bits(ctx.graphics_queue().family()))
@@ -801,6 +843,7 @@ impl GpuPacer {
 
 fn read_calibrated_pair(ctx: &VkContext) -> Option<(u64, u64)> {
     let get = ctx.dev.get_calibrated_timestamps_khr?;
+    let host_domain = host_time_domain(ctx)?;
     let infos = [
         VkCalibratedTimestampInfoKHR {
             sType: VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR,
@@ -810,7 +853,7 @@ fn read_calibrated_pair(ctx: &VkContext) -> Option<(u64, u64)> {
         VkCalibratedTimestampInfoKHR {
             sType: VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR,
             pNext: null(),
-            timeDomain: VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
+            timeDomain: host_domain,
         },
     ];
     let mut ts = [0u64; 2];
@@ -824,7 +867,8 @@ fn read_calibrated_pair(ctx: &VkContext) -> Option<(u64, u64)> {
             &mut deviation,
         )
     };
-    (res == VK_SUCCESS && deviation <= super::shown::CALIBRATED_MOST).then_some((ts[0], ts[1]))
+    (res == VK_SUCCESS && deviation <= super::shown::CALIBRATED_MOST)
+        .then_some((ts[0], host_timestamp_to_ns(host_domain, ts[1])))
 }
 
 /// What the title's graphics submits did on the GPU, told every 5 s: how many a title frame had, how long the longest
