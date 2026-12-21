@@ -86,7 +86,7 @@ abi = "1.4"                      # optional: the mod interface it needs (ABI_MIN
 
 Unknown fields are rejected, except that a mod whose `abi` is newer than PengVIn's mod interface fails as needing a newer PengVIn. `library` must be a plain filename inside the package folder with no path separators.
 
-For the mods PengVIn builds itself, `version` is what tells players about an update: the **Mods** tab offers to build one again when its source declares a later version than the build in the folder carries (Kerosene's is `KEROSENE_VERSION_STRING` in `kerosene/upstream/src/version.h`). Raise it when a change should reach them. Versions compare part by part as numbers (`1.10.0` is after `1.9.0`), and a release is after its pre-releases (`0.13.1` is after `0.13.1-alpha`).
+For the mods PengVIn builds itself, `version` is what tells players about an update: the **Mods** tab offers to build one again when its source declares a later version than the build in the folder carries. Raise it when a change should reach them. Versions compare part by part as numbers (`1.10.0` is after `1.9.0`), and a release is after its pre-releases (`0.13.1` is after `0.13.1-alpha`).
 
 ### Icon, README and pictures
 
@@ -99,6 +99,8 @@ What the Launcher's **Mods** tab shows of a package, all optional, beside its `m
 - **`images/`:** up to six PNG or JPEG pictures of the mod, in file-name order, beside the README on a wide window or above it on a narrow one. A click shows one larger.
 
 A mod in the Mod Browser's catalog (`catalog.json` on the `mods` branch) can show its icon before it is installed: the catalog entry's `icon` holds the text of its `icon.svg` (up to 64 KiB). PNG icons show once the mod is installed.
+
+A catalog can list a mod that lives in its own repository without copying its code. Its entry goes in the top-level `linked` list, not `mods` (launchers from before this refuse a catalog whose `mods` holds one, and skip `linked`), and instead of `path`, its `source` is a link to the mod's folder, pinned to a full commit, in any form the Sources panel takes (for example `https://github.com/<owner>/<repo>/tree/<40-digit commit>/<folder>`). The folder needs the same `mod.toml` and `Cargo.toml` as one added in the Sources panel. The launcher fetches that commit and builds it with the `release` profile; set `cxx` when it needs a C++ compiler. Pinning a newer commit offers the update. A link to a branch, or one beside `path` or `workspace`, is refused.
 
 ### Rust Quickstart (`pengvin-mod`)
 

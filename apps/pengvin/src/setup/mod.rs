@@ -1,3 +1,4 @@
+mod dlssnr;
 pub mod mesa;
 mod mfg;
 mod nvidia;
@@ -5,7 +6,9 @@ mod rr;
 mod sdk;
 pub mod tool;
 
-use pengvin_loader::resolution::Upscaler;
+use pengvin_core::diagnostics::StartupStep;
+use pengvin_game::resolution::Upscaler;
+use pengvin_gpu::external::dlss;
 use sdk::Sdk;
 
 use std::path::{Path, PathBuf};
@@ -84,7 +87,7 @@ impl Step {
 
     pub fn missing(self, settings: &Settings) -> String {
         if self == Self::Dlss {
-            let preset = settings.display.dlss_preset.active();
+            let preset = settings.display.ray_reconstruction.active().unwrap_or_else(|| settings.display.dlss_preset.active());
             format!("{} is not installed", preset.name())
         } else {
             format!("{} is not installed", self.title())
@@ -100,14 +103,23 @@ impl Step {
             Self::Xess => Sdk::xess(settings).installed(),
             Self::Xefg => Sdk::xefg(settings).installed(),
             Self::ApexNr => sdk::apex_installed(settings),
-            Self::Dlss => nvidia::dlss_ready(&settings.dlss_files()),
+            Self::Dlss => nvidia::dlss_ready(&dlss_files(settings)),
             Self::Dlssg => nvidia::dlssg_ready(&settings.paths.dlssg()),
         }
     }
 }
 
-pub fn dlss_models(settings: &Settings) -> Vec<pengvin_gpu::external::dlss::Active> {
-    nvidia::installed_models(&settings.paths.dlss())
+pub fn dlss_files(settings: &Settings) -> dlss::Files {
+    let gpus = driver::gpus();
+    Driver::choose(settings, &gpus).dlss_files(settings, &gpus)
+}
+
+pub fn ngx(files: &dlss::Files) -> Option<pengvin_gpu::vk::ngx::Libraries> {
+    nvidia::native_ready(files, sdk::verified)
+}
+
+pub fn dlss_models(settings: &Settings, native: bool) -> Vec<pengvin_gpu::external::dlss::Active> {
+    nvidia::installed_models(&settings.dlss_files(native))
 }
 
 pub fn dlssg_cache(settings: &Settings) -> PathBuf {
@@ -148,12 +160,22 @@ pub struct Args {
     /// internet.
     #[arg(long, value_name = "DIR")]
     save: Option<PathBuf>,
+    /// Install DLSSNR-AMD using a local nvngx_dlssnr.dll or its ZIP.
+    #[arg(long, value_name = "FILE", conflicts_with = "save")]
+    dlssnr_model: Option<PathBuf>,
 }
 
 fn downloads(settings: &Settings, step: Step) -> Result<Vec<sdk::Download>, &'static str> {
     match step {
         Step::Mesa => Err("built from the Mesa Git repository"),
-        Step::Dlss => Err("its installer downloads the NVIDIA driver"),
+        Step::Dlss => {
+            let files = dlss_files(settings);
+            if files.native_only() {
+                Ok(nvidia::native_downloads(&files))
+            } else {
+                Err("its installer downloads the NVIDIA driver")
+            }
+        }
         Step::FsrMfg => Ok(Vec::new()),
         Step::Fsr4 => Ok(Sdk::fsr4(settings).downloads()),
         Step::Xess => Ok(Sdk::xess(settings).downloads()),
@@ -222,13 +244,13 @@ fn setup(args: &Args, reporter: &Reporter) -> Result<(), Failure> {
         return save(settings, &args.steps, dir, args.dry_run, reporter);
     }
     let driver = Driver::preferred(settings, &driver::gpus());
-    let steps = if args.steps.is_empty() {
+    let steps = if args.steps.is_empty() && args.dlssnr_model.is_none() {
         used(settings, &driver)
     } else {
         args.steps.clone()
     };
     let chosen = format!("{}: {}", pengvin_core::config::name(&driver.family), driver.reason);
-    if steps.is_empty() {
+    if steps.is_empty() && args.dlssnr_model.is_none() {
         println!("nothing to set up for the driver chosen ({chosen})");
         return Ok(());
     }
@@ -236,12 +258,25 @@ fn setup(args: &Args, reporter: &Reporter) -> Result<(), Failure> {
         let mesa = mesa::Mesa::of(settings);
         println!("deps     {}", settings.paths.deps);
         println!("driver   {chosen}");
+        if let Some(model) = &args.dlssnr_model {
+            println!("dlssnr   would build the Vulkan adapter in {} using {}", settings.paths.dlssnr().display(), model.display());
+        }
         for step in expanded(settings, &steps) {
             let plan = match step {
                 Step::Mesa => mesa.plan()?,
                 Step::Fsr4 => Sdk::fsr4(settings).plan(),
                 Step::Xess => Sdk::xess(settings).plan(),
                 Step::Xefg => Sdk::xefg(settings).plan(),
+                Step::Dlss => {
+                    let files = dlss_files(settings);
+                    if nvidia::dlss_current(&files) {
+                        "current".into()
+                    } else {
+                        let action = if files.native_only() { "fetch" } else { "build d4r and prepare" };
+                        let models = files.requested().map(|p| p.name()).collect::<Vec<_>>().join(", ");
+                        format!("would {action} {models} in {}", files.folder().display())
+                    }
+                }
                 _ if step.installed(settings) => "current".into(),
                 Step::ApexNr => format!(
                     "would fetch Apex NR FG V.B20 from Apex Compute into {}",
@@ -249,11 +284,6 @@ fn setup(args: &Args, reporter: &Reporter) -> Result<(), Failure> {
                 ),
                 Step::RayRegeneration => format!("would fetch AMD Ray Regeneration and build its Vulkan bridge in {}", settings.paths.ray_regeneration().display()),
                 Step::FsrMfg => format!("would build the multi-frame generation shim in {}", settings.paths.fsr4().display()),
-                Step::Dlss => format!(
-                    "would build d4r and prepare {} in {}",
-                    settings.dlss_files().requested().map(|p|p.name()).collect::<Vec<_>>().join(", "),
-                    settings.paths.dlss().display()
-                ),
                 Step::Dlssg => format!(
                     "would fetch DLSS-G and build nvxrt and its kernel cache in {}",
                     settings.paths.dlssg().display()
@@ -263,10 +293,36 @@ fn setup(args: &Args, reporter: &Reporter) -> Result<(), Failure> {
         }
         return Ok(());
     }
-    install(&resolved, &steps, "pengvin setup", reporter)
+    install_with_model(&resolved, &steps, "pengvin setup", reporter, &mut StartupStep::Setup, args.dlssnr_model.as_deref())
+}
+
+pub fn install_model(resolved: &Resolved, model: &Path, reporter: &Reporter) -> Result<(), Failure> {
+    install_with_model(resolved, &[], "pengvin gui", reporter, &mut StartupStep::Setup, Some(model))
 }
 
 pub fn install(resolved: &Resolved, steps: &[Step], command: &str, reporter: &Reporter) -> Result<(), Failure> {
+    installing(resolved, steps, command, reporter, &mut StartupStep::Setup)
+}
+
+pub(crate) fn installing(
+    resolved: &Resolved,
+    steps: &[Step],
+    command: &str,
+    reporter: &Reporter,
+    current: &mut StartupStep,
+) -> Result<(), Failure> {
+    install_with_model(resolved, steps, command, reporter, current, None)
+}
+
+fn install_with_model(
+    resolved: &Resolved,
+    steps: &[Step],
+    command: &str,
+    reporter: &Reporter,
+    current: &mut StartupStep,
+    model: Option<&Path>,
+) -> Result<(), Failure> {
+    *current = StartupStep::Setup;
     let settings = &resolved.settings;
     let deps = &settings.paths.deps;
     if unsafe { libc::geteuid() } == 0 && std::env::var_os("SUDO_UID").is_some() {
@@ -283,10 +339,24 @@ pub fn install(resolved: &Resolved, steps: &[Step], command: &str, reporter: &Re
     };
     let _lock = lock::acquire(&deps.join("setup.lock"), &holder, "setup")?;
     sdk::look_in(settings);
+    if let Some(model) = model {
+        dlssnr::install(&settings.paths.dlssnr(), model, reporter)?;
+    }
     for step in expanded(settings, steps) {
         if crate::run::child::stopped() {
             return Err(Failure::Tool("Installation cancelled".into()));
         }
+        *current = match step {
+            Step::Mesa => StartupStep::Mesa,
+            Step::Fsr4 => StartupStep::Fsr4,
+            Step::FsrMfg => StartupStep::FsrMfg,
+            Step::RayRegeneration => StartupStep::RayRegeneration,
+            Step::Dlss => StartupStep::Dlss,
+            Step::Dlssg => StartupStep::Dlssg,
+            Step::Xess => StartupStep::Xess,
+            Step::Xefg => StartupStep::Xefg,
+            Step::ApexNr => StartupStep::ApexNr,
+        };
         match step {
             Step::Mesa => mesa::Mesa::of(settings).run(reporter)?,
             Step::Fsr4 => Sdk::fsr4(settings).run(reporter)?,
@@ -295,7 +365,7 @@ pub fn install(resolved: &Resolved, steps: &[Step], command: &str, reporter: &Re
             Step::Xess => Sdk::xess(settings).run(reporter)?,
             Step::Xefg => Sdk::xefg(settings).run(reporter)?,
             Step::ApexNr => sdk::apex(settings, reporter)?,
-            Step::Dlss => nvidia::dlss(&settings.dlss_files(), reporter)?,
+            Step::Dlss => nvidia::dlss(&dlss_files(settings), reporter)?,
             Step::Dlssg => nvidia::dlssg(&settings.paths.dlssg(), reporter)?,
         }
         if step != Step::Mesa && !step.installed(settings) {
@@ -325,7 +395,7 @@ pub fn status(settings: &Settings, driver: &Driver) -> [Status; Step::ALL.len()]
     let ours = driver.icd.as_deref() == Some(settings.paths.radv_icd().as_path());
     let radv = match mesa.installed() {
         mesa::Installed::Current => State::Current,
-        mesa::Installed::Stale => State::Stale,
+        mesa::Installed::Stale | mesa::Installed::Broken { .. } => State::Stale,
         mesa::Installed::Missing if ours => State::Missing,
         mesa::Installed::Missing => State::Unused,
     };

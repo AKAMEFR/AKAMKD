@@ -34,11 +34,8 @@ pub(super) struct VkBacking(pub(super) &'static VkContext);
 impl VkBacking {
     fn fits(&self, kind: u32, size: u64) -> bool {
         let heap = self.0.memory_properties.memoryTypes[kind as usize].heapIndex;
-        let capacity = self.0.memory_properties.memoryHeaps[heap as usize].size;
-        let reserve = crate::d3d12x::accounts::vram_reserve_bytes(capacity)
-            .max(self.0.heap_headroom(heap));
-        self.0.heap_budget(heap).is_some_and(|(budget, used)| {
-            capacity.min(budget).saturating_sub(used).saturating_sub(reserve) >= size
+        self.0.measured_heap(heap).is_some_and(|room| {
+            room.optional(crate::d3d12x::accounts::cached_budget_sample()) >= size
         })
     }
 }
@@ -60,20 +57,16 @@ impl Backing for VkBacking {
             && let Some(kind) = self.0.find_memory_type(u32::MAX, LOCAL, 0)
             && self.fits(kind, size)
             && let Ok(b) = self.0.create_shared_buffer_in(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, LOCAL, true, 1 << kind)
+            && !b.mapped.is_null()
+            && b.device_address != 0
         {
-            if !b.mapped.is_null() && b.device_address != 0 {
-                return Some(b);
-            }
-            self.0.destroy_buffer_alloc(b);
+            return Some(b);
         }
         let host = HOST;
         let usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         match self.0.create_shared_buffer(size, usage, host, true) {
             Ok(b) if !b.mapped.is_null() && b.device_address != 0 => Some(b),
-            Ok(b) => {
-                self.0.destroy_buffer_alloc(b);
-                None
-            }
+            Ok(_) => None,
             Err(why) => {
                 tracing::warn!(%why, size, "streamed textures: no staging memory");
                 None
@@ -82,7 +75,7 @@ impl Backing for VkBacking {
     }
 
     fn free(&self, memory: VkBufferAlloc) {
-        self.0.destroy_buffer_alloc(memory);
+        drop(memory);
     }
 
     fn mapped(memory: &VkBufferAlloc) -> *mut u8 {

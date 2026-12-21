@@ -98,7 +98,7 @@ pub struct Target {
     pub nvidia_shapes: bool,
     /// RADV's sine and cosine of turns (`RADV.alu`); without them the translation computes them itself (`turns.rs`).
     pub turns: bool,
-    /// The host's `Log2` is the card's `v_log_f32`, as in RADV; without it the logarithm is computed in 64-bit floats.
+    /// Use the host's `Log2` for `v_log_f32` on RADV. Other drivers use compensated f32 arithmetic.
     pub log2: bool,
     /// `shaderDenormFlushToZeroFloat32`; where it is missing or not settable for f32 alone, the translation flushes itself.
     pub flushes_f32_denormals: bool,
@@ -130,6 +130,7 @@ pub struct Target {
     /// console's `PA_SC_AA_MASK`), so every pixel stage demotes the pixels of its quad that push word `QUAD_HIDDEN` hides.
     pub quad_mask_word: bool,
     pub fast_shaders: bool,
+    pub automatic_shaders: bool,
 }
 
 impl Default for Target {
@@ -170,6 +171,7 @@ impl Default for Target {
             abs_as_select: false,
             quad_mask_word: false,
             fast_shaders: true,
+            automatic_shaders: false,
         }
     }
 }
@@ -181,6 +183,11 @@ impl Target {
 
     pub(super) fn compact_mesh_streams(&self) -> bool {
         self.gfx == HostGfx::Gfx10_1 && self.mesh_via_compute && self.rdna1_compact_streams
+    }
+
+    /// Whether the title's slots hold T#s whose moved words (`tsharp`) the translation has to follow.
+    pub(super) fn moves_tsharp_words(&self) -> bool {
+        self.gfx == HostGfx::Gfx12 && self.descriptors == Descriptors::Raw
     }
 
     pub fn native(&self) -> bool {
@@ -473,6 +480,8 @@ mod tests {
             dispatch_threads: true,
             separate_sun_depth: false,
             long_sun_depth: false,
+            tree_fade: false,
+            child_fade: false,
             float_mode: 0xc3,
             entry_point: "entry".to_string(),
             strip_custom_ext_for_validation: true,
@@ -530,6 +539,16 @@ mod tests {
             }
         }
         targets
+    }
+
+    #[test]
+    fn tree_fade_does_not_reuse_the_hard_cut_translation() {
+        let stock = ShaderOptions::default();
+        let fade = ShaderOptions { tree_fade: true, ..stock.clone() };
+        assert_ne!(bytes(&stock), bytes(&fade));
+        let child = ShaderOptions { child_fade: true, ..stock.clone() };
+        assert_ne!(bytes(&stock), bytes(&child));
+        assert_ne!(bytes(&fade), bytes(&child));
     }
 
     #[test]

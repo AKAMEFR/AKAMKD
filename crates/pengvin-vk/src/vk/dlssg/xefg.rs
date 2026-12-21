@@ -20,10 +20,7 @@ pub fn available() -> bool {
 }
 
 pub(super) fn failed(why: &str) {
-    if !FAILED.swap(true, Ordering::AcqRel) {
-        release_inputs();
-        tracing::error!(why, "XeFG disabled; presenting rendered frames")
-    }
+    turn_off(&FAILED, "XeFG", why);
 }
 
 pub(super) struct Engine {
@@ -41,6 +38,15 @@ fn flags(upscaler: u32) -> u32 {
         | (u32::from(upscaler & FFX_MOTION_VECTORS_JITTER_CANCELLATION != 0) << 4)
 }
 
+// Both images rotate between the current input and history after each frame.
+pub(in crate::vk) fn scene_image(ctx: &'static VkContext, size: [u32; 2], format: VkFormat) -> Result<OwnImage, String> {
+    let mut usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if format == VK_FORMAT_B8G8R8A8_UNORM {
+        usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    }
+    OwnImage::new(ctx, size, format, usage, VK_IMAGE_ASPECT_COLOR_BIT, "XeFG scene")
+}
+
 impl Engine {
     pub(super) fn new(
         ctx: &'static VkContext,
@@ -56,14 +62,7 @@ impl Engine {
             .extensions
             .xefg
             .ok_or("XeFG unavailable on this Vulkan device")?;
-        let color = OwnImage::new(
-            ctx,
-            size,
-            format,
-            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-            VK_IMAGE_ASPECT_COLOR_BIT,
-            "XeFG history",
-        )?;
+        let color = scene_image(ctx, size, format)?;
         let model = bridge::Model::new(pci, size, render, if hdr { 24 } else { 28 }, flags)?;
         Ok(Self {
             model,
@@ -88,7 +87,9 @@ impl Engine {
         emit: impl FnMut(),
     ) -> Result<(), String> {
         let (prev, v) = self.previous.as_ref().ok_or("XeFG has no previous frame")?;
-        let (mut ops, tensors) = self.model.run(v, &g.values)?;
+        let Some((mut ops, tensors)) = self.model.run(v, &g.values)? else {
+            return Ok(());
+        };
         self.compute.record(
             cmd,
             [

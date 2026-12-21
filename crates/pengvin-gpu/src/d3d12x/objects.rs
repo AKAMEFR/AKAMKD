@@ -427,12 +427,42 @@ pub(super) fn family_stage(
     }).ok()
 }
 
+pub(crate) struct Spirv {
+    pub words: Result<Vec<u32>, String>,
+    pub proofs: smallvec::SmallVec<[[u8; 32]; 1]>,
+}
+
+impl Spirv {
+    pub(super) fn plain(words: Result<Vec<u32>, String>) -> Arc<Self> {
+        Arc::new(Self { words, proofs: Default::default() })
+    }
+
+    pub(super) fn recorded(
+        words: Vec<u32>,
+        trace: pengvin_shader::dependencies::Trace,
+        parents: &[Arc<Self>],
+    ) -> Arc<Self> {
+        let mut module = Self { words: Ok(words), proofs: Default::default() };
+        if parents.iter().all(|parent| !parent.proofs.is_empty())
+            && let Some(vk) = backend::initialized()
+            && vk.keeps_objects()
+            && let Some(proof) = vk.object_store.catalog.as_ref().and_then(|c| c.retain(&trace))
+        {
+            module.proofs.push(proof);
+            for parent in parents {
+                module.proofs.extend_from_slice(&parent.proofs);
+            }
+        }
+        Arc::new(module)
+    }
+}
+
 pub(crate) fn stage(
     maker: &dyn Maker,
     input: &StageInput,
     stored: &dyn Fn(&[u8; 32]) -> Option<Vec<u8>>,
     stored_spirv: &dyn Fn(&[u8; 32]) -> Option<Vec<u8>>,
-    translate: &dyn Fn() -> Arc<Result<Vec<u32>, String>>,
+    translate: &dyn Fn() -> Arc<Spirv>,
 ) -> Result<(Arc<StageObject>, Made), String> {
     staged(Registry::global(), maker, input, stored, stored_spirv, translate, &warm::asked)
 }
@@ -445,7 +475,7 @@ fn staged(
     input: &StageInput,
     stored: &dyn Fn(&[u8; 32]) -> Option<Vec<u8>>,
     stored_spirv: &dyn Fn(&[u8; 32]) -> Option<Vec<u8>>,
-    translate: &dyn Fn() -> Arc<Result<Vec<u32>, String>>,
+    translate: &dyn Fn() -> Arc<Spirv>,
     asked: &dyn Fn(&StageInput, &Arc<StageObject>),
 ) -> Result<(Arc<StageObject>, Made), String> {
     let made = stage_in(registry, maker, input, stored, stored_spirv, translate, Asker::Title);
@@ -476,7 +506,7 @@ fn stage_in(
     input: &StageInput,
     stored: &dyn Fn(&[u8; 32]) -> Option<Vec<u8>>,
     stored_spirv: &dyn Fn(&[u8; 32]) -> Option<Vec<u8>>,
-    translate: &dyn Fn() -> Arc<Result<Vec<u32>, String>>,
+    translate: &dyn Fn() -> Arc<Spirv>,
     asker: Asker,
 ) -> Result<(Arc<StageObject>, Made), String> {
     use pengvin_core::measurement::instruments::timed;
@@ -500,22 +530,12 @@ fn stage_in(
             }
         }
         let vk = maker.device().filter(|vk| vk.keeps_objects());
-        if let Some(vk) = vk
-            && let Some(shader) = vk.object_store.recover(vk, input, None)
-        {
-            *unstored = !vk.object_is_stored(&key);
-            return Ok((registry.compiled(shader, None), Made::Binary));
-        }
         let spirv = timed("shader.translate_ns", translate);
-        let words = (*spirv).as_ref().map_err(String::clone)?;
-        if let Some(catalog) = vk
-            .filter(|vk| vk.ctx.host().descriptors() == crate::vk::host::Descriptors::Indexed)
-            .and_then(|vk| vk.object_store.catalog.as_ref())
-            && let Some(slots) = super::pipeline::bindings(&input.translation, &spirv)
-        {
-            catalog.bind(&key, &slots);
-        }
+        let words = spirv.words.as_ref().map_err(String::clone)?;
         let spirv_key = input.spirv_key(words);
+        if let Some(catalog) = vk.and_then(|vk| vk.object_store.catalog.as_ref()) {
+            catalog.associate(&key, &spirv.proofs, &spirv_key);
+        }
         let made = registry.compiled.get_or_make(spirv_key, registry, || {
             let claim = vk.and_then(|vk| vk.object_store.catalog.as_ref())
                 .and_then(|catalog| catalog.claim("driver", &spirv_key));
@@ -530,7 +550,7 @@ fn stage_in(
                 }
             }
             if let Some(vk) = vk
-                && let Some(shader) = vk.object_store.recover(vk, input, Some(&spirv_key))
+                && let Some(shader) = vk.object_store.recover(vk, input, &spirv_key)
             {
                 *unstored = !vk.object_is_stored(&key);
                 return Ok((registry.compiled(shader, Some(spirv_key)), Made::DeltaBinary));
@@ -582,7 +602,7 @@ pub(crate) fn internal_compute(vk: &backend::VkBackend, words: &[u32]) -> Result
         subgroups,
     };
     // Not through `stage`: an object of ours has no stored binary, so it is not listed for the warm-up.
-    let (object, _) = stage_in(Registry::global(), vk, &input, &|_| None, &|_| None, &|| Arc::new(Ok(words.to_vec())), Asker::Title)?;
+    let (object, _) = stage_in(Registry::global(), vk, &input, &|_| None, &|_| None, &|| Spirv::plain(Ok(words.to_vec())), Asker::Title)?;
     Bound::compute(object).map(Arc::new)
 }
 
@@ -620,15 +640,52 @@ impl StageSet {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "frame-work", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct BoundId([u64; GRAPHICS_STAGES.len()]);
 
 impl BoundId {
+    #[cfg(feature = "frame-work")]
+    pub(super) fn replay(&self, bits: &[u32], previous: Option<&BoundId>, emit: impl FnMut(&[u32], &[VkShaderEXT])) {
+        self.bind_diff_with(bits, &self.0[..bits.len()], previous, emit);
+    }
+
+    #[cfg(feature = "frame-work")]
+    pub(super) fn fits(&self, n: usize) -> bool {
+        n != 0 && n <= self.0.len()
+    }
+
     #[inline]
-    pub(crate) fn bind_start(&self, previous: Option<&Self>) -> Option<usize> {
-        const SPLIT: usize = 4;
+    fn diff_stages(&self, bits: &[u32], handles: &[VkShaderEXT], previous: &BoundId) -> ([u32; GRAPHICS_STAGES.len()], [VkShaderEXT; GRAPHICS_STAGES.len()], usize) {
+        let mut stages = [0u32; GRAPHICS_STAGES.len()];
+        let mut shaders = [VK_NULL_HANDLE; GRAPHICS_STAGES.len()];
+        let mut count = 0usize;
+        for i in 0..bits.len() {
+            if previous.0[i] != self.0[i] {
+                stages[count] = bits[i];
+                shaders[count] = handles[i];
+                count += 1;
+            }
+        }
+        (stages, shaders, count)
+    }
+
+    #[inline]
+    fn bind_diff_with(&self, bits: &[u32], handles: &[VkShaderEXT], previous: Option<&BoundId>, mut emit: impl FnMut(&[u32], &[VkShaderEXT])) -> bool {
         match previous {
-            Some(old) if old.0[..SPLIT] == self.0[..SPLIT] => (old.0[SPLIT..] != self.0[SPLIT..]).then_some(SPLIT),
-            _ => Some(0),
+            None => {
+                emit(bits, handles);
+                true
+            }
+            Some(old) if old == self => false,
+            Some(old) => {
+                let (stages, shaders, count) = self.diff_stages(bits, handles, old);
+                if count > 0 {
+                    emit(&stages[..count], &shaders[..count]);
+                    true
+                } else {
+                    false
+                }
+            }
         }
     }
 
@@ -637,6 +694,24 @@ impl BoundId {
     pub(crate) fn word(&self) -> u64 {
         self.0.iter().fold(0u64, |word, serial| word.rotate_left(9) ^ serial) >> 1
     }
+}
+
+pub(super) const BVH_DECOMPRESS: u32 = 0xd890_eade;
+pub(super) const COUNT_LUMINANCE: u32 = 0xf089_320b;
+pub(super) const REDUCE_LUMINANCE: u32 = 0x8f65_b62d;
+
+/// Compute programs that need extra recording-time work in `list::dispatch_bound`.
+/// Safe to evaluate once at binding creation because `c2::configure_sun_maps` runs
+/// before shader translation and PSO/binding construction.
+pub(super) fn special_compute_program(p: u32) -> bool {
+    p != 0
+        && (p == crate::external::rr::REFLECTIONS
+            || p == BVH_DECOMPRESS
+            || matches!(p, pengvin_shader::spirv::TREE_CULL | pengvin_shader::spirv::CHILD_CULL)
+            || super::c2::resolve(p)
+            || super::c2::long_program(p)
+            || matches!(p, COUNT_LUMINANCE | REDUCE_LUMINANCE)
+            || p == super::radiance::EVALUATE)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -659,6 +734,7 @@ pub(crate) struct Bound {
     id: BoundId,
     variant: Option<ComputeVariant>,
     pub(super) native_compute: bool,
+    pub(super) compute_special: bool,
     pub(super) timed_pixel: Option<u32>,
     programs: [u32; 4],
     _objects: Box<[Arc<StageObject>]>,
@@ -705,6 +781,7 @@ impl Bound {
             id: BoundId(serials),
             variant: None,
             native_compute: false,
+            compute_special: false,
             timed_pixel: None,
             programs: [0; 4],
             _objects: objects.into(),
@@ -721,7 +798,8 @@ impl Bound {
     }
 
     pub(crate) fn of_programs(self, programs: [u32; 4]) -> Self {
-        Self { programs, ..self }
+        let compute_special = special_compute_program(programs[0]);
+        Self { programs, compute_special, ..self }
     }
 
     pub(crate) fn programs(&self) -> [u32; 4] {
@@ -742,12 +820,24 @@ impl Bound {
 
     #[inline]
     pub(crate) fn bind(&self, vk: &backend::VkBackend, cmd: VkCommandBuffer) {
-        self.bind_from(vk, cmd, 0);
+        vk.cmd_bind_shaders(cmd, self.stages(), self.shaders());
+    }
+
+    #[cfg(test)]
+    fn diff_stages(&self, previous: &BoundId) -> ([u32; GRAPHICS_STAGES.len()], [VkShaderEXT; GRAPHICS_STAGES.len()], usize) {
+        self.id.diff_stages(self.stages(), self.shaders(), previous)
     }
 
     #[inline]
-    pub(crate) fn bind_from(&self, vk: &backend::VkBackend, cmd: VkCommandBuffer, first: usize) {
-        vk.cmd_bind_shaders(cmd, &self.stages()[first..], &self.shaders()[first..]);
+    fn bind_diff_with(&self, previous: Option<&BoundId>, emit: impl FnMut(&[u32], &[VkShaderEXT])) -> bool {
+        self.id.bind_diff_with(self.stages(), self.shaders(), previous, emit)
+    }
+
+    /// Binds only the shader stages that differ from `previous` (or all supported stages on the
+    /// first bind of a command buffer). Returns `true` when `vkCmdBindShadersEXT` was issued.
+    #[inline]
+    pub(crate) fn bind_diff(&self, vk: &backend::VkBackend, cmd: VkCommandBuffer, previous: Option<&BoundId>) -> bool {
+        self.bind_diff_with(previous, |stages, shaders| vk.cmd_bind_shaders(cmd, stages, shaders))
     }
 }
 
@@ -873,8 +963,8 @@ mod tests {
         StageInput { translation: [translation; 32], stage, link: link(next_stage, 0), subgroups: StageSubgroups::default() }
     }
 
-    fn spirv() -> Arc<Result<Vec<u32>, String>> {
-        Arc::new(Ok(vec![0x0723_0203, 1, 2]))
+    fn spirv() -> Arc<Spirv> {
+        Spirv::plain(Ok(vec![0x0723_0203, 1, 2]))
     }
 
     #[test]
@@ -972,7 +1062,7 @@ mod tests {
                     registry.await_waiting(1);
                     Some(vec![1; 16])
                 };
-                stage_in(&registry, &fake, &input, &stored, &none, &|| Arc::new(Err(String::new())), Asker::WarmUp)
+                stage_in(&registry, &fake, &input, &stored, &none, &|| Spirv::plain(Err(String::new())), Asker::WarmUp)
             });
             ready.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
             let title = stage_in(&registry, &fake, &input, &none, &none, &spirv, Asker::Title).unwrap();
@@ -1046,5 +1136,84 @@ mod tests {
         let (from_binary, made) = stage_in(&self::registry(), &loaded, &input(4, PS, 0), &good, &none, &spirv, Asker::Title).unwrap();
         assert_eq!(made, Made::Binary);
         assert!(!from_binary.unstored());
+    }
+
+    #[test]
+    fn diff_stages_emits_only_changed_graphics_stages_and_unbinds_replaced_pipeline_stages() {
+        let set = StageSet::graphics(true, true, true, true);
+        let make = |entries: &[(usize, u64, u64)]| {
+            let mut bits = [0u32; GRAPHICS_STAGES.len()];
+            bits[..set.bits().len()].copy_from_slice(set.bits());
+            let mut shaders = [VK_NULL_HANDLE; GRAPHICS_STAGES.len()];
+            let mut serials = [0u64; GRAPHICS_STAGES.len()];
+            for &(slot, shader, serial) in entries {
+                shaders[slot] = shader;
+                serials[slot] = serial;
+            }
+            Bound {
+                bits,
+                shaders,
+                len: set.bits().len(),
+                id: BoundId(serials),
+                variant: None,
+                native_compute: false,
+                compute_special: false,
+                timed_pixel: None,
+                programs: [0; 4],
+                _objects: Box::new([]),
+                stream: None,
+            }
+        };
+        let ms1_ps1 = make(&[(4, 0x101, 1), (6, 0x201, 2)]);
+        let ms2_ps1 = make(&[(4, 0x101, 1), (6, 0x202, 3)]);
+        let ms1_ps2 = make(&[(4, 0x102, 4), (6, 0x201, 2)]);
+        let vs1_ps1 = make(&[(0, 0x301, 5), (4, 0x101, 1)]);
+        let vs2_ps1 = make(&[(0, 0x302, 6), (4, 0x101, 1)]);
+
+        let cases: [(&str, &Bound, &Bound, &[(u32, u64)]); 5] = [
+            ("identical", &ms1_ps1, &ms1_ps1, &[]),
+            ("mesh_only", &ms1_ps1, &ms2_ps1, &[(MS, 0x202)]),
+            ("pixel_only", &ms1_ps1, &ms1_ps2, &[(PS, 0x102)]),
+            ("mesh_to_vertex_same_ps", &ms1_ps1, &vs1_ps1, &[(VS, 0x301), (MS, VK_NULL_HANDLE)]),
+            ("vertex_only", &vs1_ps1, &vs2_ps1, &[(VS, 0x302)]),
+        ];
+        for (name, prev, next, want) in cases {
+            let (stages, shaders, count) = next.diff_stages(&prev.id);
+            let got: Vec<(u32, u64)> = (0..count).map(|i| (stages[i], shaders[i])).collect();
+            assert_eq!(got, want, "case {name}");
+
+            let mut emitted = Vec::new();
+            let bound = next.bind_diff_with(Some(&prev.id), |s, h| {
+                emitted.extend(s.iter().copied().zip(h.iter().copied()));
+            });
+            assert_eq!(bound, !want.is_empty(), "bind_diff_with Some case {name}");
+            assert_eq!(emitted, want, "bind_diff_with Some stages case {name}");
+        }
+
+        // First bind (`previous == None`) emits every supported stage in the StageSet,
+        // including null handles for stages not active in this binding.
+        let mut first_emitted = Vec::new();
+        assert!(ms1_ps1.bind_diff_with(None, |s, h| {
+            first_emitted.extend(s.iter().copied().zip(h.iter().copied()));
+        }));
+        let want_first: Vec<(u32, u64)> =
+            ms1_ps1.stages().iter().copied().zip(ms1_ps1.shaders().iter().copied()).collect();
+        assert_eq!(first_emitted, want_first);
+        assert_eq!(first_emitted.len(), set.bits().len());
+
+        // Special compute program table stays unified across binding creation and dispatch.
+        assert!(!special_compute_program(0));
+        assert!(!special_compute_program(0x1234_5678));
+        for program in [
+            crate::external::rr::REFLECTIONS,
+            BVH_DECOMPRESS,
+            pengvin_shader::spirv::TREE_CULL,
+            pengvin_shader::spirv::CHILD_CULL,
+            COUNT_LUMINANCE,
+            REDUCE_LUMINANCE,
+            crate::d3d12x::radiance::EVALUATE,
+        ] {
+            assert!(special_compute_program(program), "program {program:#x}");
+        }
     }
 }

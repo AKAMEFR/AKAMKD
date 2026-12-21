@@ -8,6 +8,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::super::pipeline::{Built, Refusal, Why};
+use super::receipts::{self, Receipts, Stages};
 use super::{ObjectStore, ObjectStoreIdentity, hex_32};
 
 pub(super) type Key = [u8; 32];
@@ -17,12 +18,6 @@ const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS stores(
     root TEXT PRIMARY KEY, vendor INTEGER, device INTEGER, uuid BLOB, version INTEGER,
     translator BLOB, layout BLOB, used INTEGER
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS generators(
-    root TEXT PRIMARY KEY, source BLOB
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS bindings(
-    root TEXT, key BLOB, slots BLOB, digest BLOB, PRIMARY KEY(root,key)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS binaries(
     root TEXT, key BLOB, digest BLOB, cost INTEGER DEFAULT 0, uses INTEGER DEFAULT 0,
@@ -52,11 +47,54 @@ CREATE TABLE IF NOT EXISTS sequence(
 ) WITHOUT ROWID;
 ";
 
+/// Atomically pre-creates a new SQLite file (`O_CREAT | O_EXCL`) and sets `FS_NOCOW_FL` on Btrfs
+/// so random-write database and WAL pages avoid CoW write-amplification without disabling
+/// compression/checksumming on the surrounding immutable shader-object directories. Existing files
+/// are never opened or closed (avoiding releasing another connection's process-wide POSIX locks).
+fn disable_cow_if_new(path: &Path) {
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    {
+        use std::fs::OpenOptions;
+        use std::os::fd::AsRawFd;
+        const FS_IOC_GETFLAGS: libc::Ioctl = 0x8008_6601u32 as libc::Ioctl;
+        const FS_IOC_SETFLAGS: libc::Ioctl = 0x4008_6602u32 as libc::Ioctl;
+        const FS_NOCOW_FL: libc::c_long = 0x0080_0000;
+        let Ok(file) = OpenOptions::new().create_new(true).write(true).open(path) else {
+            return;
+        };
+        let fd = file.as_raw_fd();
+        let mut flags: libc::c_long = 0;
+        // SAFETY: `fd` is a live newly created empty file descriptor and `flags` is writable.
+        if unsafe { libc::ioctl(fd, FS_IOC_GETFLAGS, &mut flags) } != 0 {
+            return;
+        }
+        if flags & FS_NOCOW_FL != 0 {
+            return;
+        }
+        flags |= FS_NOCOW_FL;
+        // SAFETY: as above; non-CoW filesystems return EOPNOTSUPP/EINVAL and are ignored.
+        let _ = unsafe { libc::ioctl(fd, FS_IOC_SETFLAGS, &flags) };
+    }
+    #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+    let _ = path;
+}
+
 fn connect(base: &Path) -> rusqlite::Result<Connection> {
+    disable_cow_if_new(&base.join(DATABASE));
+    disable_cow_if_new(&base.join(format!("{DATABASE}-wal")));
+    disable_cow_if_new(&base.join(format!("{DATABASE}-shm")));
     let db = Connection::open(base.join(DATABASE))?;
     db.busy_timeout(Duration::from_secs(2))?;
-    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA trusted_schema=OFF;")?;
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         PRAGMA synchronous=NORMAL;
+         PRAGMA wal_autocheckpoint=8192;
+         PRAGMA cache_size=-16384;
+         PRAGMA temp_store=MEMORY;
+         PRAGMA trusted_schema=OFF;",
+    )?;
     db.execute_batch(SCHEMA)?;
+    db.execute_batch(receipts::SCHEMA)?;
     Ok(db)
 }
 
@@ -145,7 +183,8 @@ impl Outcome {
 pub(in crate::d3d12x) struct Catalog {
     db: Mutex<Connection>,
     _guard: File,
-    root: String,
+    pub(super) root: String,
+    pub(super) receipts: Receipts,
     base: PathBuf,
     identity: ObjectStoreIdentity,
     pub restored: AtomicU64,
@@ -174,15 +213,12 @@ impl Catalog {
                 id.device.1,
                 id.shader_binary_uuid,
                 id.shader_binary_version,
-                id.translator,
+                id.bindings,
                 id.layout
             ],
         )?;
-        db.execute(
-            "INSERT OR REPLACE INTO generators VALUES (?,?)",
-            params![root, pengvin_shader::SOURCE_HASH],
-        )?;
         Ok(Self {
+            receipts: Receipts::open(&db, &root)?,
             db: Mutex::new(db),
             _guard: guard,
             base: base.to_owned(),
@@ -229,45 +265,62 @@ impl Catalog {
         Some(file)
     }
 
-    pub(super) fn peers(&self, spirv: bool) -> Vec<Peer> {
+    pub(in crate::d3d12x) fn previous_stores(&self) -> Vec<PathBuf> {
         let id = self.identity;
         self.access(|db| {
             let mut query = db.prepare(
-                "SELECT root,uuid,version,translator FROM stores
-                WHERE vendor=?1 AND device=?2 AND layout=?3 AND root<>?4
-                AND (?5 OR translator=?6 OR root IN (SELECT root FROM generators WHERE source=?9))
-                AND (uuid=?7 OR ?1=4318)
-                ORDER BY (uuid=?7 AND version<=?8) DESC, (uuid=?7) DESC, used DESC",
+                "SELECT root,translator FROM stores
+                 WHERE vendor=? AND device=? AND layout=? AND uuid=? AND version=? AND root<>?
+                 ORDER BY used DESC",
             )?;
-            let mut seen = std::collections::HashSet::new();
-            let mut peers = Vec::new();
             let mut rows = query.query(params![
                 id.device.0,
                 id.device.1,
                 id.layout,
-                self.root,
-                spirv,
-                id.translator,
                 id.shader_binary_uuid,
                 id.shader_binary_version,
-                pengvin_shader::SOURCE_HASH,
+                self.root,
             ])?;
+            let mut roots = Vec::new();
+            while let Some(row) = rows.next()? {
+                let (Ok(root), Ok(bindings)) = (row.get::<_, String>(0), row.get(1)) else {
+                    continue;
+                };
+                let previous = ObjectStoreIdentity { bindings, ..id };
+                if root == previous.dir_name() {
+                    roots.push(self.base.join(root));
+                }
+            }
+            Ok(roots)
+        })
+        .unwrap_or_default()
+    }
+
+    pub(super) fn peers(&self) -> Vec<PathBuf> {
+        let id = self.identity;
+        self.access(|db| {
+            let mut query = db.prepare(
+                "SELECT DISTINCT uuid,version FROM stores
+                WHERE vendor=?1 AND device=?2 AND layout=?3 AND (uuid=?4 OR ?1=4318)
+                ORDER BY (uuid=?4 AND version<=?5) DESC, (uuid=?4) DESC, version DESC",
+            )?;
+            let mut rows = query.query(params![
+                id.device.0,
+                id.device.1,
+                id.layout,
+                id.shader_binary_uuid,
+                id.shader_binary_version
+            ])?;
+            let mut peers = Vec::new();
             while let Some(row) = rows.next()? {
                 let peer = ObjectStoreIdentity {
-                    shader_binary_uuid: row.get(1)?,
-                    shader_binary_version: row.get(2)?,
-                    translator: row.get(3)?,
+                    shader_binary_uuid: row.get(0)?,
+                    shader_binary_version: row.get(1)?,
                     ..id
                 };
-                if row.get::<_, String>(0)? != peer.dir_name() {
-                    continue;
-                }
-                let name = if spirv { peer.spirv_dir_name() } else { peer.dir_name() };
-                if name != id.spirv_dir_name() && seen.insert(name.clone()) && self.base.join(&name).is_dir() {
-                    peers.push(Peer {
-                        path: self.base.join(name),
-                        check_slots: !spirv && id.translator != peer.translator,
-                    });
+                let name = peer.spirv_dir_name();
+                if name != id.spirv_dir_name() && self.base.join(&name).is_dir() {
+                    peers.push(self.base.join(name));
                 }
             }
             Ok(peers)
@@ -302,6 +355,7 @@ impl Catalog {
     }
 
     pub(in crate::d3d12x) fn binary(&self, key: &Key, digest: &Key, cost: u64) {
+        let key = self.receipts.stages.resolve(key);
         self.access(|db| {
             db.prepare_cached(
                 "INSERT INTO binaries(root,key,digest,cost,used) VALUES (?,?,?,?,unixepoch())
@@ -312,7 +366,11 @@ impl Catalog {
     }
 
     pub(in crate::d3d12x) fn job(&self, key: &Key, objects: &[Key], cost: u64, status: Outcome) {
-        let files = job_files(&self.base.join(&self.root), objects).unwrap_or_default();
+        let files = if status == Outcome::Ready {
+            job_files(&self.base.join(&self.root), &self.receipts.stages, objects).unwrap_or_default()
+        } else {
+            pengvin_shader::SOURCE_HASH.as_bytes().to_vec()
+        };
         self.access(|db| {
             db.prepare_cached(
                 "INSERT INTO jobs VALUES (?,?,?,?,unixepoch(),?) ON CONFLICT(root,key) DO UPDATE SET
@@ -358,7 +416,7 @@ impl Catalog {
                     &id.layout,
                 ],
             )? {
-                return Ok("translator or sampler assignments changed");
+                return Ok("sampler assignments changed");
             }
             if exists("SELECT 1 FROM plans", &[])? {
                 return Ok("new device, driver or layout");
@@ -424,28 +482,33 @@ fn fingerprint(path: &Path) -> Option<[u8; 24]> {
     Some(out)
 }
 
-fn job_files(dir: &Path, objects: &[Key]) -> Option<Vec<u8>> {
-    let mut bytes = Vec::with_capacity(objects.len() * 56);
-    for key in objects {
-        bytes.extend_from_slice(key);
-        bytes.extend_from_slice(&fingerprint(&ObjectStore::entry_path_in(dir, key))?);
+fn job_files(dir: &Path, stages: &Stages, objects: &[Key]) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(objects.len() * 88);
+    for input in objects {
+        let content = stages.resolve(input);
+        bytes.extend_from_slice(input);
+        bytes.extend_from_slice(&content);
+        bytes.extend_from_slice(&fingerprint(&ObjectStore::entry_path_in(dir, &content))?);
     }
     Some(bytes)
 }
 
-fn intact(dir: &Path, files: &[u8]) -> bool {
-    let (records, tail) = files.as_chunks::<56>();
+fn intact(dir: &Path, stages: &Stages, files: &[u8]) -> bool {
+    let (records, tail) = files.as_chunks::<88>();
     !records.is_empty()
         && tail.is_empty()
         && records.iter().all(|row| {
-            let path = ObjectStore::entry_path_in(dir, row[..32].try_into().unwrap());
-            fingerprint(&path).is_some_and(|id| id == row[32..])
+            let content = stages.resolve(row[..32].try_into().unwrap());
+            content == row[32..64]
+                && fingerprint(&ObjectStore::entry_path_in(dir, &content)).is_some_and(|id| id == row[64..])
         })
 }
 
 impl Catalog {
     pub(in crate::d3d12x) fn covered(&self, key: &Key) -> bool {
-        let cost = self.access(|db| completed(db, &self.root, &self.base, key)).flatten();
+        let cost = self
+            .access(|db| completed(db, &self.root, &self.base, &self.receipts.stages, key))
+            .flatten();
         if let Some(cost) = cost {
             self.saved_us.fetch_add(cost, Ordering::Relaxed);
         }
@@ -453,12 +516,12 @@ impl Catalog {
     }
 }
 
-fn completed(db: &Connection, root: &str, base: &Path, key: &Key) -> rusqlite::Result<Option<u64>> {
+fn completed(db: &Connection, root: &str, base: &Path, stages: &Stages, key: &Key) -> rusqlite::Result<Option<u64>> {
     let job: Option<(Vec<u8>, i64)> = db
         .prepare_cached("SELECT objects,cost FROM jobs WHERE root=? AND key=? AND status=0")?
         .query_row(params![root, key], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
-    Ok(job.and_then(|(files, cost)| intact(&base.join(root), &files).then_some(cost.max(0) as u64)))
+    Ok(job.and_then(|(files, cost)| intact(&base.join(root), stages, &files).then_some(cost.max(0) as u64)))
 }
 
 fn shards(dir: &Path) -> Option<Vec<u8>> {
@@ -589,8 +652,13 @@ pub(in crate::d3d12x) fn matches(
                 params![proof, kind, seed, root, journal],
             );
         }
-        for key in additions(&journal)? {
-            completed(&db, &root, &base, &key).ok()??;
+        let extra = additions(&journal)?;
+        if !extra.is_empty() {
+            let valid = receipts::compatible(&db).ok()?;
+            let stages = Stages::load(&db, &root, &valid).ok()?;
+            for key in extra {
+                completed(&db, &root, &base, &stages, &key).ok()??;
+            }
         }
         Some(true)
     };
@@ -624,14 +692,30 @@ pub(super) fn discard_missing(base: &Path, removed: &std::collections::HashSet<K
     let discard = || -> rusqlite::Result<()> {
         let mut db = connect(base)?;
         let tx = db.transaction()?;
+        // `binaries` is keyed by (root,key): a key alone would walk the whole table once per removed key, so each
+        // key is looked up under every root instead.
+        let roots: Vec<String> = tx
+            .prepare("SELECT DISTINCT root FROM stores UNION SELECT DISTINCT root FROM binaries")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?
+            .into_iter()
+            .filter(|root| valid_root(root))
+            .collect();
         for key in removed {
-            let roots: Vec<String> = tx
-                .prepare_cached("SELECT root FROM binaries WHERE key=?")?
-                .query_map([key], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            for root in roots {
-                if valid_root(&root) && !ObjectStore::entry_path_in(&base.join(&root), key).exists() {
-                    tx.prepare_cached("DELETE FROM binaries WHERE root=? AND key=?")?
+            for root in &roots {
+                let listed = tx
+                    .prepare_cached(
+                        "SELECT EXISTS(SELECT 1 FROM binaries WHERE root=?1 AND key=?2)
+                             OR EXISTS(SELECT 1 FROM stages WHERE root=?1 AND content=?2)",
+                    )?
+                    .query_row(params![root, key], |row| row.get::<_, bool>(0))?;
+                if !listed || ObjectStore::entry_path_in(&base.join(root), key).exists() {
+                    continue;
+                }
+                tx.prepare_cached("DELETE FROM binaries WHERE root=? AND key=?")?
+                    .execute(params![root, key])?;
+                if !ObjectStore::entry_path_in(&base.join(format!("{root}-merged")), key).exists() {
+                    tx.prepare_cached("DELETE FROM stages WHERE root=? AND content=?")?
                         .execute(params![root, key])?;
                 }
             }
@@ -668,19 +752,29 @@ impl History {
 impl Catalog {
     pub(in crate::d3d12x) fn history(&self) -> HashMap<Key, History> {
         self.access(|db| {
-            db.prepare("SELECT key,phase,position,waits,runs FROM sequence WHERE root=?")?
-                .query_map([&self.root], |r| {
-                    Ok((
-                        r.get(0)?,
-                        History {
-                            phase: r.get(1)?,
-                            position: r.get::<_, i64>(2)? as usize,
-                            waits: r.get::<_, i64>(3)? as u64,
-                            runs: r.get::<_, i64>(4)? as u64,
-                        },
-                    ))
-                })?
-                .collect()
+            let id = self.identity;
+            db.prepare(
+                "SELECT key,phase,position,waits,runs FROM sequence WHERE root=?1
+                 UNION ALL
+                 SELECT key,phase,position,waits,runs FROM sequence AS past
+                 WHERE root=(SELECT root FROM stores
+                     WHERE root<>?1 AND vendor=?2 AND device=?3 AND layout=?4
+                     AND EXISTS (SELECT 1 FROM sequence WHERE root=stores.root)
+                     ORDER BY used DESC,root LIMIT 1)
+                 AND NOT EXISTS (SELECT 1 FROM sequence WHERE root=?1 AND key=past.key)",
+            )?
+            .query_map(params![self.root, id.device.0, id.device.1, id.layout], |r| {
+                Ok((
+                    r.get(0)?,
+                    History {
+                        phase: r.get(1)?,
+                        position: r.get::<_, i64>(2)? as usize,
+                        waits: r.get::<_, i64>(3)? as u64,
+                        runs: r.get::<_, i64>(4)? as u64,
+                    },
+                ))
+            })?
+            .collect()
         })
         .unwrap_or_default()
     }
@@ -699,7 +793,7 @@ impl Catalog {
                     tx.prepare_cached("UPDATE binaries SET uses=uses+1,used=unixepoch() WHERE root=? AND key=?")?;
                 for (key, wait) in samples {
                     history.execute(params![self.root, key, phase, position as i64, *wait as i64])?;
-                    touch.execute(params![self.root, key])?;
+                    touch.execute(params![self.root, self.receipts.stages.resolve(key)])?;
                 }
             }
             tx.commit()
@@ -708,10 +802,11 @@ impl Catalog {
 
     pub(in crate::d3d12x) fn blocked(&self) -> HashMap<Key, Outcome> {
         self.access(|db| {
-            db.prepare("SELECT key,status FROM jobs WHERE root=? AND status IN (?,?,?)")?
+            db.prepare("SELECT key,status FROM jobs WHERE root=? AND objects=? AND status IN (?,?,?)")?
                 .query_map(
                     params![
                         self.root,
+                        pengvin_shader::SOURCE_HASH.as_bytes(),
                         Outcome::Translation as u8,
                         Outcome::Quarantined as u8,
                         Outcome::Pending as u8
@@ -736,12 +831,14 @@ impl Catalog {
     pub(in crate::d3d12x) fn pending(&self, key: &Key) -> bool {
         self.access(|db| {
             db.prepare_cached(
-                "INSERT INTO jobs VALUES (?,?,x'',0,unixepoch(),?)
-            ON CONFLICT(root,key) DO UPDATE SET status=excluded.status,used=unixepoch() WHERE status NOT IN (?,?,?)",
+                "INSERT INTO jobs VALUES (?,?,?,0,unixepoch(),?)
+            ON CONFLICT(root,key) DO UPDATE SET status=excluded.status,objects=excluded.objects,used=unixepoch()
+            WHERE objects<>excluded.objects OR status NOT IN (?,?,?)",
             )?
             .execute(params![
                 self.root,
                 key,
+                pengvin_shader::SOURCE_HASH.as_bytes(),
                 Outcome::Pending as u8,
                 Outcome::Pending as u8,
                 Outcome::Quarantined as u8,
@@ -752,27 +849,71 @@ impl Catalog {
     }
 }
 
-pub(super) struct Peer {
-    pub path: PathBuf,
-    pub check_slots: bool,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl Catalog {
-    pub(in crate::d3d12x) fn bind(&self, object: &Key, slots: &[u8]) {
-        let digest = blake3::keyed_hash(object, slots);
-        self.access(|db| {
-            db.prepare_cached("INSERT OR REPLACE INTO bindings VALUES (?,?,?,?)")?
-                .execute(params![self.root, object, slots, digest.as_bytes()])
-        });
+    fn key(n: u32) -> Key {
+        let mut key = [0x5a; 32];
+        key[..4].copy_from_slice(&n.to_le_bytes());
+        key
     }
 
-    pub(super) fn bindings(&self, dir: &Path, object: &Key) -> Option<Vec<u8>> {
-        let root = dir.file_name()?.to_str()?;
-        let (slots, digest): (Vec<u8>, Key) = self.access(|db| {
-            db.prepare_cached("SELECT slots,digest FROM bindings WHERE root=? AND key=?")?
-                .query_row(params![root, object], |r| Ok((r.get(0)?, r.get(1)?)))
-                .optional()
-        })??;
-        (blake3::keyed_hash(object, &slots).as_bytes() == &digest).then_some(slots)
+    #[test]
+    fn discarding_missing_objects_drops_only_the_rows_whose_files_are_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let (a, b) = ("v2-aaaaaaaaaaaaaaaa", "v2-bbbbbbbbbbbbbbbb");
+        let db = connect(base).unwrap();
+        for root in [a, b] {
+            for n in 0..3 {
+                db.execute("INSERT INTO binaries(root,key,digest) VALUES (?,?,?)", params![root, key(n), [0u8; 32]])
+                    .unwrap();
+            }
+        }
+        db.execute("INSERT INTO translations(recipe,signature,digest) VALUES (?,?,?)", params![[1u8], [1u8], key(0)])
+            .unwrap();
+        db.execute("INSERT INTO translations(recipe,signature,digest) VALUES (?,?,?)", params![[2u8], [2u8], key(1)])
+            .unwrap();
+        // Key 1 is still on disk under b and has its translation; key 2 was never removed.
+        let kept = ObjectStore::entry_path_in(&base.join(b), &key(1));
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        std::fs::write(&kept, b"x").unwrap();
+        let translation = hex_32(&key(1));
+        let translation = base.join("translations-v1").join(&translation[..2]).join(format!("{translation}.zst"));
+        std::fs::create_dir_all(translation.parent().unwrap()).unwrap();
+        std::fs::write(&translation, b"x").unwrap();
+
+        discard_missing(base, &[key(0), key(1)].into_iter().collect());
+
+        let rows: Vec<(String, u32)> = db
+            .prepare("SELECT root,key FROM binaries ORDER BY root,key")
+            .unwrap()
+            .query_map([], |r| {
+                let key: Vec<u8> = r.get(1)?;
+                Ok((r.get(0)?, u32::from_le_bytes(key[..4].try_into().unwrap())))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(rows, [(a.to_owned(), 2), (b.to_owned(), 1), (b.to_owned(), 2)]);
+        let translations: Vec<Vec<u8>> = db
+            .prepare("SELECT digest FROM translations")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(translations, [key(1).to_vec()]);
+    }
+
+    #[test]
+    fn catalog_connect_configures_wal_checkpoint_and_cache_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = connect(dir.path()).unwrap();
+        let wal_pages: i64 = db.query_row("PRAGMA wal_autocheckpoint", [], |r| r.get(0)).unwrap();
+        let cache_size: i64 = db.query_row("PRAGMA cache_size", [], |r| r.get(0)).unwrap();
+        assert_eq!(wal_pages, 8192);
+        assert_eq!(cache_size, -16384);
     }
 }

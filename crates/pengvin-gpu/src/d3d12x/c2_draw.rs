@@ -10,11 +10,13 @@ fn cascade(side: u32) -> usize {
     }
 }
 
-fn c2_attachment(atlas: BoundAttachment, side: u32) -> Option<BoundAttachment> {
+fn c2_attachment(
+    atlas: BoundAttachment, side: u32, clear: Option<VkClearValue>, pending: &mut Vec<PendingClear>,
+) -> Option<BoundAttachment> {
     let original = atlas.native?;
     if atlas.width != C2_TILE
         || atlas.height != 4 * C2_TILE
-        || atlas.format != crate::vk::ffi::VK_FORMAT_D16_UNORM as u32
+        || atlas.format != crate::vk::ffi::VK_FORMAT_D16_UNORM
         || atlas.view == VK_NULL_HANDLE
         || atlas.mip != 0
         || atlas.first_layer != 0
@@ -34,8 +36,8 @@ fn c2_attachment(atlas: BoundAttachment, side: u32) -> Option<BoundAttachment> {
         warn_once!("sun shadows: C2 compatibility destination lacks transfer usage");
         return None;
     }
-    let (native, view) = super::c2::target(original.image, side)?;
-    Some(BoundAttachment {
+    let (native, view, initial) = super::c2::target(original.image, side, clear)?;
+    let att = BoundAttachment {
         native: Some(native),
         view,
         width: side,
@@ -45,7 +47,11 @@ fn c2_attachment(atlas: BoundAttachment, side: u32) -> Option<BoundAttachment> {
         stencil_twin: None,
         packed4: None,
         ..atlas
-    })
+    };
+    if let Some(value) = initial {
+        pending.push(PendingClear { att, depth: true, aspect: VK_IMAGE_ASPECT_DEPTH_BIT, value });
+    }
+    Some(att)
 }
 
 // Intersect in atlas space before rounding outward at the raster scale.
@@ -76,7 +82,9 @@ impl CommandList {
             if mapped.is_empty() {
                 continue;
             }
-            let Some(private) = c2_attachment(atlas, side) else {
+            let full = matches!(mapped.as_slice(), [r] if r.extent.width == side && r.extent.height == side);
+            let initial = (full && !self.predicating()).then_some(value);
+            let Some(private) = c2_attachment(atlas, side, initial, &mut self.pending_clears) else {
                 continue;
             };
             super::sync::memory_barrier(self.cmd);
@@ -96,13 +104,13 @@ impl CommandList {
         }
     }
 
-    fn c2_draw_target(&self) -> Option<BoundAttachment> {
+    fn c2_draw_target(&mut self) -> Option<BoundAttachment> {
         let d = self.dsv?;
         if self.has_rtv
             || self.scissor_count != 1
             || self.viewport_count != 1
             || d.height != 4 * d.width
-            || d.format != crate::vk::ffi::VK_FORMAT_D16_UNORM as u32
+            || d.format != crate::vk::ffi::VK_FORMAT_D16_UNORM
             || !super::c2::enabled()
         {
             return None;
@@ -121,7 +129,7 @@ impl CommandList {
             && let Some(&side) = private
         {
             c2_rect(self.scissors[0], side)?;
-            let target = c2_attachment(d, side);
+            let target = c2_attachment(d, side, None, &mut self.pending_clears);
             if target.is_none() {
                 warn_once!("private shadow target missing, using the original atlas");
             }
@@ -186,12 +194,7 @@ impl CommandList {
             .and_then(|d| d.native)
             .expect("C2 native atlas")
             .image;
-        let layers = v::VkImageSubresourceLayers {
-            aspectMask: v::VK_IMAGE_ASPECT_DEPTH_BIT,
-            mipLevel: 0,
-            baseArrayLayer: 0,
-            layerCount: 1,
-        };
+        let layers = v::VkImageSubresourceLayers::single(v::VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0);
         let n = C2_TILE as i32;
         let side = private.width;
         let y0 = cascade(side) as i32 * n;
@@ -217,21 +220,18 @@ impl CommandList {
                 },
             ],
         };
-        let info = v::VkBlitImageInfo2 {
-            sType: v::VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
-            pNext: std::ptr::null(),
-            srcImage: src,
-            srcImageLayout: v::VK_IMAGE_LAYOUT_GENERAL,
-            dstImage: dst,
-            dstImageLayout: v::VK_IMAGE_LAYOUT_GENERAL,
-            regionCount: 1,
-            pRegions: &region,
-            filter: v::VK_FILTER_NEAREST,
-        };
         // SAFETY: outside rendering, D16 single-sample depth images in GENERAL.
         // c2::target checks blit features and the source's transfer usage.
         super::sync::memory_barrier(self.cmd);
-        unsafe { (vk.ctx.dev.cmd_blit_image2)(self.cmd, &info) };
+        unsafe {
+            vk.ctx.blit_image(
+                self.cmd,
+                (src, v::VK_IMAGE_LAYOUT_GENERAL),
+                (dst, v::VK_IMAGE_LAYOUT_GENERAL),
+                &region,
+                v::VK_FILTER_NEAREST,
+            )
+        }
         super::sync::memory_barrier(self.cmd);
         self.dirty_stages.mark(barriers::DirtyStages::TRANSFER);
         static FIRST: [std::sync::Once; 3] = [const { std::sync::Once::new() }; 3];

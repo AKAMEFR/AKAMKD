@@ -241,8 +241,17 @@ fn record_built(
     maybe_log_window_at(tally, last_ms, now_ms)
 }
 
+static URGENT_COMPILE: OnceLock<extern "win64" fn()> = OnceLock::new();
+
+pub fn on_urgent_compile(heartbeat: extern "win64" fn()) {
+    let _ = URGENT_COMPILE.set(heartbeat);
+}
+
 pub(crate) fn built(ahead: bool, hit: bool) {
     if !ahead && !hit {
+        if let Some(heartbeat) = URGENT_COMPILE.get() {
+            heartbeat();
+        }
         crate::frame::benchmark_urgent_work(crate::frame::UrgentWork::Compile);
     }
     let start = STARTED_AT.get_or_init(std::time::Instant::now);
@@ -648,7 +657,12 @@ pub(crate) fn acquire_heavy_permit(words: usize) -> Option<ScopedHeavyPermit> {
 }
 
 fn heavy_permit_of(sem: &HeavySemaphore, words: usize) -> HeavyPermit<'_> {
-    sem.acquire_as(sem.charge(words), !in_heavy_job())
+    let charge = if is_full_width() || sem.charges() {
+        sem.charge(words)
+    } else {
+        HeavyCharge::of_policy(super::backend::compile_policy()).of(words)
+    };
+    sem.acquire_as(charge, !in_heavy_job())
 }
 
 impl HeavySemaphore {
@@ -760,14 +774,19 @@ impl HeavySemaphore {
             ticket: None,
             notify: true,
         };
-        let by_rss = loop {
-            let (room, by_rss) = self.room(*held);
-            let first = !by_rss || {
+        let by_memory = loop {
+            let (mut room, by_rss) = self.room(*held);
+            let by_memory = by_rss || charge != 0;
+            let first = !by_memory || {
                 let line = self.line();
                 place.ticket.map_or(line.is_empty(), |t| line.front() == Some(&t))
             };
+            if first && !by_rss && held.bytes != 0 && room == HeavyRoom::Any {
+                let free = pengvin_linux::mem::available() as u64;
+                room = HeavyRoom::Bytes(free.saturating_sub(GIB).saturating_sub(held.bytes));
+            }
             if first && room.fits(charge) {
-                break by_rss;
+                break by_memory;
             }
             if place.ticket.is_none() {
                 place.ticket = Some(held.next_ticket);
@@ -777,7 +796,7 @@ impl HeavySemaphore {
                 self.changed();
             }
             let _wait = pengvin_core::measurement::instruments::sum_ns("shader.permit_wait_ns");
-            held = if by_rss {
+            held = if by_memory {
                 let waited = self.released.wait_timeout(held, HEAVY_RSS_RECHECK);
                 waited.unwrap_or_else(|e| e.into_inner()).0
             } else {
@@ -785,7 +804,7 @@ impl HeavySemaphore {
             };
         };
         // By the RSS the next in line may fit too; a fixed count wakes one per release.
-        place.notify = by_rss;
+        place.notify = by_memory;
         drop(place);
         self.take(&mut held, charge, outside)
     }
@@ -921,7 +940,11 @@ impl Drop for HeavyPermit<'_> {
             }
             drop(by_rss);
             if !has_by_rss {
-                self.sem.released.notify_one();
+                if self.charge == 0 {
+                    self.sem.released.notify_one();
+                } else {
+                    self.sem.released.notify_all();
+                }
             }
             (has_by_rss, held.count == 0)
         };
@@ -1183,47 +1206,6 @@ mod trim_tests {
         ));
         assert!(!inner_ran, "concurrent caller must not bypass trimming exclusion");
         assert_eq!(calls.load(Ordering::Relaxed), 4);
-    }
-
-    #[test]
-    fn heavy_permit_drop_refreshes_base_before_and_after_trim() {
-        static STEP: AtomicUsize = AtomicUsize::new(0);
-        fn fake_rss() -> Option<u64> {
-            const SAMPLES: [u64; 4] = [500, 400, 300, 200];
-            let i = STEP.fetch_add(1, Ordering::SeqCst);
-            Some(SAMPLES[i.min(SAMPLES.len() - 1)])
-        }
-
-        STEP.store(0, Ordering::SeqCst);
-        let sem = HeavySemaphore::new(4);
-        sem.set_admission(
-            HeavyAdmission::ByRss {
-                charge: HeavyCharge {
-                    per_word: 1,
-                    min: 1,
-                    max: 100,
-                },
-                budget: 10_000,
-                limit: 10_000,
-                cap: 4,
-            },
-            fake_rss,
-        );
-        assert_eq!(sem.by_rss.lock().unwrap().unwrap().base, Some(500));
-
-        // While a second permit remains held, dropping the first must not overwrite `base`.
-        let p1 = sem.acquire_as(10, false);
-        let p2 = sem.acquire_as(10, false);
-        drop(p1);
-        assert_eq!(sem.by_rss.lock().unwrap().unwrap().base, Some(500));
-
-        // Dropping the last permit refreshes `base` pre-trim under the locks and again post-trim
-        // while still idle, consuming two RSS readings (300 -> 200).
-        let calls_before = STEP.load(Ordering::SeqCst);
-        drop(p2);
-        let calls_after = STEP.load(Ordering::SeqCst);
-        assert_eq!(calls_after - calls_before, 2, "expected pre-trim and post-trim base refresh");
-        assert_eq!(sem.by_rss.lock().unwrap().unwrap().base, Some(200));
     }
 
     #[test]

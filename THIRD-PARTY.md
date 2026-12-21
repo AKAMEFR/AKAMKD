@@ -6,8 +6,7 @@ Parts of `crates/pengvin-loader/src/route/downtown.rs` follow ViceHook's
 script-thread election and vehicle spawn implementation
 (<https://github.com/0x000NULL/vicehook>, MIT). ViceHook's core is not
 shipped or redistributed by PengVIn: users supply their own core and
-plugins. The entry below covers the downtown route code adapted here and
-ViceHook's SDK headers that Kerosene carries (see *Kerosene*).
+plugins. The entry below covers the downtown route code adapted here.
 
 MIT License
 
@@ -30,55 +29,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-## Kerosene
-
-`mods/kerosene/upstream/` is Kerosene 0.12.0-alpha
-(<https://github.com/ACDevkit/Kerosene>, tag `v0.12.0-alpha`, commit
-`b7ab6d319d63040d505060cc14e0655363188218`), MIT, copyright (c) 2026 ACDevkit
-and the Kerosene contributors; its licence is
-`mods/kerosene/upstream/LICENSE`. Its `include/` and `sdk/` are the tag's,
-and so is `data/` but for the line of each locale that names the menu's pad
-buttons; 28 files of its `src/` carry the Linux changes listed in
-`mods/kerosene/README.md` (*Linux changes to Kerosene's sources*).
-`mods/kerosene/compat/include/windows.h` follows the declarations of
-Kerosene's `tests/sim/shim/windows.h` (MIT).
-
-Kerosene's own third-party notes are kept unchanged in
-`mods/kerosene/upstream/release/THIRD-PARTY.txt`, as its README asks of
-rebuilds. They carry their own terms, among them:
-
-- CC BY 4.0 attribution for ScriptHook VI's GTA VI NativeDB (native names) and
-  for the GTA VI Landmarks Data by GTADB.ORG and contributors
-  (<https://map.gtadb.org>), the positions in `data/locations.txt`.
-- The attribution notice of Z-ROX (GPL-3.0-or-later), which Body Shape
-  (`src/bodyshape.cpp`) builds on through the Modmee Character Editor. Its
-  additional term under GPL-3.0 section 7(b) asks every work that takes its
-  code, tables, addresses or texts to keep the notice and to credit "KLVS and
-  Z-ROX" in its documentation and credits. PengVIn credits KLVS and Z-ROX here;
-  the notice, as Kerosene keeps it:
-
-  > Z-ROX (this menu, its features, its loader and settings window, and the
-  > tables and addresses worked out for it) is by KLVS and the Z-ROX
-  > contributors. It is built on an upstream open framework, whose own
-  > copyright and licence notices stay in place. Licence: GPL-3.0-or-later.
-  > Additional term (GPL-3.0 section 7(b): preservation of author
-  > attributions): every copy, port, translation, adaptation or other work that
-  > takes code, tables, addresses or texts from this source must keep this
-  > notice and must visibly credit "KLVS and Z-ROX" in its documentation and in
-  > its about/credits text. No exceptions.
-
-`mods/kerosene/upstream/sdk/vicehook/` is ViceHook's plug-in SDK (`inc/main.h`,
-`nativecaller.h`, `natives.h`, `types.h`, `ViceHook.def`) as Kerosene carries
-it. ViceHook's code is MIT, copyright (c) 2026 Ethan Aldrich (the text above,
-and `LICENSE` beside it); `inc/natives.h` is generated from ScriptHook VI's
-NativeDB and is CC BY 4.0 (its `NOTICE.md`; see *Native database* below).
-
-`mods/kerosene/upstream/data/pricedown/` holds PNG images of letters and their
-`metrics.txt`. Kerosene's repository says its `tools/make_pricedown_glyphs.py`
-rendered them from an installed copy of the Pricedown font (`Pricedown
-Bl.otf`). It gives no licence for the font or for the images other than the
-repository's MIT licence, so their licence status is unclear.
 
 ## Native database
 
@@ -521,7 +471,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 The performance HUD comes from the native Linux build of the title by Hufflez:
 
-- `crates/pengvin-vk/src/hud/font.bin` is that build's
+- `crates/pengvin-canvas/src/font.bin` is that build's
   `native/host/gfx/perf_hud_font.bin`, unchanged, and so is the Cheat Menu's
   copy, `mods/cheat-menu/src/font.bin`;
 - the layout, palette and statistics in `crates/pengvin-vk/src/hud/` are a
@@ -568,7 +518,7 @@ denoisers' missing 1/9 in `crates/pengvin-gpu/src/d3d12x/rt_shadow_denoise.rs` (
 
 ## Inter
 
-`crates/pengvin-vk/src/hud/font.bin` and its copy `mods/cheat-menu/src/font.bin` hold glyphs of Inter rasterised as 8-bit
+`crates/pengvin-canvas/src/font.bin` and its copy `mods/cheat-menu/src/font.bin` hold glyphs of Inter rasterised as 8-bit
 coverage atlases (source: <https://github.com/rsms/inter>, SIL OFL 1.1).
 The license text is the SIL Open Font License 1.1 reproduced above under
 "Cal Sans"; it applies to these glyphs with this copyright notice:
@@ -599,6 +549,10 @@ those pads' prompts; its numbering of a Linux pad's buttons, hats and axes follo
 `src/joystick/linux/SDL_sysjoystick.c`.
 
 Copyright (C) Valve Corporation
+
+## DLSSNR-AMD
+
+Optional neural rendering uses [DLSSNR-AMD v0.1.1-alpha-hotfix](https://gitlab.com/mochizuki0323/DLSSNR-AMD/-/releases/v0.1.1-alpha-hotfix), copyright (c) 2026 mochizuki0323, under the MIT license. Setup installs the upstream license beside the adapter it builds. Model weights come from the user's NVIDIA DLL.
 
 ## Spotify Radio
 
@@ -633,3 +587,30 @@ from VISE (<https://github.com/letilav0/VISE>, MIT license).
 `crates/pengvin-gui/assets/fluxer-logo.svg` is the Fluxer color logo from Fluxer
 (<https://github.com/fluxerapp/fluxer>, `fluxer_app/src/media/images/fluxer-logo-color.svg`,
 CC-BY-SA-4.0, copyright Fluxer Platform AB).
+
+## RT local shadow faults (stenvro's Radicle patch)
+
+The two fixes for ray-traced local shadows in `crates/pengvin-shader/src/spirv/{lower,mod}.rs`
+and `crates/pengvin-shader/src/spirv/rayquery/{callback,emit,mod,tsharp}.rs` are adapted from
+stenvro's Radicle patch `4c3fc095c85485a0c5fc6ac2fb3d615b31133e52` ("Fix two faults in
+ray-traced local shadows: 8x8 blocks, and plants without a shadow on RDNA 4", commits
+`7f1493f19d8baebe2eac5f787bac5bebedf79438` and `a9fab1f7867ee47c368272e9d4eb8867fca2ff50`,
+GPL-3.0-or-later, on `rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b` at
+<https://iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b>), cherry-picked onto PengVIn
+main with the tests adapted to main's tree. The dynamic-flags half of the nearest-hit clearing
+is PengVIn's own addition on top of the patch.
+
+## CLWB writeback fault avoidance (ergolyam's Radicle patch)
+
+The `patch_leaf_clwb` site patch in `crates/pengvin-loader` is adapted from ergolyam's
+Radicle patch `bb8d9758ce6d` ("Avoid repeated CLWB faults in the writeback loop", commit
+`eddfa09945dea42a17f480dbf30d3407c91c71e1`, GPL-3.0-or-later, on
+`rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b`), cherry-picked onto PengVIn main.
+
+## 2 MiB page refusal for small textures (daniel's Radicle patch)
+
+The `small_texture_commit` guard in `crates/pengvin-hle/src/modules/xmem.rs` is adapted from
+daniel's Radicle patch `93c508efe121` ("Refuse 2 MiB pages to textures smaller than 64 KiB",
+commit `d4e4040e2c9a9aeb26aa9022571a32876c5b9371`, GPL-3.0-or-later, on
+`rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b`), cherry-picked onto PengVIn main with the one conflict
+against the host-window rework resolved by keeping both guards.

@@ -11,7 +11,7 @@ fn variable(entry: &Entry) -> bool {
     match section {
         "graphics" | "experiments" | "audio" => true,
         "display" => !matches!(key, "monitor" | "window_system" | "hud"),
-        "input" => key != "key_binds",
+        "input" => !matches!(key, "key_binds" | "mark_key"),
         "title" => !matches!(key, "mod_menu" | "mods"),
         "run" => matches!(key, "precompile" | "warm_objects"),
         "dev" => matches!(
@@ -189,7 +189,10 @@ impl Settings {
                         | "driver.gpu"
                 );
             let inherited = inherited
+                && !(entry.key == "display.frame_warp" && !settings.display.frame_warp)
                 && !(entry.key == "display.frame_generation_guard" && !settings.display.frame_generation_guard)
+                && !(entry.key == "display.hud_placement" && settings.display.hud_placement == HudPlacement::Edges)
+                && !(entry.key.starts_with("display.neural_") && !settings.display.neural_rendering)
                 && !(entry.key == "display.colour_filter" && !settings.display.colour_filter)
                 && !(legacy
                     && (entry.diagnostic

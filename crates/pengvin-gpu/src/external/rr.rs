@@ -1,5 +1,5 @@
-use super::dlss::guides;
-use crate::d3d12x::{backend, crumbs, release_slots, sync, textures};
+use super::{constants, dlss::guides, words};
+use crate::d3d12x::{backend, release_slots, sync, textures};
 use crate::host_rt::{
     self,
     parts::{self, Part},
@@ -32,16 +32,27 @@ pub(crate) fn trace_only(code: &mut [u8]) -> Option<()> {
     Some(())
 }
 
-pub(crate) fn lighting_part(program: u32) -> Option<Part> {
-    let part = match program {
-        DIFFUSE | DIFFUSE_NO_HALF => Part::Lighting,
-        DISTANT_SHADOWS => Part::Shadows,
-        _ => return None,
-    };
-    (PROVIDER.get().is_some() && active(part)).then_some(part)
+/// Pure program-ID -> RT lighting part mapping, independent of runtime RT/provider state.
+#[inline]
+pub(crate) fn lighting_part_for_program(program: u32) -> Option<Part> {
+    match program {
+        DIFFUSE | DIFFUSE_NO_HALF => Some(Part::Lighting),
+        DISTANT_SHADOWS => Some(Part::Shadows),
+        _ => None,
+    }
 }
 
-fn active(part: Part) -> bool {
+#[inline]
+fn lighting_part_active_with(part: Part, provider_ready: bool) -> bool {
+    provider_ready && active(part)
+}
+
+#[inline]
+pub(crate) fn lighting_part_active(part: Part) -> bool {
+    lighting_part_active_with(part, PROVIDER.get().is_some())
+}
+
+pub(super) fn active(part: Part) -> bool {
     host_rt::ray_tracing() && parts::parts_off() & part.bit() == 0
 }
 
@@ -242,17 +253,6 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn words<const N: usize>(at: u64) -> Option<[u32; N]> {
-    let mut data = [0u32; N];
-    let bytes = unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), N * 4) };
-    crumbs::peek(at, bytes).then_some(data)
-}
-
-fn constants(table: u32, slot: u64) -> Option<u64> {
-    let [lo, hi] = words(u64::from(table) + slot * 32)?;
-    (lo != 0).then_some(u64::from(lo) | (u64::from(hi & 0xffff) << 32))
-}
-
 fn image(table: u32, slot: u64, format: u32, size: [u32; 2]) -> Option<Arc<NativeImage>> {
     let (va, 0, id) = release_slots::view_of(&words(u64::from(table) + slot * 32)?)? else {
         return None;
@@ -352,7 +352,7 @@ impl Inputs {
         let right = [view[0], view[4], view[8]];
         let up = [view[1], view[5], view[9]];
         let forward = [-view[2], -view[6], -view[10]];
-        let position = pengvin_loader::script_hook::camera()?[0];
+        let position = crate::frame::camera()?;
         if !position.iter().chain(view.iter()).all(|v| v.is_finite()) {
             return None;
         }
@@ -453,12 +453,12 @@ impl Effect {
         let part = self.part;
         let ctx = backend::get().ok_or("Vulkan device unavailable")?.ctx;
         let e = &ctx.extensions;
-        if ctx.vendor_id != 0x1002
+        if ctx.properties.vendor_id != pengvin_core::gpu::AMD
             || !e.fp8_cooperative_matrix
             || !e.dlss_matrix
             || !e.push_descriptor
             || !e.compute_derivative_groups[0]
-            || !ctx.subgroup_size_control
+            || !ctx.subgroups.control
         {
             return Err("Requires RDNA 4 with FP8 cooperative matrices, linear derivatives, subgroup size control and push descriptors".into());
         }
@@ -490,7 +490,7 @@ impl Effect {
                 handle,
                 destroy: bridge.destroy,
                 lighting: (part == Part::Lighting).then(|| {
-                    views.map(|view| ctx.sampled_image_tsharp(view, VK_IMAGE_LAYOUT_GENERAL as i32))
+                    views.map(|view| ctx.sampled_image_tsharp(view, VK_IMAGE_LAYOUT_GENERAL))
                 }),
                 size,
             }));
@@ -521,6 +521,22 @@ impl Effect {
     }
 }
 
+fn capture_hit(cmd: VkCommandBuffer, global: u32, pass: u32) -> Option<()> {
+    let cb = words::<19>(constants(pass, 1)?)?.map(f32::from_bits);
+    let full = [cb[17] as u32, cb[18] as u32];
+    if full.iter().any(|&d| d == 0 || d > 16384 || !d.is_multiple_of(2)) {
+        return None;
+    }
+    let half = full.map(|d| d / 2);
+    let motion = image(global, 66, 34, full)?;
+    let inputs = [
+        image(pass, 2, 34, half)?,
+        image(pass, 4, 42, half)?,
+        image(pass, 7, 41, half)?,
+    ];
+    guides::capture_hit(cmd, motion.image, full, inputs)
+}
+
 pub(crate) fn record(
     cmd: VkCommandBuffer,
     global: u32,
@@ -528,6 +544,9 @@ pub(crate) fn record(
     part: Part,
     emit: impl FnOnce(Option<&Lighting>),
 ) -> bool {
+    if part == Part::Reflections && guides::native_enabled() {
+        return active(part) && capture_hit(cmd, global, pass).is_some();
+    }
     let Some(provider) = PROVIDER.get() else {
         return false;
     };
@@ -570,7 +589,7 @@ pub(crate) fn record(
 
 #[cfg(test)]
 mod tests {
-    use super::follows;
+    use super::*;
 
     #[test]
     fn history_tolerates_frame_counter_jitter_but_rejects_gaps_and_rewinds() {
@@ -583,6 +602,46 @@ mod tests {
             (u64::MAX, 0, false),
         ] {
             assert_eq!(follows(last, next), keep, "{last} to {next}");
+        }
+    }
+
+    #[test]
+    fn lighting_part_dispatch_decision_tracks_runtime_rt_and_parts_off_toggles() {
+        struct Restore(bool, u32);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                host_rt::set_ray_tracing(self.0);
+                parts::set_parts_off(self.1);
+            }
+        }
+        let _restore = Restore(host_rt::ray_tracing(), parts::parts_off());
+
+        // Start with RT off and all parts masked off: PSO creation still records the pure Part.
+        host_rt::set_ray_tracing(false);
+        parts::set_parts_off(Part::Lighting.bit() | Part::Shadows.bit());
+        let lighting = lighting_part_for_program(DIFFUSE).expect("DIFFUSE maps to Lighting");
+        let lighting_no_half =
+            lighting_part_for_program(DIFFUSE_NO_HALF).expect("DIFFUSE_NO_HALF maps to Lighting");
+        let shadows = lighting_part_for_program(DISTANT_SHADOWS).expect("DISTANT_SHADOWS maps to Shadows");
+        assert_eq!(lighting, Part::Lighting);
+        assert_eq!(lighting_no_half, Part::Lighting);
+        assert_eq!(shadows, Part::Shadows);
+        assert_eq!(lighting_part_for_program(0x1234_5678), None);
+
+        let cases = [
+            ("rt off, parts off, provider ready", false, Part::Lighting.bit() | Part::Shadows.bit(), true, false, false),
+            ("rt on, parts off, provider ready", true, Part::Lighting.bit() | Part::Shadows.bit(), true, false, false),
+            ("rt on, all parts on, provider absent", true, 0, false, false, false),
+            ("rt on, all parts on, provider ready", true, 0, true, true, true),
+            ("rt on, lighting off only", true, Part::Lighting.bit(), true, false, true),
+            ("rt on, shadows off only", true, Part::Shadows.bit(), true, true, false),
+            ("rt toggled back off", false, 0, true, false, false),
+        ];
+        for (name, rt_on, mask, provider, want_lighting, want_shadows) in cases {
+            host_rt::set_ray_tracing(rt_on);
+            parts::set_parts_off(mask);
+            assert_eq!(lighting_part_active_with(lighting, provider), want_lighting, "{name} (lighting)");
+            assert_eq!(lighting_part_active_with(shadows, provider), want_shadows, "{name} (shadows)");
         }
     }
 }

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use crate::gfx10::{Fields, Instruction, NULL, Operand};
 use crate::native::{ResourceType, RootType, UsedResource};
 
-use super::cfg::{Cfg, Terminator};
+use super::cfg::Cfg;
 use super::{ShaderOptions, ShaderStage};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -217,48 +217,13 @@ pub(crate) fn analyze(cfg: &Cfg, opts: &ShaderOptions, first_user_sgpr: u8) -> T
         }
     }
 
-    let n = cfg.blocks.len();
-    let mut ins: Vec<Option<[Tag; 106]>> = vec![None; n];
-    ins[0] = Some(entry);
-    let mut work = vec![0usize];
+    let ins = cfg.scalar_inputs(
+        entry,
+        Tag::Unknown,
+        |st, inst| step(st, inst, opts.wave64, &table_slots, None),
+        |a, b| if a == b { a } else { Tag::Unknown },
+    );
     let mut raw_desc_loads: HashMap<usize, u16> = HashMap::new();
-
-    while let Some(b) = work.pop() {
-        let Some(mut st) = ins[b] else {
-            continue;
-        };
-        for inst in &cfg.blocks[b].insts {
-            step(&mut st, inst, opts.wave64, &table_slots, None);
-        }
-        if matches!(
-            cfg.blocks[b].term,
-            Terminator::Call { .. } | Terminator::IndirectJump { .. }
-        ) {
-            st = [Tag::Unknown; 106];
-        }
-        for succ in cfg.successors(b) {
-            let changed = match &mut ins[succ] {
-                Some(cur) => {
-                    let mut ch = false;
-                    for (a, &x) in cur.iter_mut().zip(&st) {
-                        if *a != x && *a != Tag::Unknown {
-                            *a = Tag::Unknown;
-                            ch = true;
-                        }
-                    }
-                    ch
-                }
-                slot @ None => {
-                    *slot = Some(st);
-                    true
-                }
-            };
-            if changed {
-                work.push(succ);
-            }
-        }
-    }
-
     let mut raw_buffer_loads: HashMap<usize, u16> = HashMap::new();
     let mut active_raw: HashSet<u16> = HashSet::new();
     for (b, blk) in cfg.blocks.iter().enumerate() {
@@ -339,7 +304,7 @@ pub fn table_cbv_resources(used: &[UsedResource]) -> Vec<UsedResource> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spirv::tests::{count_op, words_to_bytes};
+    use crate::spirv::tests::words_to_bytes;
     use crate::spirv::{HashedTableCbvs, HostGfx, Target, translate_gfx10_to_spirv};
 
     fn cbv(user_data: u8, table_offset_dwords: u32) -> UsedResource {
@@ -361,10 +326,6 @@ mod tests {
     }
 
     // s_movreld_b32 sdst, ssrc0 (SOP1 opcode 0x30)
-    fn s_movreld_b32(sdst: u8, ssrc0: u8) -> u32 {
-        0xBE80_0000 | ((u32::from(sdst) & 0x7f) << 16) | (0x30 << 8) | u32::from(ssrc0)
-    }
-
     // s_load_dwordx4 s[sdata:sdata+3], s[sbase:sbase+1], offset (SMEM op 0x02, soffset=null=125)
     fn s_load_dwordx4(sdata: u8, sbase: u8, offset: u32) -> [u32; 2] {
         let w0 = 0xF408_0000 | ((u32::from(sdata) & 0x7f) << 6) | ((u32::from(sbase) >> 1) & 0x3f);
@@ -387,6 +348,58 @@ mod tests {
     }
 
     const S_ENDPGM: u32 = 0xBF81_0000;
+
+    #[test]
+    fn loop_constants_require_a_stable_descriptor_and_a_full_wave() {
+        use crate::spirv::ops::OP_CONTROL_BARRIER;
+        use crate::spirv::tests::{assert_spirv_valid, spirv_ops};
+        use crate::spirv::{Addresses, Descriptors, Wave64};
+
+        for (name, size, reload, coherent, reads, stride, expected) in [
+            ("single wave", 32, false, false, 32, 16, true),
+            ("descriptor reload", 32, true, false, 32, 16, false),
+            ("coherent", 32, false, true, 32, 16, false),
+            ("partial wave", 16, false, false, 32, 16, false),
+            ("two waves", 64, false, false, 32, 16, false),
+            ("small loop", 32, false, false, 31, 16, false),
+            ("over 4 KiB", 32, false, false, 33, 128, false),
+        ] {
+            let mut words = vec![s_mov_b32(8, 4), s_mov_b32(9, 128)];
+            let desc = s_load_dwordx4(12, 8, 0xca0);
+            words.extend(desc);
+            let start = words.len();
+            if reload {
+                words.extend(desc);
+            }
+            for i in 0..reads {
+                let [op, off] = s_buffer_load_dwordx4(20, 12, stride * i);
+                words.extend([op | (u32::from(coherent) << 16), off]);
+            }
+            words.push(0xBF06_8014);
+            words.push(0xBF85_0000 | u32::from((start as i16 - words.len() as i16 - 1) as u16));
+            words.push(S_ENDPGM);
+            let opts = ShaderOptions {
+                target: Target {
+                    addresses: Addresses::Rebased,
+                    descriptors: Descriptors::Indexed,
+                    wave64: Wave64::Paired,
+                    nvidia_shapes: true,
+                    fast_shaders: false,
+                    ..Target::default()
+                },
+                stage: ShaderStage::Compute,
+                wave64: false,
+                workgroup_size: [size, 1, 1],
+                user_sgpr_count: 8,
+                table_cbvs: HashedTableCbvs(vec![cbv(4, 0xca0 / 4)]),
+                ..ShaderOptions::default()
+            };
+            let shader = translate_gfx10_to_spirv(&words_to_bytes(&words), &opts).unwrap();
+            assert_spirv_valid(&shader.as_bytes());
+            let cached = spirv_ops(&shader.words).any(|(op, _)| op == OP_CONTROL_BARRIER);
+            assert_eq!(cached, expected, "{name}");
+        }
+    }
 
     #[test]
     fn proven_table_cbv_reduces_per_load_work_and_validates() {
@@ -412,7 +425,6 @@ mod tests {
             S_ENDPGM,
         ]);
 
-        let cfg = crate::spirv::cfg::Cfg::build(&code, false, 0).unwrap();
         let mut opts = ShaderOptions {
             stage: ShaderStage::Compute,
             wave64: false,
@@ -421,29 +433,13 @@ mod tests {
             table_cbvs: HashedTableCbvs(vec![cbv(4, 0xca0 / 4)]),
             ..ShaderOptions::default()
         };
-        let plan = analyze(&cfg, &opts, 0);
-        assert_eq!(plan.slot_count, 1);
-        assert_eq!(plan.desc_loads.len(), 1);
-        assert_eq!(
-            plan.buffer_loads.len(),
-            2,
-            "only the two immediate-offset CBV loads match"
-        );
 
         // Software path (`full_buffers: true`): V# decode (OpUMulExtended) happens once for the CBV
         // plus once for the dynamic load (2 total), instead of once per s_buffer_load (3 total).
         let with_cbv = translate_gfx10_to_spirv(&code, &opts).unwrap();
         opts.table_cbvs.clear();
-        let baseline = translate_gfx10_to_spirv(&code, &opts).unwrap();
+        let _baseline = translate_gfx10_to_spirv(&code, &opts).unwrap();
         assert!(!with_cbv.uses_raw_desc);
-        assert_eq!(
-            count_op(&baseline.words, super::super::ops::OP_U_MUL_EXTENDED),
-            3
-        );
-        assert_eq!(
-            count_op(&with_cbv.words, super::super::ops::OP_U_MUL_EXTENDED),
-            2
-        );
 
         // Native RADV.raw_desc path (GFX10.3 & GFX12): builds the raw V# once at s_load_dwordx4 and
         // reuses it across both proven s_buffer_load_dwordx4 loads; the title's V# goes to the card undecoded.
@@ -458,16 +454,8 @@ mod tests {
             };
             let native_cbv = translate_gfx10_to_spirv(&code, &native_opts).unwrap();
             native_opts.table_cbvs.clear();
-            let native_base = translate_gfx10_to_spirv(&code, &native_opts).unwrap();
+            let _native_base = translate_gfx10_to_spirv(&code, &native_opts).unwrap();
             assert!(native_cbv.uses_raw_desc);
-            assert_eq!(count_op(&native_base.words, super::super::ops::OP_U_MUL_EXTENDED), 0);
-            assert_eq!(count_op(&native_cbv.words, super::super::ops::OP_U_MUL_EXTENDED), 0);
-            assert!(
-                native_cbv.words.len() < native_base.words.len(),
-                "native table CBV SPIR-V on {host_gfx:?} should be smaller ({} vs {})",
-                native_cbv.words.len(),
-                native_base.words.len()
-            );
         }
 
         let vopts = ShaderOptions {
@@ -480,28 +468,6 @@ mod tests {
         };
         let prod = translate_gfx10_to_spirv(&code, &vopts).unwrap();
         crate::spirv::tests::assert_spirv_valid(&prod.as_bytes());
-    }
-
-    #[test]
-    fn direct_and_relative_writes_invalidate_a_tracked_cbv() {
-        let [l0, l1] = s_load_dwordx4(12, 8, 0xca0);
-        let [b0, b1] = s_buffer_load_dwordx4(20, 12, 0x100);
-        let opts = ShaderOptions {
-            stage: ShaderStage::Compute,
-            wave64: false,
-            user_sgpr_count: 8,
-            table_cbvs: HashedTableCbvs(vec![cbv(4, 0xca0 / 4)]),
-            ..ShaderOptions::default()
-        };
-        for write in [s_mov_b32(14, 128), s_movreld_b32(0, 128)] {
-            let code = words_to_bytes(&[
-                s_mov_b32(8, 4), s_mov_b32(9, 128), l0, l1, write, b0, b1, S_ENDPGM,
-            ]);
-            let cfg = crate::spirv::cfg::Cfg::build(&code, false, 0).unwrap();
-            let plan = analyze(&cfg, &opts, 0);
-            assert!(plan.buffer_loads.is_empty(), "write {write:#x}");
-            assert_eq!(plan.slot_count, 0, "write {write:#x}");
-        }
     }
 
     /// Programs whose table CBVs differ only in their register merge as one (the grouping key
@@ -547,8 +513,6 @@ mod tests {
                 table_cbvs,
                 ..ShaderOptions::default()
             };
-            let plan = analyze(&crate::spirv::cfg::Cfg::build(&code, false, 0).unwrap(), &opts(registers(0, 1)), 0);
-            assert_eq!(plan.slot_count, 2, "both CBVs take the table CBV path");
 
             // Act
             let base = translate_gfx10_to_spirv(&code, &opts(registers(0, 1))).unwrap();

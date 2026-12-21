@@ -1,9 +1,11 @@
+use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use pengvin_core::radv::{COMMIT, OPTIONS, TAG};
+use pengvin_core::radv::{COMMIT, TAG, meson as build_options, options};
 use serde::{Deserialize, Serialize};
 
 use super::tool::{self, Need, module, tool};
@@ -64,10 +66,6 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
 
 fn pin() -> String {
     format!("{COMMIT} {}", tool::sha256(PATCH))
-}
-
-fn options() -> String {
-    OPTIONS.join(" ")
 }
 
 #[derive(Serialize, Deserialize)]
@@ -131,6 +129,22 @@ impl Scratch {
 fn same(a: &Path, b: &Path) -> bool {
     let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     real(a) == real(b)
+}
+
+fn missing_library(driver: &Path) -> Option<String> {
+    let path = CString::new(driver.as_os_str().as_bytes()).ok()?;
+    let handle = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+    if !handle.is_null() {
+        unsafe { libc::dlclose(handle) };
+        return None;
+    }
+    let error = unsafe { libc::dlerror() };
+    if error.is_null() {
+        return None;
+    }
+    let error = unsafe { CStr::from_ptr(error) }.to_string_lossy();
+    let (library, _) = error.split_once(": cannot open shared object file")?;
+    Some(library.to_owned())
 }
 
 fn source_failure(why: String) -> Failure {
@@ -247,6 +261,10 @@ impl Mesa {
         serde_json::from_str(&std::fs::read_to_string(self.install.join(BUILT)).ok()?).ok()
     }
 
+    fn missing_library(&self) -> Option<String> {
+        missing_library(&crate::run::driver::library_of(&self.icd)?)
+    }
+
     fn probe_schema(&self) -> Option<u64> {
         let header = std::fs::read_to_string(self.source.join("src/amd/vulkan/pengvin_probe.h")).ok()?;
         let value = header.lines().find_map(|line| line.strip_prefix("#define PV_SCHEMA 0x"))?;
@@ -299,6 +317,14 @@ impl Mesa {
         let mut checkout = self.git();
         checkout.args(["checkout", "-q", "--detach", COMMIT]);
         tool::output(checkout).map_err(source_failure)?;
+        // Meson keeps a subproject it already unpacked, even when the patch changes its wrap, and a
+        // build configured with one cannot unpack it again.
+        let mut clean = self.git();
+        clean.args(["clean", "-fdx", "-e", "/subprojects/packagecache", "--", "subprojects"]);
+        let removed = tool::output(clean).map_err(source_failure)?;
+        if !removed.is_empty() && self.build.exists() {
+            std::fs::remove_dir_all(&self.build).at(self.build.display())?;
+        }
         let scratch = Scratch::new()?;
         let mut apply = self.git();
         apply.args(["apply", "--index"]).arg(scratch.patch());
@@ -391,15 +417,17 @@ impl Mesa {
         tool::logged(pip, log, "mesa", reporter).map_err(|why| Failure::Fetch(self.failed(why)))
     }
 
-    fn build(&self, log: &mut File, reporter: &Reporter) -> Result<(), Failure> {
+    fn build(&self, log: &mut File, reporter: &Reporter, pkg: tool::PkgConfig) -> Result<(), Failure> {
         let id = self.build_id()?;
         let ours = self.configured().is_some_and(|configured| {
             same(&configured.source, &self.source) && same(&configured.build, &self.build) && same(&configured.prefix, &self.install)
         });
         let failed = |why: String| Failure::Build(self.failed(why));
         let mut meson = self.module(MESON);
+        pkg.apply(&mut meson);
         if ours {
-            meson.arg("configure").arg(&self.build);
+            let paths = serde_json::to_string(&pkg.paths()).map_err(|err| failed(err.to_string()))?;
+            meson.arg("configure").arg(&self.build).arg("--clearcache").arg(format!("-Dpkg_config_path={paths}"));
         } else {
             if self.build.exists() {
                 std::fs::remove_dir_all(&self.build).at(self.build.display())?;
@@ -407,14 +435,18 @@ impl Mesa {
             reporter.note("mesa: configuring");
             meson.arg("setup").arg(&self.build).arg(&self.source).arg("--prefix").arg(&self.install);
         }
-        meson.args(OPTIONS).arg(format!("-Dradv-build-id={id}"));
+        meson.args(build_options(&id));
         tool::logged(meson, log, "mesa", reporter).map_err(failed)?;
         reporter.note(&format!("mesa: building, log in {}", self.log.display()));
         let mut install = self.module(MESON);
+        pkg.apply(&mut install);
         install.arg("install").arg("-C").arg(&self.build);
         tool::logged(install, log, "mesa", reporter).map_err(failed)?;
         if !self.icd.is_file() {
             return Err(failed(format!("the build left no {}", self.icd.display())));
+        }
+        if let Some(library) = self.missing_library() {
+            return Err(failed(format!("the driver built needs {library}, which this system does not have")));
         }
         Ok(())
     }
@@ -422,7 +454,8 @@ impl Mesa {
     pub fn plan(&self) -> Result<String, Failure> {
         let source = self.source()?;
         let built = self.built();
-        let current = |tree: &str| built.as_ref().is_some_and(|built| built.of(tree));
+        let lost = built.as_ref().and_then(|_| self.missing_library());
+        let current = |tree: &str| lost.is_none() && built.as_ref().is_some_and(|built| built.of(tree));
         let (at, to) = (self.source.display(), self.install.display());
         let text = match &source {
             Source::Patched(tree) if current(tree) => {
@@ -433,7 +466,10 @@ impl Mesa {
             }
             Source::Missing => format!("would fetch {TAG} into {at}, patch it and build it into {to}"),
             Source::Outdated => format!("would bring {at} to {TAG} with this build's patch and build it into {to}"),
-            Source::Patched(_) => format!("would build {at} into {to}"),
+            Source::Patched(_) => match &lost {
+                Some(library) => format!("would build {at} into {to} again: the driver there needs {library}, which is gone"),
+                None => format!("would build {at} into {to}"),
+            },
             Source::Edited(_) => format!("would build {at} as it is, which has changes the patch does not, into {to}"),
         };
         Ok(match tool::missing(&NEEDS) {
@@ -445,8 +481,18 @@ impl Mesa {
     pub fn run(&self, reporter: &Reporter) -> Result<(), Failure> {
         tool::require("mesa", &GIT)?;
         let source = self.source()?;
-        let built = self.built();
+        let mut built = self.built();
         let (at, to) = (self.source.display(), self.install.display());
+        if built.is_some()
+            && let Some(library) = self.missing_library()
+        {
+            reporter.installing("Rebuilding Patched RADV after a system update…");
+            reporter.note(&format!("mesa: the driver in {to} needs {library}, which is gone from this system"));
+            built = None;
+            if self.build.exists() {
+                std::fs::remove_dir_all(&self.build).at(self.build.display())?;
+            }
+        }
         match (&source, &built) {
             (Source::Patched(tree), Some(built)) if built.of(tree) => {
                 if built.pin != Some(pin()) || built.probe_schema.is_none() {
@@ -464,7 +510,7 @@ impl Mesa {
             }
             _ => {}
         }
-        tool::require("mesa", &NEEDS)?;
+        let pkg = tool::require("mesa", &NEEDS)?;
         let (tree, patched) = match source {
             Source::Missing | Source::Outdated => (self.patch(reporter)?, true),
             Source::Patched(tree) => (tree, true),
@@ -475,7 +521,7 @@ impl Mesa {
         };
         let mut log = File::create(&self.log).at(self.log.display())?;
         self.python(&mut log, reporter)?;
-        self.build(&mut log, reporter)?;
+        self.build(&mut log, reporter, pkg)?;
         self.record(&tree, patched)?;
         reporter.note(&format!("mesa: installed in {to}"));
         Ok(())
@@ -484,17 +530,20 @@ impl Mesa {
 
 pub enum Installed {
     Missing,
+    Broken { library: String },
     Stale,
     Current,
 }
 
 impl Mesa {
     pub fn installed(&self) -> Installed {
-        match self.built() {
-            None => Installed::Missing,
-            Some(built) if built.outdated().is_some() => Installed::Stale,
-            Some(_) => Installed::Current,
+        let Some(built) = self.built() else {
+            return Installed::Missing;
+        };
+        if let Some(library) = self.missing_library() {
+            return Installed::Broken { library };
         }
+        if built.outdated().is_some() { Installed::Stale } else { Installed::Current }
     }
 
     pub fn place(&self) -> &Path {

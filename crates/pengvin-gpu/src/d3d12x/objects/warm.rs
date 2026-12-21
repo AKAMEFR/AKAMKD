@@ -9,7 +9,6 @@ pub use pacing::frontend;
 pub(in crate::d3d12x) use pacing::{back_off, background, keep_binary, present, yield_to_title};
 
 use std::collections::{HashMap, HashSet};
-use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -18,6 +17,7 @@ use pengvin_probe::Mutex;
 
 use super::{Asker, Link, Maker, Registry, StageInput, StageObject, stage_in};
 use super::backend::{self, StageSubgroups};
+use super::super::{first_use, object_store::ObjectStore};
 
 const FILE: &str = "made.inputs";
 const RECORD: usize = 32 + 5 * 4;
@@ -223,38 +223,49 @@ pub(crate) fn listed_keys(root: &Path) -> Option<Vec<[u8; 32]>> {
     Some(listed.iter().map(StageInput::key).collect())
 }
 
-/// The list at `path`, compacted, written again only when compaction changed it.
-fn compact(path: &Path) -> Vec<StageInput> {
-    let (listed, changed) = std::fs::read(path).map(|bytes| compacted(&bytes, MAX_INPUTS)).unwrap_or_default();
-    if changed {
-        let bytes: Vec<u8> = listed.iter().flat_map(encode).collect();
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        if std::fs::write(&tmp, &bytes).is_err() || std::fs::rename(&tmp, path).is_err() {
-            let _ = std::fs::remove_file(&tmp);
+fn previous_inputs(store: &ObjectStore) -> Vec<StageInput> {
+    let Some(catalog) = &store.catalog else { return Vec::new() };
+    for root in catalog.previous_stores() {
+        let Ok(bytes) = std::fs::read(root.join(FILE)) else { continue };
+        let (mut inputs, _) = compacted(&bytes, MAX_INPUTS);
+        if inputs.is_empty() {
+            continue;
         }
+        inputs.retain(|input| store.contains(&input.key()));
+        return inputs;
     }
-    listed
+    Vec::new()
 }
 
-/// Appends whole records: the store's folder is made if no object has been saved in it yet, and
-/// a write that fails part way is cut back, so the file never holds part of a record.
+fn compact(path: &Path, fallback: Option<&ObjectStore>) -> Vec<StageInput> {
+    let Some(dir) = path.parent() else { return Vec::new() };
+    first_use::locked(dir, || {
+        let (mut listed, mut changed) = match std::fs::read(path) {
+            Ok(bytes) => compacted(&bytes, MAX_INPUTS),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Vec::new(), false),
+            Err(_) => return Vec::new(),
+        };
+        if listed.is_empty()
+            && let Some(store) = fallback
+        {
+            listed = previous_inputs(store);
+            changed |= !listed.is_empty();
+        }
+        if changed {
+            let _ = first_use::replace(dir, FILE, &listed.iter().flat_map(encode).collect::<Vec<u8>>());
+        }
+        listed
+    }).unwrap_or_default()
+}
+
 fn append(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if bytes.is_empty() {
         return Ok(());
     }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
-    // A crash or failed rollback can leave a partial record. Never append behind it.
-    let len = file.metadata()?.len();
-    let before = len - len % RECORD as u64;
-    if before != len {
-        file.set_len(before)?;
-    }
-    file.write_all(bytes).inspect_err(|_| {
-        let _ = file.set_len(before);
-    })
+    first_use::locked(path.parent().unwrap(), || {
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+        first_use::append_whole(&mut file, 0, RECORD, bytes)
+    })?
 }
 
 /// What could not be written stays queued, ahead of what is noted since, for the next tick.
@@ -294,7 +305,7 @@ fn make(
                         continue;
                     }
                     let none = |_: &[u8; 32]| None;
-                    let untranslated = || Arc::new(Err(String::new()));
+                    let untranslated = || super::Spirv::plain(Err(String::new()));
                     match stage_in(registry, maker, input, stored, &none, &untranslated, Asker::WarmUp) {
                         Ok((object, _)) => drop(held.keep(object)),
                         Err(_) => {
@@ -319,14 +330,9 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
         "pengvin-objects-list",
         0,
         move || {
-            let vk = loop {
-                if let Some(vk) = backend::initialized() {
-                    break vk;
-                }
-                std::thread::park_timeout(std::time::Duration::from_millis(50));
-            };
+            let Some(vk) = backend::await_backend() else { return };
             let path = vk.object_store_root().join(FILE);
-            let mut listed = compact(&path);
+            let mut listed = compact(&path, warm.then_some(&vk.object_store));
             if let Some(game) = smart {
                 let launched = pengvin_linux::thread::spawn(
                     pengvin_linux::thread::Class::Background,
@@ -370,16 +376,11 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
                                     (h.phase, h.position / 128, std::cmp::Reverse(h.priority(0)))
                                 })
                         });
+                        let warm_up = |inputs: &[StageInput], threads| {
+                            make(Registry::global(), vk, inputs, &|key| vk.warm_object_binary(key), threads, &HELD, &passed)
+                        };
                         let startup = object_limit().min(listed.len());
-                        make(
-                            Registry::global(),
-                            vk,
-                            &listed[..startup],
-                            &|key| vk.warm_object_binary(key),
-                            threads,
-                            &HELD,
-                            &passed,
-                        );
+                        warm_up(&listed[..startup], threads);
                         let elapsed = started.elapsed();
                         let heaps_after = heap_usage();
                         tracing::info!(
@@ -402,15 +403,7 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
                                 std::thread::park_timeout(std::time::Duration::from_secs(1));
                             }
                             yield_to_title();
-                            make(
-                                Registry::global(),
-                                vk,
-                                batch,
-                                &|key| vk.warm_object_binary(key),
-                                1,
-                                &HELD,
-                                &passed,
-                            );
+                            warm_up(batch, 1);
                         }
                     },
                 );
@@ -454,33 +447,13 @@ mod tests {
     }
 
     #[test]
-    fn a_listed_input_reads_back_as_the_same_object_key() {
-        for one in [input(1, VK_SHADER_STAGE_VERTEX_BIT, None), input(2, VK_SHADER_STAGE_COMPUTE_BIT, Some(32))] {
-            let back = decode(&encode(&one));
-            assert_eq!(back, one);
-            assert_eq!(back.key(), one.key());
-        }
-    }
-
-    #[test]
     fn compaction_keeps_each_input_at_its_last_place_and_the_newest_up_to_the_cap() {
-        let (a, b, c) = (input(1, 1, None), input(2, 1, None), input(3, 1, None));
+        let (a, b, c) = (input(1, VK_SHADER_STAGE_VERTEX_BIT, None), input(2, VK_SHADER_STAGE_COMPUTE_BIT, Some(32)), input(3, 1, None));
         let bytes: Vec<u8> = [a, b, a, c].iter().flat_map(encode).collect();
         assert_eq!(compacted(&bytes, 8), (vec![b, a, c], true));
         assert_eq!(compacted(&bytes, 2), (vec![a, c], true));
         let clean: Vec<u8> = [b, a, c].iter().flat_map(encode).collect();
         assert_eq!(compacted(&clean, 8), (vec![b, a, c], false));
-    }
-
-    #[test]
-    fn a_list_written_before_the_stores_folder_exists_makes_the_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("v2-new").join(FILE);
-        let (a, b) = (input(1, 1, None), input(2, 1, None));
-        let mut noted = Noted::default();
-        [a, b].iter().for_each(|one| noted.push(one));
-        append(&path, &noted.unwritten).unwrap();
-        assert_eq!(compact(&path), [a, b]);
     }
 
     #[test]
@@ -509,19 +482,35 @@ mod tests {
     }
 
     #[test]
-    fn two_runs_lists_read_back_in_the_order_of_last_use() {
+    fn two_runs_lists_read_back_in_the_order_of_last_use_from_the_folder_the_first_makes() {
+        use crate::d3d12x::object_store::ObjectStoreIdentity;
+
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(FILE);
+        let id = ObjectStoreIdentity::of((1, 2), [3; 16], 4, b"layout");
+        let path = dir.path().join(id.dir_name()).join(FILE);
         let (a, b, c) = (input(1, 1, None), input(2, 1, None), input(3, 1, None));
         for run in [[a, b, a], [c, a, c]] {
             let mut noted = Noted::default();
             run.iter().for_each(|one| noted.push(one));
             append(&path, &noted.unwritten).unwrap();
         }
-        let listed = compact(&path);
+        let listed = compact(&path, None);
         let after = std::fs::read(&path).unwrap();
         assert_eq!(listed, [b, c, a]);
         assert_eq!(after.len(), 3 * RECORD, "the compacted list was not written back");
+
+        let old = ObjectStore::open(dir.path().to_owned(), id);
+        old.save(&c.key(), b"old").unwrap();
+        let new_id = ObjectStoreIdentity { bindings: [5; 32], ..id };
+        let current = ObjectStore::open(dir.path().to_owned(), new_id);
+        current.save(&a.key(), b"new").unwrap();
+        current.save(&b.key(), b"new").unwrap();
+        let path = current.root().join(FILE);
+        assert_eq!(compact(&path, None), []);
+        assert!(!path.exists());
+        assert_eq!(compact(&path, Some(&current)), [b, a]);
+        append(&path, &encode(&b)).unwrap();
+        assert_eq!(compact(&path, Some(&current)), [a, b]);
     }
 
     #[derive(Default)]
@@ -559,25 +548,20 @@ mod tests {
     }
 
     #[test]
-    fn a_title_ask_for_a_warmed_object_lists_it_again_and_takes_the_hold() {
+    fn a_title_ask_finds_a_warmed_object_and_takes_the_hold() {
         let registry = Registry::new(Box::new(|_| {}));
         let driver = Driver::default();
         let warmed = input(1, VK_SHADER_STAGE_FRAGMENT_BIT, None);
         let stored = |_: &[u8; 32]| Some(vec![7u8; 16]);
         let (held, passed) = (Held::new(), AtomicUsize::new(0));
         make(&registry, &driver, &[warmed], &stored, 1, &held, &passed);
-        let noted = Mutex::new(Noted::default());
         let none = |_: &[u8; 32]| None;
-        let compile = || Arc::new(Ok(vec![0x0723_0203]));
+        let compile = || super::super::Spirv::plain(Ok(vec![0x0723_0203]));
 
-        let (object, how) = super::super::staged(&registry, &driver, &warmed, &none, &none, &compile, &|asked, object| {
-            noted.lock().unwrap_or_else(|e| e.into_inner()).push(asked);
-            drop(held.hand_over(object.key()));
-        })
-        .unwrap();
+        let (object, how) = super::super::staged(&registry, &driver, &warmed, &none, &none, &compile, &|_, object| drop(held.hand_over(object.key())))
+            .unwrap();
 
         assert_eq!(how, super::super::Made::Registry, "the title's ask did not find the warmed object");
-        assert_eq!(noted.into_inner().unwrap_or_else(|e| e.into_inner()).unwritten, encode(&warmed), "a warmed object the title asked for was not listed again");
         assert_eq!(held.len(), 0, "the warm-up still holds what the title asked for");
         assert_eq!(Arc::strong_count(&object), 1, "the title's is not the only hold");
     }
@@ -589,7 +573,7 @@ mod tests {
         let (early, raced) = (input(1, VK_SHADER_STAGE_FRAGMENT_BIT, None), input(2, VK_SHADER_STAGE_FRAGMENT_BIT, None));
         let stored = |_: &[u8; 32]| Some(vec![7u8; 16]);
         let none = |_: &[u8; 32]| None;
-        let compile = || Arc::new(Ok(vec![0x0723_0203]));
+        let compile = || super::super::Spirv::plain(Ok(vec![0x0723_0203]));
         let held = Held::new();
         let hand_over = |_: &StageInput, object: &Arc<StageObject>| drop(held.hand_over(object.key()));
 
