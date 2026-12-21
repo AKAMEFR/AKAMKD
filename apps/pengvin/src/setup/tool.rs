@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -268,7 +269,10 @@ fn spawn(command: &mut Command, reporter: &Reporter) -> std::io::Result<(std::pr
     if !reporter.listens() {
         return Ok((command.spawn()?, None));
     }
+    #[cfg(unix)]
     let child = command.process_group(0).spawn()?;
+    #[cfg(not(unix))]
+    let child = command.spawn()?;
     let tracked = child::track(child.id() as i32);
     Ok((child, Some(tracked)))
 }

@@ -1,5 +1,6 @@
 use std::ffi::CString;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::process::Command;
@@ -150,22 +151,30 @@ pub fn install(dir: &Path, model: &Path, reporter: &Reporter) -> Result<(), Fail
         ));
     }
     if dir.try_exists().at(dir.display())? {
-        let from = CString::new(ready.as_os_str().as_bytes())
-            .map_err(|why| Failure::Config(why.to_string()))?;
-        let to = CString::new(dir.as_os_str().as_bytes())
-            .map_err(|why| Failure::Config(why.to_string()))?;
-        // SAFETY: both paths are terminated and on the same filesystem under the setup lock.
-        if unsafe {
-            libc::renameat2(
-                libc::AT_FDCWD,
-                from.as_ptr(),
-                libc::AT_FDCWD,
-                to.as_ptr(),
-                libc::RENAME_EXCHANGE,
-            )
-        } != 0
+        #[cfg(unix)]
         {
-            return Err(std::io::Error::last_os_error()).at(dir.display());
+            let from = CString::new(ready.as_os_str().as_bytes())
+                .map_err(|why| Failure::Config(why.to_string()))?;
+            let to = CString::new(dir.as_os_str().as_bytes())
+                .map_err(|why| Failure::Config(why.to_string()))?;
+            // SAFETY: both paths are terminated and on the same filesystem under the setup lock.
+            if unsafe {
+                libc::renameat2(
+                    libc::AT_FDCWD,
+                    from.as_ptr(),
+                    libc::AT_FDCWD,
+                    to.as_ptr(),
+                    libc::RENAME_EXCHANGE,
+                )
+            } != 0
+            {
+                return Err(std::io::Error::last_os_error()).at(dir.display());
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            fs::remove_dir_all(dir).at(dir.display())?;
+            fs::rename(&ready, dir).at(dir.display())?;
         }
     } else {
         fs::rename(&ready, dir).at(dir.display())?;

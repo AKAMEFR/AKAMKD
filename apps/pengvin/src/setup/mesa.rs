@@ -1,6 +1,7 @@
 use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -132,19 +133,27 @@ fn same(a: &Path, b: &Path) -> bool {
 }
 
 fn missing_library(driver: &Path) -> Option<String> {
-    let path = CString::new(driver.as_os_str().as_bytes()).ok()?;
-    let handle = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
-    if !handle.is_null() {
-        unsafe { libc::dlclose(handle) };
-        return None;
+    #[cfg(unix)]
+    {
+        let path = CString::new(driver.as_os_str().as_bytes()).ok()?;
+        let handle = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+        if !handle.is_null() {
+            unsafe { libc::dlclose(handle) };
+            return None;
+        }
+        let error = unsafe { libc::dlerror() };
+        if error.is_null() {
+            return None;
+        }
+        let error = unsafe { CStr::from_ptr(error) }.to_string_lossy();
+        let (library, _) = error.split_once(": cannot open shared object file")?;
+        Some(library.to_owned())
     }
-    let error = unsafe { libc::dlerror() };
-    if error.is_null() {
-        return None;
+    #[cfg(not(unix))]
+    {
+        let _ = driver;
+        None
     }
-    let error = unsafe { CStr::from_ptr(error) }.to_string_lossy();
-    let (library, _) = error.split_once(": cannot open shared object file")?;
-    Some(library.to_owned())
 }
 
 fn source_failure(why: String) -> Failure {

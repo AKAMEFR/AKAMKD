@@ -325,6 +325,7 @@ fn install_with_model(
     *current = StartupStep::Setup;
     let settings = &resolved.settings;
     let deps = &settings.paths.deps;
+    #[cfg(unix)]
     if unsafe { libc::geteuid() } == 0 && std::env::var_os("SUDO_UID").is_some() {
         return Err(Failure::Config(format!(
             "setup under sudo would leave {deps} owned by root: run it as yourself"

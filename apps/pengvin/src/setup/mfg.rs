@@ -53,7 +53,15 @@ pub fn build(dir: &Path, reporter: &Reporter) -> Result<(), Failure> {
     let include = work.join("include");
     fs::create_dir(&include).at(include.display())?;
     for headers in ["vulkan", "vk_video"] {
+        #[cfg(unix)]
         std::os::unix::fs::symlink(Path::new("/usr/include").join(headers), include.join(headers)).at(headers)?;
+        #[cfg(windows)]
+        {
+            let sdk = std::env::var_os("VULKAN_SDK")
+                .map(|p| PathBuf::from(p).join("Include").join(headers))
+                .unwrap_or_else(|| PathBuf::from(headers));
+            std::os::windows::fs::symlink_dir(sdk, include.join(headers)).at(headers)?;
+        }
     }
     let run = |cmd: &mut Command| tool::shows(cmd.current_dir(work), reporter).map_err(Failure::Build);
     run(Command::new("python3").arg("build_variants_vk.py").arg(dir.join(FRAMEGEN_DLL)).arg("."))?;

@@ -156,6 +156,7 @@ fn vulkan_programs(folder: &Path, reporter: &Reporter) -> Result<(), Failure> {
 
 pub fn verified(path: &Path, digest: &str) -> bool {
     use std::collections::HashMap;
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
     use std::sync::{LazyLock, Mutex};
     type Identity = (u64, u64, i64, i64, u64);
@@ -165,7 +166,16 @@ pub fn verified(path: &Path, digest: &str) -> bool {
     if !m.is_file() {
         return false;
     }
+    #[cfg(unix)]
     let id = (m.dev(), m.ino(), m.ctime(), m.ctime_nsec(), m.len());
+    #[cfg(not(unix))]
+    let id = {
+        let secs = m.modified().ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs() as i64, d.subsec_nanos() as i64))
+            .unwrap_or((0, 0));
+        (0, 0, secs.0, secs.1, m.len())
+    };
     let mut hashes = HASHES.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((old, hash)) = hashes.get(path)
         && *old == id
