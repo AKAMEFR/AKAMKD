@@ -162,20 +162,32 @@ pub(crate) fn copy_saved(source: &Path, run_id: &str, destination: &Path) -> Res
 }
 
 fn same_file(source: &Path, destination: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-
     if let (Ok(source), Ok(destination)) = (
         std::fs::canonicalize(source),
         std::fs::canonicalize(destination),
-    ) && source == destination
-    {
-        return true;
+    ) {
+        if source == destination {
+            return true;
+        }
+        #[cfg(windows)]
+        if source.to_string_lossy().eq_ignore_ascii_case(&destination.to_string_lossy()) {
+            return true;
+        }
     }
-    let (Ok(source), Ok(destination)) = (std::fs::metadata(source), std::fs::metadata(destination))
-    else {
-        return false;
-    };
-    source.dev() == destination.dev() && source.ino() == destination.ino()
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (Ok(source), Ok(destination)) =
+            (std::fs::metadata(source), std::fs::metadata(destination))
+        else {
+            return false;
+        };
+        return source.dev() == destination.dev() && source.ino() == destination.ino();
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
 }
 
 fn persist(bytes: &[u8], destination: &Path) -> Result<(), String> {
@@ -189,10 +201,13 @@ fn persist(bytes: &[u8], destination: &Path) -> Result<(), String> {
         temporary.write_all(bytes)?;
         temporary.as_file().sync_all()?;
         // The export is meant to be shared: readable like the old direct write, not owner-only.
-        use std::os::unix::fs::PermissionsExt;
-        temporary
-            .as_file()
-            .set_permissions(std::fs::Permissions::from_mode(0o644))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            temporary
+                .as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o644))?;
+        }
         temporary.persist(destination).map_err(|error| error.error)?;
         Ok(())
     };
@@ -639,12 +654,15 @@ mod tests {
         );
         assert!(validated_export(&bytes, "fixture").is_ok());
         assert!(validated_export(&bytes, "0123456789abcdef0123456789abcdef").is_err());
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
-            0o644,
-            "an export is meant to be shared, not owner-only"
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
+                0o644,
+                "an export is meant to be shared, not owner-only"
+            );
+        }
     }
 
     #[test]

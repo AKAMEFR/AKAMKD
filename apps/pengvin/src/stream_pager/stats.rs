@@ -111,6 +111,7 @@ pub(super) struct Limits {
 }
 
 impl Limits {
+    #[cfg(unix)]
     fn read() -> Limits {
         let mut limit = libc::rlimit {
             rlim_cur: 0,
@@ -123,6 +124,15 @@ impl Limits {
             .ok()
             .and_then(|text| text.trim().parse().ok());
         Limits { fds, maps }
+    }
+
+    #[cfg(windows)]
+    fn read() -> Limits {
+        // Windows per-process kernel handle table limit is ~16M handles; virtual regions have no max_map_count.
+        Limits {
+            fds: Some(16_777_216),
+            maps: None,
+        }
     }
 }
 
@@ -284,22 +294,47 @@ fn map_parts(now: &[[u64; 2]; 5], before: &[[u64; 2]; 5]) -> String {
         .join(",")
 }
 
-/// Open descriptors of this process, the one `read_dir` holds not counted.
+/// Open descriptors/handles of this process.
+#[cfg(unix)]
 fn open_fds() -> Option<u64> {
     let entries = std::fs::read_dir("/proc/self/fd").ok()?;
     Some((entries.count() as u64).saturating_sub(1))
 }
 
+#[cfg(windows)]
+fn open_fds() -> Option<u64> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn GetProcessHandleCount(process: *mut core::ffi::c_void, count: *mut u32) -> i32;
+    }
+    let mut count = 0u32;
+    (unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) } != 0)
+        .then_some(u64::from(count))
+}
+
 /// Lines of `/proc/self/maps`, counted in a fixed buffer.
+#[cfg(unix)]
 fn map_count() -> Option<u64> {
     let mut file = std::fs::File::open("/proc/self/maps").ok()?;
     newlines(&mut file)
 }
 
+#[cfg(windows)]
+fn map_count() -> Option<u64> {
+    None
+}
+
 /// Lines of `/proc/self/maps` in all, and those starting in each of `windows`.
+#[cfg(unix)]
 fn map_census(windows: &[(usize, usize); 2]) -> Option<MapCensus> {
     let text = std::fs::read_to_string("/proc/self/maps").ok()?;
     Some(census_of(&text, windows))
+}
+
+#[cfg(windows)]
+fn map_census(_windows: &[(usize, usize); 2]) -> Option<MapCensus> {
+    None
 }
 
 /// The map census is read once in this many windows, so the maps fields of the line can be up to

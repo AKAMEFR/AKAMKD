@@ -114,6 +114,7 @@ fn topology(info: &str) -> (u16, u16) {
     (cores.len() as u16, threads)
 }
 
+#[cfg(unix)]
 fn ram() -> u32 {
     let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let kib = info
@@ -126,6 +127,37 @@ fn ram() -> u32 {
                 .ok()
         })
         .unwrap_or_default();
+    (kib.div_ceil(4 << 20) * 4) as u32
+}
+
+#[cfg(windows)]
+fn ram() -> u32 {
+    #[repr(C)]
+    #[derive(Default)]
+    struct MemoryStatusEx {
+        dw_length: u32,
+        dw_memory_load: u32,
+        ull_total_phys: u64,
+        ull_avail_phys: u64,
+        ull_total_page_file: u64,
+        ull_avail_page_file: u64,
+        ull_total_virtual: u64,
+        ull_avail_virtual: u64,
+        ull_avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut mem = MemoryStatusEx {
+        dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        ..Default::default()
+    };
+    let kib = if unsafe { GlobalMemoryStatusEx(&mut mem) } != 0 {
+        mem.ull_total_phys >> 10
+    } else {
+        0
+    };
     (kib.div_ceil(4 << 20) * 4) as u32
 }
 
@@ -167,16 +199,47 @@ pub fn manual(
 
 fn system(settings: &crate::settings::Settings, family: crate::settings::Family) -> Environment {
     let display = &settings.display;
-    let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
-    let (cores, threads) = topology(&cpuinfo);
-    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
-        .ok()
-        .map(|s| {
-            s.chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '.')
-                .take(24)
-                .collect()
-        });
+    #[cfg(unix)]
+    let (cpuinfo, (cores, threads), kernel) = {
+        let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+        let topo = topology(&cpuinfo);
+        let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .ok()
+            .map(|s| {
+                s.chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .take(24)
+                    .collect()
+            });
+        (cpuinfo, topo, kernel)
+    };
+    #[cfg(windows)]
+    let (cpuinfo, (cores, threads), kernel) = {
+        let model = crate::benchmark::provenance::win_reg_sz(
+            "HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "ProcessorNameString",
+        )
+        .or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok())
+        .unwrap_or_default();
+        let cpuinfo = if model.is_empty() {
+            String::new()
+        } else {
+            format!("model name	: {}
+", model.trim())
+        };
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get().min(u16::MAX as usize) as u16)
+            .unwrap_or(1);
+        let cores = threads;
+        let subkey = "SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        let major = crate::benchmark::provenance::win_reg_dword(subkey, "CurrentMajorVersionNumber")
+            .unwrap_or(10);
+        let minor = crate::benchmark::provenance::win_reg_dword(subkey, "CurrentMinorVersionNumber")
+            .unwrap_or(0);
+        let kernel = crate::benchmark::provenance::win_reg_sz(subkey, "CurrentBuildNumber")
+            .map(|b| format!("{major}.{minor}.{}", b.trim()));
+        (cpuinfo, (cores, threads), kernel)
+    };
     let revision = crate::revision::COMMIT;
     let revision = if revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()) {
         revision

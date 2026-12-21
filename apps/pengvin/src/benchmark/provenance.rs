@@ -607,9 +607,7 @@ pub(crate) fn collect(settings: &Resolved) -> Provenance {
         pengvin_revision: fact(Some(crate::revision::COMMIT.to_owned())),
         pengvin_dirty: dirty(),
         title_build_id: None,
-        cpu: fact(cpu_name(
-            &std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default(),
-        )),
+        cpu: fact(host_cpu_name()),
         gpu: fact(gpu_name(title_gpu(&cards, &driver))),
         driver: driver_fact(&driver, &cards, nvrm.as_deref(), &secrets),
         kernel_release: fact(kernel_release()),
@@ -690,10 +688,11 @@ fn without_identity(text: &str, secrets: &[String]) -> String {
 }
 
 fn identity_secrets() -> Vec<String> {
-    let mut secrets: Vec<String> = ["USER", "LOGNAME", "HOSTNAME"]
+    let mut secrets: Vec<String> = ["USER", "LOGNAME", "HOSTNAME", "USERNAME", "COMPUTERNAME"]
         .into_iter()
         .filter_map(|key| std::env::var(key).ok())
         .collect();
+    #[cfg(unix)]
     if let Ok(hostname) = std::fs::read_to_string("/proc/sys/kernel/hostname") {
         secrets.push(hostname);
     }
@@ -736,6 +735,31 @@ fn cpu_name(cpuinfo: &str) -> Option<String> {
     })
 }
 
+fn host_cpu_name() -> Option<String> {
+    #[cfg(unix)]
+    {
+        cpu_name(&std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default())
+    }
+    #[cfg(windows)]
+    {
+        let raw = win_reg_sz(
+            "HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "ProcessorNameString",
+        )
+        .or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok())?;
+        let value = raw.trim();
+        Some(
+            value
+                .split(" @ ")
+                .next()
+                .unwrap_or(value)
+                .trim()
+                .replace(" w/ ", " with "),
+        )
+    }
+}
+
+#[cfg(unix)]
 fn kernel_release() -> Option<String> {
     Some(
         std::fs::read_to_string("/proc/sys/kernel/osrelease")
@@ -743,6 +767,112 @@ fn kernel_release() -> Option<String> {
             .trim()
             .to_owned(),
     )
+}
+
+#[cfg(windows)]
+fn kernel_release() -> Option<String> {
+    let subkey = "SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let major = win_reg_dword(subkey, "CurrentMajorVersionNumber").unwrap_or(10);
+    let minor = win_reg_dword(subkey, "CurrentMinorVersionNumber").unwrap_or(0);
+    let build = win_reg_sz(subkey, "CurrentBuildNumber")?;
+    Some(format!("{major}.{minor}.{}", build.trim()))
+}
+
+#[cfg(windows)]
+pub(crate) fn win_reg_sz(subkey: &str, value_name: &str) -> Option<String> {
+    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as isize;
+    const KEY_READ: u32 = 0x20019;
+    const REG_SZ: u32 = 1;
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegOpenKeyExW(
+            hkey: isize,
+            subkey: *const u16,
+            options: u32,
+            sam: u32,
+            result: *mut isize,
+        ) -> i32;
+        fn RegQueryValueExW(
+            hkey: isize,
+            value_name: *const u16,
+            reserved: *mut u32,
+            reg_type: *mut u32,
+            data: *mut u8,
+            cb_data: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(hkey: isize) -> i32;
+    }
+    let subkey_w: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
+    let name_w: Vec<u16> = value_name.encode_utf16().chain(Some(0)).collect();
+    let mut handle: isize = 0;
+    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey_w.as_ptr(), 0, KEY_READ, &mut handle) } != 0 {
+        return None;
+    }
+    let mut reg_type = 0u32;
+    let mut cb = 0u32;
+    let mut out = None;
+    unsafe {
+        if RegQueryValueExW(handle, name_w.as_ptr(), std::ptr::null_mut(), &mut reg_type, std::ptr::null_mut(), &mut cb) == 0
+            && reg_type == REG_SZ
+            && cb >= 2
+        {
+            let mut buf = vec![0u16; (cb as usize + 1) / 2];
+            if RegQueryValueExW(handle, name_w.as_ptr(), std::ptr::null_mut(), &mut reg_type, buf.as_mut_ptr().cast(), &mut cb) == 0 {
+                let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                out = Some(String::from_utf16_lossy(&buf[..len]));
+            }
+        }
+        let _ = RegCloseKey(handle);
+    }
+    out
+}
+
+#[cfg(windows)]
+pub(crate) fn win_reg_dword(subkey: &str, value_name: &str) -> Option<u32> {
+    const HKEY_LOCAL_MACHINE: isize = 0x8000_0002u32 as isize;
+    const KEY_READ: u32 = 0x20019;
+    const REG_DWORD: u32 = 4;
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn RegOpenKeyExW(
+            hkey: isize,
+            subkey: *const u16,
+            options: u32,
+            sam: u32,
+            result: *mut isize,
+        ) -> i32;
+        fn RegQueryValueExW(
+            hkey: isize,
+            value_name: *const u16,
+            reserved: *mut u32,
+            reg_type: *mut u32,
+            data: *mut u8,
+            cb_data: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(hkey: isize) -> i32;
+    }
+    let subkey_w: Vec<u16> = subkey.encode_utf16().chain(Some(0)).collect();
+    let name_w: Vec<u16> = value_name.encode_utf16().chain(Some(0)).collect();
+    let mut handle: isize = 0;
+    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, subkey_w.as_ptr(), 0, KEY_READ, &mut handle) } != 0 {
+        return None;
+    }
+    let mut reg_type = 0u32;
+    let mut val = 0u32;
+    let mut cb = std::mem::size_of::<u32>() as u32;
+    let ok = unsafe {
+        let rc = RegQueryValueExW(
+            handle,
+            name_w.as_ptr(),
+            std::ptr::null_mut(),
+            &mut reg_type,
+            (&mut val as *mut u32).cast(),
+            &mut cb,
+        );
+        let _ = RegCloseKey(handle);
+        rc == 0 && reg_type == REG_DWORD
+    };
+    ok.then_some(val)
 }
 
 fn title_gpu<'a>(cards: &'a [Gpu], driver: &Driver) -> Option<&'a Gpu> {

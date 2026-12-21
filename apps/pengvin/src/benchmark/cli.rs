@@ -25,6 +25,53 @@ use crate::settings::{Flag, Precompile, Settings, SettingsLayer};
 
 const DEFAULT_STARTUP: u32 = 180;
 
+#[cfg(unix)]
+fn children_peak_rss_bytes() -> u64 {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    if unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, usage.as_mut_ptr()) } == 0 {
+        (unsafe { usage.assume_init() }.ru_maxrss as u64).saturating_mul(1024)
+    } else {
+        0
+    }
+}
+
+#[cfg(windows)]
+fn children_peak_rss_bytes() -> u64 {
+    #[repr(C)]
+    #[derive(Default)]
+    struct ProcessMemoryCounters {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn K32GetProcessMemoryInfo(
+            process: *mut core::ffi::c_void,
+            counters: *mut ProcessMemoryCounters,
+            cb: u32,
+        ) -> i32;
+    }
+    let mut counters = ProcessMemoryCounters {
+        cb: std::mem::size_of::<ProcessMemoryCounters>() as u32,
+        ..Default::default()
+    };
+    if unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, counters.cb) } != 0 {
+        counters.peak_working_set_size as u64
+    } else {
+        0
+    }
+}
+
+
 use pengvin_core::measurement::{self, Task};
 
 #[cfg(feature = "launcher")]
@@ -351,12 +398,7 @@ fn launch(cli: &Cli, reporter: &Reporter) -> Result<ExitCode, Failure> {
     };
     if preparing {
         let done = passed? == Passed::Done;
-        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
-        let peak = if unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, usage.as_mut_ptr()) } == 0 {
-            (unsafe { usage.assume_init() }.ru_maxrss as u64).saturating_mul(1024)
-        } else {
-            0
-        };
+        let peak = children_peak_rss_bytes();
         run::emit(measurement::Event::Prepared {
             ready: done && (wanted == Precompile::Off || precompile::ready(&steps, wanted)),
             reused, peak_ram: peak,
@@ -728,6 +770,7 @@ pub(crate) fn now_ns() -> u64 {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
