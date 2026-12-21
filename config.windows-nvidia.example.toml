@@ -1,0 +1,27 @@
+# AKAMKD — Configuration recommandée Windows 10/11 + NVIDIA GeForce RTX
+# Copiez ce fichier vers %APPDATA%\AKAMKD\config.toml (ou passez-le via --config).
+
+# Dossier contenant les fichiers du jeu (game_scarlett_master.exe et shaders.rpf).
+# game = "C:\\Games\\GTA6"
+
+[driver]
+# Force le pilote Vulkan NVIDIA natif de Windows (vulkan-1.dll).
+vulkan = "host"
+
+[display]
+output = "monitor"
+fullscreen = true
+# Active NVIDIA Reflex (VK_NV_low_latency2) sur GPU RTX pour une latence minimale.
+frame_start = "anti_lag"
+frame_latency = 1
+# Upscaler natif NVIDIA DLSS (Super Resolution) via NGX (_nvngx.dll / nvngx_dlss.dll).
+upscaler = "dlss"
+upscaler_quality = "quality"
+fast_shaders = true
+perf_hud = "mini"
+perf_hud_corner = "top_right"
+
+[run]
+# Pré-compilation des shaders au lancement + pré-chauffage du cache disque (anti-stuttering).
+precompile = "all"
+warm_objects = true
