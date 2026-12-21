@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod unix_impl {
 use std::fs::File;
 use std::mem::size_of;
 use std::os::fd::AsRawFd;
@@ -570,3 +572,146 @@ mod tests {
         assert_eq!(parse_edid_monitor_name(&fallback).as_deref(), Some("LG ULTRAGEAR"));
     }
 }
+
+}
+
+#[cfg(unix)]
+pub use unix_impl::{
+    AmdgpuDeviceInfo, ConnectorInfo, amdgpu_device_info_at_pci, amdgpu_shares_ram_at_pci,
+    connected_connectors, connector_display_names, parse_edid_monitor_name,
+};
+
+#[cfg(windows)]
+mod win_impl {
+    use std::collections::HashMap;
+    use std::mem::{size_of, zeroed};
+    use windows_sys::Win32::Graphics::Gdi::{
+        DEVMODEW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, ENUM_CURRENT_SETTINGS,
+        EnumDisplayDevicesW, EnumDisplaySettingsExW,
+    };
+
+    /// Hardware identity fields (Linux AMDGPU DRM stub on Windows).
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct AmdgpuDeviceInfo {
+        pub device_id: u32,
+        pub chip_rev: u32,
+        pub external_rev: u32,
+        pub pci_rev: u32,
+        pub family: u32,
+    }
+
+    /// A connected display output with its VRR capability and active refresh rate.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ConnectorInfo {
+        /// Display name matching Windows/winit output names (e.g. `\\.\DISPLAY1`).
+        pub name: String,
+        /// VRR capability (G-Sync / FreeSync / Windows VRR).
+        pub vrr_capable: Option<bool>,
+        /// Active display refresh rate in Hz (e.g. 60, 120, 144, 240, 360).
+        pub refresh_hz: Option<u32>,
+    }
+
+    pub fn amdgpu_device_info_at_pci(_pci_slot: &str) -> Option<AmdgpuDeviceInfo> {
+        None
+    }
+
+    pub fn amdgpu_shares_ram_at_pci(_pci_slot: &str) -> Option<bool> {
+        None
+    }
+
+    pub fn parse_edid_monitor_name(_edid: &[u8]) -> Option<String> {
+        None
+    }
+
+    fn utf16_z_to_string(buf: &[u16]) -> String {
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..len])
+    }
+
+    /// Maps active Windows display device names (`\\.\DISPLAY1`) to their monitor strings.
+    pub fn connector_display_names() -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        let mut adapter_idx = 0u32;
+        loop {
+            let mut adapter: DISPLAY_DEVICEW = unsafe { zeroed() };
+            adapter.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+            let ok = unsafe { EnumDisplayDevicesW(std::ptr::null(), adapter_idx, &mut adapter, 0) };
+            if ok == 0 {
+                break;
+            }
+            adapter_idx += 1;
+            if adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP == 0 {
+                continue;
+            }
+            let name = utf16_z_to_string(&adapter.DeviceName);
+            let mut monitor: DISPLAY_DEVICEW = unsafe { zeroed() };
+            monitor.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+            let label = if unsafe {
+                EnumDisplayDevicesW(adapter.DeviceName.as_ptr(), 0, &mut monitor, 0)
+            } != 0
+            {
+                let s = utf16_z_to_string(&monitor.DeviceString);
+                if s.is_empty() { utf16_z_to_string(&adapter.DeviceString) } else { s }
+            } else {
+                utf16_z_to_string(&adapter.DeviceString)
+            };
+            if !name.is_empty() && !label.is_empty() {
+                out.insert(name, label);
+            }
+        }
+        out
+    }
+
+    /// Enumerates attached Windows displays and queries their live refresh rate via `EnumDisplaySettingsExW`.
+    pub fn connected_connectors() -> Vec<ConnectorInfo> {
+        let mut out = Vec::new();
+        let mut adapter_idx = 0u32;
+        loop {
+            let mut adapter: DISPLAY_DEVICEW = unsafe { zeroed() };
+            adapter.cb = size_of::<DISPLAY_DEVICEW>() as u32;
+            let ok = unsafe { EnumDisplayDevicesW(std::ptr::null(), adapter_idx, &mut adapter, 0) };
+            if ok == 0 {
+                break;
+            }
+            adapter_idx += 1;
+            if adapter.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP == 0 {
+                continue;
+            }
+            let name = utf16_z_to_string(&adapter.DeviceName);
+            if name.is_empty() {
+                continue;
+            }
+            let mut mode: DEVMODEW = unsafe { zeroed() };
+            mode.dmSize = size_of::<DEVMODEW>() as u16;
+            let refresh_hz = if unsafe {
+                EnumDisplaySettingsExW(
+                    adapter.DeviceName.as_ptr(),
+                    ENUM_CURRENT_SETTINGS,
+                    &mut mode,
+                    0,
+                )
+            } != 0
+                && mode.dmDisplayFrequency > 1
+            {
+                Some(mode.dmDisplayFrequency)
+            } else {
+                None
+            };
+            // On Windows + NVIDIA RTX, G-Sync / DXGI VRR is handled by the driver/swapchain.
+            let vrr_capable = refresh_hz.map(|hz| hz >= 60);
+            out.push(ConnectorInfo {
+                name,
+                vrr_capable,
+                refresh_hz,
+            });
+        }
+        out
+    }
+}
+
+#[cfg(windows)]
+pub use win_impl::{
+    AmdgpuDeviceInfo, ConnectorInfo, amdgpu_device_info_at_pci, amdgpu_shares_ram_at_pci,
+    connected_connectors, connector_display_names, parse_edid_monitor_name,
+};
