@@ -163,11 +163,11 @@ pub(super) fn failure(entry: &Entry) -> &'static str {
     match entry.failure.as_str() {
         "expired" => "The attachments expired before delivery finished.",
         "expired_report" => "The report expired before delivery was confirmed.",
-        "unreadable" => "PengVIn couldn’t read the saved report.",
+        "unreadable" => "AKAMKD couldn’t read the saved report.",
         "refused" => "The server rejected this report.",
         "file_refused" => "The server rejected an attachment.",
         "file_changed" => "A saved attachment is missing or damaged.",
-        "busy" => "The server is busy. PengVIn will try again.",
+        "busy" => "The server is busy. AKAMKD will try again.",
         "unreachable" => "Couldn’t reach the server. PengVIn will try again.",
         "interrupted" => "The transfer stopped. PengVIn will try again.",
         "note" => "The server hasn’t accepted your follow-up yet.",
@@ -326,7 +326,7 @@ pub(super) fn system_rows(
             "ram_gib" => "Memory in GiB",
             "vram_mib" => "Video memory in MiB",
             "memory_limit_mib" => "Memory limit in MiB",
-            "version" => "PengVIn version",
+            "version" => "AKAMKD version",
             "channel" => "Update channel",
             "build" => "Build type",
             "revision" => "Source revision",
@@ -661,7 +661,7 @@ impl App {
             return;
         };
         let name = format!(
-            "pengvin-{}-{}.json",
+            "akamkd-{}-{}.json",
             entry.kind,
             entry.id.get(..8).unwrap_or(&entry.id)
         );

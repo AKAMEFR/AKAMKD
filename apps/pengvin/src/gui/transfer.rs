@@ -336,8 +336,8 @@ impl App {
         }
         let values: Vec<(String, Value)> = picked.into_iter().filter_map(|(key, value)| Some((key, value?))).collect();
         let name = match &dialog.profile {
-            Some(profile) => format!("pengvin-{profile}.toml"),
-            None => "pengvin-settings.toml".to_owned(),
+            Some(profile) => format!("akamkd-{profile}.toml"),
+            None => "akamkd-settings.toml".to_owned(),
         };
         let Some(destination) = pengvin_gui::pick_save_file("Export settings", &name) else {
             *self.transfer.borrow_mut() = Some(dialog);

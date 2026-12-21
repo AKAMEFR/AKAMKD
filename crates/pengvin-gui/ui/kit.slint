@@ -41,7 +41,7 @@ export global Ink {
     in-out property <bool> controller-active;
     // Set by Rust from the saved preference.
     in-out property <Theme> theme: Theme.original;
-    out property <InkColours> original: { page: #090c14, raised: #111726, selected: #16263d, well: #05070c, control: #172033, control-hover: #1f2b45, text: #f1f5f9, muted: #94a3b8, disabled: #64748b, line: #23304a, line-soft: #172033, accent: #00c8ff, accent-hover: #38dbff, on-accent: #04101c, link: #38bdf8, ok: #76b900, warn: #f59e0b, warn-text: #fcd34d, focus: #00e5ff, hover-wash: #ffffff };
+    out property <InkColours> original: { page: #070a12, raised: #0f1626, selected: #132842, well: #04060b, control: #152036, control-hover: #1d2d4a, text: #f4f7fb, muted: #94a3b8, disabled: #64748b, line: #20314f, line-soft: #141f33, accent: #00d4ff, accent-hover: #47e3ff, on-accent: #03101c, link: #38bdf8, ok: #76b900, warn: #f59e0b, warn-text: #fcd34d, focus: #00e5ff, hover-wash: #ffffff };
     out property <InkColours> light: { page: #f1f5f9, raised: #ffffff, selected: #e0f2fe, well: #f8fafc, control: #e2e8f0, control-hover: #cbd5e1, text: #0f172a, muted: #475569, disabled: #94a3b8, line: #cbd5e1, line-soft: #e2e8f0, accent: #0284c7, accent-hover: #0369a1, on-accent: #ffffff, link: #0284c7, ok: #4d7c0f, warn: #b45309, warn-text: #92400e, focus: #0284c7, hover-wash: #000000 };
     // A calm red, with green taking the accent's place.
     out property <InkColours> christmas: { page: #341316, raised: #41181d, selected: #5a222a, well: #270d11, control: #52212a, control-hover: #5f2831, text: #fbf2ee, muted: #dcbcb8, disabled: #a07f7d, line: #6b3038, line-soft: #55242b, accent: #2f9e5c, accent-hover: #3bb46b, on-accent: #ffffff, link: #8fe0ae, ok: #7fdc9f, warn: #ffc04d, warn-text: #ffd27a, focus: #ffc04d, hover-wash: #ffffff };
@@ -120,16 +120,16 @@ export global Ink {
     out property <length> pill-height: 36px;
     out property <length> icon-size: 16px;
     out property <length> icon-size-large: 20px;
-    out property <length> control-radius: 8px;
+    out property <length> control-radius: 10px;
     // Tiles that have no picture of their own, such as a mod without an icon: mid tones that read
     // in every theme. Rust picks one by index (gui/mods/icon.rs, TINTS).
-    out property <[color]> tints: [#e8577a, #e0953a, #4fb07f, #36a7bf, #6b8cf0, #a07ae6];
-    out property <length> card-radius: 12px;
+    out property <[color]> tints: [#00c8ff, #76b900, #3b82f6, #a855f7, #06b6d4, #10b981];
+    out property <length> card-radius: 16px;
     // Off for offscreen captures, so every frame shows a settled state.
     in-out property <bool> motion: true;
     // The window's corners: round while it floats, square when it fills the screen. The window sets it.
     in-out property <bool> window-maximized;
-    out property <length> window-radius: root.window-maximized ? 0px : 20px;
+    out property <length> window-radius: root.window-maximized ? 0px : 24px;
     // Active popup tracking so dropdown triggers keep their hover fill while open without getting stuck.
     in-out property <int> active-popup: 0;
     // The window's size, for popups that cover it.
@@ -142,7 +142,7 @@ export global Ink {
 // Motion tokens: one family of curves and a few durations; nothing loops and nothing moves on idle.
 // Kept out of Ink because Slint cannot hand easing values to Rust.
 export global Motion {
-    out property <duration> press: 120ms;
+    out property <duration> press: 90ms;
     out property <duration> quick: 150ms;
     out property <duration> moderate: 200ms;
     // The opening, in place on Home, short enough that the launcher feels quicker than a page that is simply there
