@@ -4,6 +4,7 @@ mod system;
 mod trend;
 
 use std::io;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 
 use pengvin_core::diagnostics::perf::shared::{self, Gauge, Record, Shared};
@@ -24,9 +25,15 @@ pub struct Hang {
     pub ms: u32,
 }
 
+#[cfg(unix)]
 pub fn attach(fd: RawFd) -> io::Result<()> {
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     pengvin_core::diagnostics::perf::title::attach(fd)
+}
+
+#[cfg(windows)]
+pub fn attach_handle(handle: *mut std::ffi::c_void) -> io::Result<()> {
+    pengvin_core::diagnostics::perf::title::attach_handle(handle)
 }
 
 pub struct Collector {
@@ -70,8 +77,14 @@ impl Collector {
         })
     }
 
+    #[cfg(unix)]
     pub fn fd(&self) -> RawFd {
         self.shared.fd().as_raw_fd()
+    }
+
+    #[cfg(windows)]
+    pub fn raw_handle(&self) -> *mut std::ffi::c_void {
+        self.shared.raw_handle()
     }
 
     pub fn watch(&mut self, pid: u32) {
