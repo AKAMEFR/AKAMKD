@@ -96,8 +96,11 @@ struct ExitFrame {
     mxcsr: u32,
     fcw: u16,
     _pad: u16,
+    rsi: u64,
+    rdi: u64,
 }
 
+#[cfg(unix)]
 core::arch::global_asm!(
     ".text",
     ".globl pengvin_win32_thread_enter",
@@ -147,6 +150,50 @@ core::arch::global_asm!(
     "mov rsp, [rdi + 48]",
     "jmp qword ptr [rdi + 56]",
     ".size pengvin_win32_thread_exit, . - pengvin_win32_thread_exit",
+);
+
+#[cfg(windows)]
+core::arch::global_asm!(
+    ".text",
+    ".globl pengvin_win32_thread_enter",
+    "pengvin_win32_thread_enter:",
+    // Win64 ABI: rcx = start_fn (extern \"win64\"), rdx = param, r8 = *mut ExitFrame
+    "mov [r8 + 0],  rbx",
+    "mov [r8 + 8],  rbp",
+    "mov [r8 + 16], r12",
+    "mov [r8 + 24], r13",
+    "mov [r8 + 32], r14",
+    "mov [r8 + 40], r15",
+    "mov [r8 + 48], rsp",
+    "lea rax, [rip + .Lpengvin_win32_thread_enter_ret]",
+    "mov [r8 + 56], rax",
+    "stmxcsr dword ptr [r8 + 64]",
+    "fnstcw word ptr [r8 + 68]",
+    "mov [r8 + 72], rsi",
+    "mov [r8 + 80], rdi",
+    "sub rsp, 40",
+    "mov rax, rcx",
+    "mov rcx, rdx",
+    "call rax",
+    "add rsp, 40",
+    ".Lpengvin_win32_thread_enter_ret:",
+    "ret",
+    ".globl pengvin_win32_thread_exit",
+    "pengvin_win32_thread_exit:",
+    // Win64 ABI: rcx = *const ExitFrame, edx = exit_code (u32)
+    "mov eax, edx",
+    "ldmxcsr dword ptr [rcx + 64]",
+    "fldcw word ptr [rcx + 68]",
+    "mov rbx, [rcx + 0]",
+    "mov rbp, [rcx + 8]",
+    "mov r12, [rcx + 16]",
+    "mov r13, [rcx + 24]",
+    "mov r14, [rcx + 32]",
+    "mov r15, [rcx + 40]",
+    "mov rsi, [rcx + 72]",
+    "mov rdi, [rcx + 80]",
+    "mov rsp, [rcx + 48]",
+    "jmp qword ptr [rcx + 56]",
 );
 
 unsafe extern "C" {
