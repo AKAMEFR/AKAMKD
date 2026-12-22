@@ -474,7 +474,19 @@ fn dir_mtime(dir: &Path) -> Option<(i64, i64)> {
     if !meta.is_dir() {
         return None;
     }
-    Some((meta.mtime(), meta.mtime_nsec()))
+    #[cfg(unix)]
+    {
+        Some((meta.mtime(), meta.mtime_nsec()))
+    }
+    #[cfg(windows)]
+    {
+        let d = meta
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        Some((d.as_secs() as i64, d.subsec_nanos() as i64))
+    }
 }
 
 fn lookup_dir_entry(dir: &Path, component: &str) -> Option<OsString> {

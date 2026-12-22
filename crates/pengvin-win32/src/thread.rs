@@ -3910,17 +3910,18 @@ fn pe_info_at(
                     read: *mut usize,
                 ) -> i32;
             }
-            let mut read = 0usize;
+            let mut read_bytes = 0usize;
             // SAFETY: kernel-checked read of our own process memory into `value`.
-            unsafe {
+            let success = unsafe {
                 ReadProcessMemory(
                     GetCurrentProcess(),
                     addr as *const c_void,
                     value.as_mut_ptr().cast::<c_void>(),
                     std::mem::size_of::<T>(),
-                    &mut read,
+                    &mut read_bytes,
                 ) != 0
-            } && read == std::mem::size_of::<T>()
+            };
+            success && read_bytes == std::mem::size_of::<T>()
         };
         if ok {
             // SAFETY: read filled the whole value.

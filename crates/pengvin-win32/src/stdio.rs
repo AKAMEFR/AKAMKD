@@ -307,7 +307,7 @@ pub(crate) unsafe extern "win64" fn _read(fd: c_int, buf: *mut c_void, count: u3
     let _opened = pengvin_linux::mem::dirty::open(buf as usize, count as usize);
     loop {
         // SAFETY: the caller's buffer of `count` bytes.
-        let n = unsafe { libc::read(fd, buf, count as usize) };
+        let n = unsafe { libc::read(fd, buf, count as _) };
         if n >= 0 {
             return n as c_int;
         }
@@ -329,7 +329,7 @@ pub(crate) unsafe extern "win64" fn _write(fd: c_int, buf: *const c_void, count:
     while done < count as usize {
         // SAFETY: the caller's `count` bytes, from `done` on.
         let n = unsafe {
-            libc::write(fd, buf.cast::<u8>().add(done).cast(), count as usize - done)
+            libc::write(fd, buf.cast::<u8>().add(done).cast(), (count as usize - done) as _)
         };
         if n > 0 {
             done += n as usize;
@@ -373,8 +373,18 @@ pub(crate) unsafe extern "win64" fn _lseeki64(fd: c_int, offset: i64, origin: c_
         crate::crt::set_host_errno(libc::EINVAL);
         return -1;
     }
+    #[cfg(unix)]
     // SAFETY: `SEEK_SET`, `SEEK_CUR` and `SEEK_END` are 0, 1 and 2 in both CRTs.
     let at = unsafe { libc::lseek(fd, offset, origin) };
+    #[cfg(windows)]
+    let at = {
+        unsafe extern "C" {
+            #[link_name = "_lseeki64"]
+            fn crt_lseeki64(fd: c_int, offset: i64, origin: c_int) -> i64;
+        }
+        // SAFETY: `SEEK_SET`, `SEEK_CUR` and `SEEK_END` are 0, 1 and 2 in UCRT.
+        unsafe { crt_lseeki64(fd, offset, origin) }
+    };
     if at < 0 {
         crate::crt::set_host_errno(host_errno());
         return -1;
