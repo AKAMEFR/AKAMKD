@@ -3,6 +3,9 @@
 //! its own special queue, never through [`Display::wait_event`] (other
 //! drivers not checked).
 
+#[cfg(unix)]
+mod unix_x11 {
+
 use pengvin_probe::Mutex;
 use std::ffi::{c_int, c_void};
 use std::sync::OnceLock;
@@ -955,3 +958,88 @@ mod tests {
         assert_eq!(picked.map(|(_, n)| n.as_str()), Some("DP-1"));
     }
 }
+}
+
+#[cfg(unix)]
+pub use unix_x11::{Display, Event, Monitor, Pointer};
+#[cfg(unix)]
+pub(crate) use unix_x11::{KEYCODE_RETURN, MOD1_MASK, keep_display_on};
+
+#[cfg(not(unix))]
+mod win_x11 {
+    use std::ffi::c_void;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Monitor {
+        pub name: u32,
+        pub primary: bool,
+        pub x: i32,
+        pub y: i32,
+        pub width: i32,
+        pub height: i32,
+    }
+
+    pub(crate) fn keep_display_on(_on: bool) {}
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub enum Event {
+        Close(u32),
+        KeyPress { window: u32, keycode: u8, state: u16, time: u32 },
+        KeyRelease { window: u32, keycode: u8, time: u32 },
+        Button { window: u32, button: u8, pressed: bool },
+        Focus { window: u32, focused: bool },
+        Error { code: u8, sequence: u16 },
+        Other(u8),
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Pointer {
+        pub x: i32,
+        pub y: i32,
+        pub width: i32,
+        pub height: i32,
+        pub buttons: [bool; 3],
+        pub side: [bool; 2],
+        pub same_screen: bool,
+    }
+
+    pub(crate) const MOD1_MASK: u16 = 1 << 3;
+    pub(crate) const KEYCODE_RETURN: u8 = 36;
+
+    pub struct Display;
+
+    impl Display {
+        pub fn open() -> Result<Self, String> { Err("X11 unavailable on Windows".into()) }
+        pub fn connect() -> Result<Self, String> { Err("X11 unavailable on Windows".into()) }
+        pub fn connection(&self) -> *mut c_void { std::ptr::null_mut() }
+        pub fn screen_size(&self) -> (u16, u16) { (1920, 1080) }
+        pub fn with_bare_window<R>(&self, _f: impl FnOnce(u32) -> R) -> Result<R, String> { Err("X11 unavailable on Windows".into()) }
+        pub fn create_window(&self, _width: u16, _height: u16, _name: &str, _fullscreen: bool) -> Result<u32, String> { Err("X11 unavailable on Windows".into()) }
+        pub fn map(&self, _window: u32) {}
+        pub fn request_close(&self, _window: u32) {}
+        pub fn set_fullscreen(&self, _window: u32, _fullscreen: bool) {}
+        pub fn size(&self, _window: u32) -> Option<(u16, u16)> { None }
+        pub fn to_root(&self, _window: u32, _x: i16, _y: i16) -> Option<(i32, i32)> { None }
+        pub fn monitors(&self) -> Option<Vec<Monitor>> { None }
+        pub fn work_area(&self) -> Option<[i32; 4]> { None }
+        pub fn key_character(&self, _vk: u8) -> Option<u32> { None }
+        pub fn key_text(&self, _vk: u8, _shift: bool, _ctrl: bool, _alt: bool) -> Option<String> { None }
+        pub fn keymap(&self) -> Option<[u8; 32]> { None }
+        pub fn ignore_held_keys(&self) {}
+        pub fn focus(&self) -> Option<u32> { None }
+        pub fn create_focus_target(&self) -> Result<u32, String> { Err("X11 unavailable on Windows".into()) }
+        pub fn set_focus(&self, _window: u32) -> bool { false }
+        pub fn has_error(&self) -> bool { false }
+        pub fn release_focus(&self) {}
+        pub fn focus_is_on_app(&self, _focus: u32) -> bool { false }
+        pub fn pointer(&self, _window: u32) -> Option<Pointer> { None }
+        pub fn warp_pointer(&self, _window: u32, _x: i16, _y: i16) {}
+        pub fn hide_cursor(&self, _window: u32, _hidden: bool) {}
+        pub fn wait_event(&self) -> Option<Event> { None }
+    }
+}
+
+#[cfg(not(unix))]
+pub use win_x11::{Display, Event, Monitor, Pointer};
+#[cfg(not(unix))]
+pub(crate) use win_x11::{KEYCODE_RETURN, MOD1_MASK, keep_display_on};

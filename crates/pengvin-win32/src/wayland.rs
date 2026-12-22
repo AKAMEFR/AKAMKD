@@ -5,58 +5,85 @@
 //! `keys_down`, `pointer`, `take_pointer_delta`, `client_size`) read local state
 //! without blocking on the compositor.
 
+#[cfg(unix)]
 use pengvin_probe::{Condvar, Mutex, MutexGuard};
+#[cfg(unix)]
 use std::collections::VecDeque;
+#[cfg(unix)]
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+#[cfg(unix)]
 use std::ptr;
+#[cfg(unix)]
 use std::sync::OnceLock;
+#[cfg(unix)]
 use pengvin_core::console_overlay;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use wayland_client::backend::protocol::{
     wl_argument as WlArgument, wl_interface as WlInterface, wl_message as WlMessage,
 };
+#[cfg(unix)]
 use wayland_client::protocol::{
     wl_compositor, wl_display, wl_keyboard, wl_output, wl_pointer, wl_registry, wl_seat, wl_surface,
 };
+#[cfg(unix)]
 use wayland_protocols::wp::content_type::v1::client::{
     wp_content_type_manager_v1, wp_content_type_v1,
 };
+#[cfg(unix)]
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1, wp_cursor_shape_manager_v1,
 };
+#[cfg(unix)]
 use wayland_protocols::wp::fractional_scale::v1::client::{
     wp_fractional_scale_manager_v1, wp_fractional_scale_v1,
 };
+#[cfg(unix)]
 use wayland_protocols::wp::idle_inhibit::zv1::client::{
     zwp_idle_inhibit_manager_v1, zwp_idle_inhibitor_v1,
 };
+#[cfg(unix)]
 use wayland_protocols::wp::pointer_constraints::zv1::client::{
     zwp_confined_pointer_v1, zwp_locked_pointer_v1, zwp_pointer_constraints_v1,
 };
+#[cfg(unix)]
 use wayland_protocols::wp::relative_pointer::zv1::client::{
     zwp_relative_pointer_manager_v1, zwp_relative_pointer_v1,
 };
+#[cfg(unix)]
 use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
+#[cfg(unix)]
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1, zxdg_toplevel_decoration_v1,
 };
+#[cfg(unix)]
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 
+#[cfg(unix)]
 use crate::x11::Pointer;
 
+#[cfg(unix)]
 mod color;
+#[cfg(unix)]
 pub use color::Luminance;
 
+#[cfg(unix)]
 type WlDisplay = c_void;
+#[cfg(unix)]
 type WlEventQueue = c_void;
+#[cfg(unix)]
 type WlProxy = c_void;
 
+#[cfg(unix)]
 fn interface<P: wayland_client::Proxy>() -> &'static WlInterface {
     P::interface().c_ptr.expect("Wayland C protocol descriptor")
 }
 
+#[cfg(unix)]
 type WlDispatcherFunc = unsafe extern "C" fn(
     user_data: *const c_void,
     target: *mut c_void,
@@ -65,19 +92,29 @@ type WlDispatcherFunc = unsafe extern "C" fn(
     args: *mut WlArgument,
 ) -> c_int;
 
+#[cfg(unix)]
 const WL_MARSHAL_FLAG_DESTROY: u32 = 1 << 0;
 
+#[cfg(unix)]
 const BTN_LEFT: u32 = 0x110;
+#[cfg(unix)]
 const BTN_RIGHT: u32 = 0x111;
+#[cfg(unix)]
 const BTN_MIDDLE: u32 = 0x112;
+#[cfg(unix)]
 const BTN_SIDE: u32 = 0x113;
+#[cfg(unix)]
 const BTN_EXTRA: u32 = 0x114;
+#[cfg(unix)]
 const BTN_FORWARD: u32 = 0x115;
+#[cfg(unix)]
 const BTN_BACK: u32 = 0x116;
+#[cfg(unix)]
 /// `wl_pointer.axis`'s vertical scroll, and how far one wheel notch scrolls where the compositor
 /// sends no `axis_discrete` (libinput's 15 degrees per notch).
 const SCROLL_PER_NOTCH: f64 = 15.0;
 
+#[cfg(unix)]
 struct Wayland {
     display_connect: unsafe extern "C" fn(*const c_char) -> *mut WlDisplay,
     display_disconnect: unsafe extern "C" fn(*mut WlDisplay),
@@ -113,10 +150,13 @@ struct Wayland {
 
 // SAFETY: `Wayland` holds only immutable function pointers and `'static`
 // protocol descriptors created once during `load()`.
+#[cfg(unix)]
 unsafe impl Send for Wayland {}
 // SAFETY: as above.
+#[cfg(unix)]
 unsafe impl Sync for Wayland {}
 
+#[cfg(unix)]
 impl Wayland {
     unsafe fn bind(
         &self,
@@ -165,13 +205,16 @@ impl Wayland {
     }
 }
 
+#[cfg(unix)]
 const NOT_FOUND: &str = "libwayland-client.so.0 not found";
 
+#[cfg(unix)]
 fn wayland() -> Result<&'static Wayland, String> {
     static WL: OnceLock<Result<Wayland, String>> = OnceLock::new();
     WL.get_or_init(load).as_ref().map_err(Clone::clone)
 }
 
+#[cfg(unix)]
 fn load() -> Result<Wayland, String> {
     // SAFETY: loading a system library by soname; it stays loaded for the
     // life of the process.
@@ -232,20 +275,24 @@ fn load() -> Result<Wayland, String> {
     }
 }
 
+#[cfg(unix)]
 fn fixed_to_f64(f: i32) -> f64 {
     f64::from(f) / 256.0
 }
 
+#[cfg(unix)]
 fn fixed_to_i32(f: i32) -> i32 {
     f / 256
 }
 
+#[cfg(unix)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
     Close,
     ToggleFullscreen,
 }
 
+#[cfg(unix)]
 /// Commands queued from other threads and executed on the Wayland event thread
 /// so all Wayland proxies stay owned by one thread.
 enum PendingOp {
@@ -258,6 +305,7 @@ enum PendingOp {
     RequestClose,
 }
 
+#[cfg(unix)]
 fn fit_within((w, h): (u32, u32), (bw, bh): (u32, u32)) -> (u32, u32) {
     let scale = f64::min(
         f64::from(bw) / f64::from(w.max(1)),
@@ -269,6 +317,7 @@ fn fit_within((w, h): (u32, u32), (bw, bh): (u32, u32)) -> (u32, u32) {
     )
 }
 
+#[cfg(unix)]
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Output {
     id: usize,
@@ -278,6 +327,7 @@ struct Output {
     scale: i32,
 }
 
+#[cfg(unix)]
 impl Output {
     /// The output's size in pixels as the desktop shows it: the mode, turned for 90 and 270
     /// degrees (a portrait monitor is driven at 1920x1080 and shows 1080x1920).
@@ -292,11 +342,13 @@ impl Output {
     }
 }
 
+#[cfg(unix)]
 fn shows_at_scale((pw, ph): (u32, u32), (lw, lh): (u32, u32)) -> bool {
     let cross = (u64::from(pw) * u64::from(lh)).abs_diff(u64::from(ph) * u64::from(lw));
     pw >= lw && ph >= lh && cross <= u64::from(pw.max(ph))
 }
 
+#[cfg(unix)]
 struct WindowState {
     outputs: Vec<Output>,
     wanted_output: Option<String>,
@@ -337,6 +389,7 @@ struct WindowState {
     events: VecDeque<Event>,
 }
 
+#[cfg(unix)]
 impl WindowState {
     fn new() -> Self {
         Self {
@@ -802,6 +855,7 @@ impl WindowState {
     }
 }
 
+#[cfg(unix)]
 /// Wayland proxies owned by the connection (mutated only during `open`/
 /// `create_window` before the event thread starts, and solely by the event
 /// thread afterwards).
@@ -835,6 +889,7 @@ struct Proxies {
     content_type: *mut WlProxy,
 }
 
+#[cfg(unix)]
 impl Proxies {
     fn new() -> Self {
         Self {
@@ -869,6 +924,7 @@ impl Proxies {
     }
 }
 
+#[cfg(unix)]
 /// Heap-pinned shared data whose address is passed as `dispatcher_data` to
 /// `libwayland-client`. Never moved while `Display` is alive.
 struct Inner {
@@ -881,6 +937,7 @@ struct Inner {
     wake_fd: c_int,
 }
 
+#[cfg(unix)]
 impl Inner {
     fn state(&self) -> MutexGuard<'_, WindowState> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
@@ -1311,11 +1368,13 @@ impl Inner {
     }
 }
 
+#[cfg(unix)]
 unsafe fn inner_from_data<'a>(user_data: *const c_void) -> &'a Inner {
     // SAFETY: `dispatcher_data` is always `&Inner` pinned inside `Display`.
     unsafe { &*user_data.cast::<Inner>() }
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_registry(
     user_data: *const c_void,
     target: *mut c_void,
@@ -1426,6 +1485,7 @@ unsafe extern "C" fn dispatch_registry(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_output(
     user_data: *const c_void,
     target: *mut c_void,
@@ -1454,6 +1514,7 @@ unsafe extern "C" fn dispatch_output(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_fractional_scale(
     user_data: *const c_void,
     _target: *mut c_void,
@@ -1492,6 +1553,7 @@ unsafe extern "C" fn dispatch_fractional_scale(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_surface(
     user_data: *const c_void,
     _target: *mut c_void,
@@ -1537,6 +1599,7 @@ unsafe extern "C" fn dispatch_surface(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_xdg_wm_base(
     user_data: *const c_void,
     target: *mut c_void,
@@ -1562,6 +1625,7 @@ unsafe extern "C" fn dispatch_xdg_wm_base(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_xdg_surface(
     user_data: *const c_void,
     target: *mut c_void,
@@ -1589,6 +1653,7 @@ unsafe extern "C" fn dispatch_xdg_surface(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_xdg_toplevel(
     user_data: *const c_void,
     _target: *mut c_void,
@@ -1610,6 +1675,7 @@ unsafe extern "C" fn dispatch_xdg_toplevel(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_seat(
     user_data: *const c_void,
     target: *mut c_void,
@@ -1717,6 +1783,7 @@ unsafe extern "C" fn dispatch_seat(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_keyboard(
     user_data: *const c_void,
     _target: *mut c_void,
@@ -1797,6 +1864,7 @@ unsafe extern "C" fn dispatch_keyboard(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_pointer(
     user_data: *const c_void,
     target: *mut c_void,
@@ -1856,6 +1924,7 @@ unsafe extern "C" fn dispatch_pointer(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_relative_pointer(
     user_data: *const c_void,
     _target: *mut c_void,
@@ -1872,6 +1941,7 @@ unsafe extern "C" fn dispatch_relative_pointer(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_confined_pointer(
     _user_data: *const c_void,
     _target: *mut c_void,
@@ -1882,6 +1952,7 @@ unsafe extern "C" fn dispatch_confined_pointer(
     0
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn dispatch_locked_pointer(
     _user_data: *const c_void,
     _target: *mut c_void,
@@ -1894,6 +1965,7 @@ unsafe extern "C" fn dispatch_locked_pointer(
     0
 }
 
+#[cfg(unix)]
 pub struct Display {
     wl: &'static Wayland,
     display: *mut WlDisplay,
@@ -1905,10 +1977,13 @@ pub struct Display {
 // SAFETY: `Display` synchronizes shared state through `Mutex`/`Atomic*`, and
 // Wayland proxy operations after `wait_event` starts are funneled onto the
 // event thread via `pending_ops` + `wake_fd`.
+#[cfg(unix)]
 unsafe impl Send for Display {}
 // SAFETY: as above.
+#[cfg(unix)]
 unsafe impl Sync for Display {}
 
+#[cfg(unix)]
 impl Display {
     pub fn open() -> Result<Self, String> {
         let wl = wayland()?;
@@ -2488,6 +2563,7 @@ impl Display {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Display {
     fn drop(&mut self) {
         // Destroy all proxies, wrapper, queue, and display BEFORE `self.inner`
@@ -2621,6 +2697,7 @@ impl Drop for Display {
     }
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2761,3 +2838,64 @@ mod tests {
         }
     }
 }
+
+#[cfg(not(unix))]
+mod win_wayland {
+    use std::ffi::c_void;
+    use crate::x11::Pointer;
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct Luminance {
+        pub max_full_frame: u32,
+        pub max: u32,
+        pub min: f32,
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub enum Event {
+        Close,
+        ToggleFullscreen,
+    }
+
+    pub struct Display;
+
+    impl Display {
+        pub fn open() -> Result<Self, String> {
+            Err("Wayland unavailable on Windows".into())
+        }
+        pub fn raw_display(&self) -> *mut c_void { std::ptr::null_mut() }
+        pub fn screen_size(&self) -> Option<(u16, u16)> { None }
+        pub fn with_bare_surface<R>(&self, _f: impl FnOnce(*mut c_void) -> R) -> Result<R, String> {
+            Err("Wayland unavailable on Windows".into())
+        }
+        pub fn create_window(&self, _width: u16, _height: u16, _name: &str, _fullscreen: bool) -> Result<*mut c_void, String> {
+            Err("Wayland unavailable on Windows".into())
+        }
+        pub fn map(&self) {}
+        pub fn request_close(&self) {}
+        pub fn size_line(&self) -> String { String::new() }
+        pub fn client_size(&self) -> Option<(u32, u32)> { None }
+        pub fn focused(&self) -> bool { false }
+        pub fn keys_down(&self) -> Vec<u8> { Vec::new() }
+        pub fn key_character(&self, _vk: u8) -> Option<u32> { None }
+        pub fn key_text(&self, _vk: u8, _shift: bool, _ctrl: bool, _alt: bool) -> Option<String> { None }
+        pub fn key_down(&self, _vk: u8) -> bool { false }
+        pub fn pointer(&self) -> Option<Pointer> { None }
+        pub fn take_wheel(&self) -> i32 { 0 }
+        pub fn hide_cursor(&self, _hidden: bool) {}
+        pub fn set_cursor_position_hint(&self, _x: f64, _y: f64) {}
+        pub fn set_pointer_confined(&self, _confined: bool) {}
+        pub fn set_pointer_locked(&self, _locked: bool) {}
+        pub fn set_fullscreen(&self, _fullscreen: bool) {}
+        pub(crate) fn pending_pointer_delta(&self) -> Option<[f64; 2]> { None }
+        pub fn take_pointer_delta(&self) -> (i32, i32) { (0, 0) }
+        pub(crate) fn inject_pointer_motion(&self, _dx: f64, _dy: f64) {}
+        pub fn wait_event(&self) -> Option<Event> { None }
+        pub fn output_luminances(&self) -> Result<Vec<(Luminance, String)>, String> {
+            Err("Wayland unavailable on Windows".into())
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub use win_wayland::{Display, Event, Luminance};
