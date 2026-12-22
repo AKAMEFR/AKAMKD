@@ -450,30 +450,56 @@ pub unsafe extern "win64" fn GetLocalTime(lpSystemTime: *mut SYSTEMTIME) {
     if lpSystemTime.is_null() {
         return;
     }
-    let now = clock::wall();
-    let secs = now.as_secs() as libc::time_t;
-    // SAFETY: `tm` is POD and initialized by `localtime_r`.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: valid pointers to stack `time_t` and `tm`.
-    let res = unsafe { libc::localtime_r(&secs, &mut tm) };
-    if res.is_null() {
-        // Fallback to UTC if localtime_r ever fails.
-        // SAFETY: `lpSystemTime` is caller's writable pointer.
-        unsafe { GetSystemTime(lpSystemTime) };
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            #[link_name = "GetLocalTime"]
+            fn Win32GetLocalTime(lpSystemTime: *mut SYSTEMTIME);
+        }
+        let mut st = SYSTEMTIME {
+            wYear: 0,
+            wMonth: 0,
+            wDayOfWeek: 0,
+            wDay: 0,
+            wHour: 0,
+            wMinute: 0,
+            wSecond: 0,
+            wMilliseconds: 0,
+        };
+        // SAFETY: `st` is stack-allocated and writable.
+        unsafe { Win32GetLocalTime(&mut st) };
+        // SAFETY: caller guarantees `lpSystemTime` is writable.
+        unsafe { lpSystemTime.write_unaligned(st) };
         return;
     }
-    let st = SYSTEMTIME {
-        wYear: (tm.tm_year + 1900) as u16,
-        wMonth: (tm.tm_mon + 1) as u16,
-        wDayOfWeek: tm.tm_wday as u16,
-        wDay: tm.tm_mday as u16,
-        wHour: tm.tm_hour as u16,
-        wMinute: tm.tm_min as u16,
-        wSecond: tm.tm_sec.min(59) as u16,
-        wMilliseconds: now.subsec_millis() as u16,
-    };
-    // SAFETY: caller guarantees `lpSystemTime` is writable.
-    unsafe { lpSystemTime.write_unaligned(st) };
+    #[cfg(not(target_os = "windows"))]
+    {
+        let now = clock::wall();
+        let secs = now.as_secs() as libc::time_t;
+        // SAFETY: `tm` is POD and initialized by `localtime_r`.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: valid pointers to stack `time_t` and `tm`.
+        let res = unsafe { libc::localtime_r(&secs, &mut tm) };
+        if res.is_null() {
+            // Fallback to UTC if localtime_r ever fails.
+            // SAFETY: `lpSystemTime` is caller's writable pointer.
+            unsafe { GetSystemTime(lpSystemTime) };
+            return;
+        }
+        let st = SYSTEMTIME {
+            wYear: (tm.tm_year + 1900) as u16,
+            wMonth: (tm.tm_mon + 1) as u16,
+            wDayOfWeek: tm.tm_wday as u16,
+            wDay: tm.tm_mday as u16,
+            wHour: tm.tm_hour as u16,
+            wMinute: tm.tm_min as u16,
+            wSecond: tm.tm_sec.min(59) as u16,
+            wMilliseconds: now.subsec_millis() as u16,
+        };
+        // SAFETY: caller guarantees `lpSystemTime` is writable.
+        unsafe { lpSystemTime.write_unaligned(st) };
+    }
 }
 
 /// Seconds local time is ahead of UTC now (`tm_gmtoff` of `localtime_r` of
@@ -481,14 +507,46 @@ pub unsafe extern "win64" fn GetLocalTime(lpSystemTime: *mut SYSTEMTIME) {
 /// below agree with it. `0` if `localtime_r` fails, as [`GetLocalTime`] falls
 /// back to UTC.
 pub(crate) fn local_offset_secs() -> i64 {
-    let secs = clock::wall().as_secs() as libc::time_t;
-    // SAFETY: `tm` is POD and initialized by `localtime_r`.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: valid pointers to stack `time_t` and `tm`.
-    if unsafe { libc::localtime_r(&secs, &mut tm) }.is_null() {
-        return 0;
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct TimeZoneInformation {
+            bias: i32,
+            standard_name: [u16; 32],
+            standard_date: SYSTEMTIME,
+            standard_bias: i32,
+            daylight_name: [u16; 32],
+            daylight_date: SYSTEMTIME,
+            daylight_bias: i32,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetTimeZoneInformation(lpTimeZoneInformation: *mut TimeZoneInformation) -> u32;
+        }
+        let mut tzi: TimeZoneInformation = unsafe { std::mem::zeroed() };
+        let id = unsafe { GetTimeZoneInformation(&mut tzi) };
+        if id == u32::MAX {
+            return 0;
+        }
+        let extra = match id {
+            1 => tzi.standard_bias,
+            2 => tzi.daylight_bias,
+            _ => 0,
+        };
+        // Windows bias is minutes to add to local time to get UTC: UTC = local + bias.
+        -i64::from(tzi.bias + extra) * 60
     }
-    tm.tm_gmtoff
+    #[cfg(not(target_os = "windows"))]
+    {
+        let secs = clock::wall().as_secs() as libc::time_t;
+        // SAFETY: `tm` is POD and initialized by `localtime_r`.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: valid pointers to stack `time_t` and `tm`.
+        if unsafe { libc::localtime_r(&secs, &mut tm) }.is_null() {
+            return 0;
+        }
+        tm.tm_gmtoff
+    }
 }
 
 /// `ticks` moved by `secs` seconds, wrapping as Wine's `LARGE_INTEGER` sums.

@@ -66,14 +66,30 @@ fn keypad(vk: u8) -> bool {
 
 // Libraries stay loaded for the lifetime of their function pointers.
 fn library(name: &CStr) -> Option<Object> {
-    let lib = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-    (!lib.is_null()).then_some(lib)
+    #[cfg(unix)]
+    {
+        let lib = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+        (!lib.is_null()).then_some(lib)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = name;
+        None
+    }
 }
 
 unsafe fn symbol<F: Copy>(lib: Object, name: &CStr) -> Option<F> {
-    let address = unsafe { libc::dlsym(lib, name.as_ptr()) };
-    assert_eq!(size_of::<F>(), size_of::<Object>());
-    (!address.is_null()).then(|| unsafe { std::mem::transmute_copy(&address) })
+    #[cfg(unix)]
+    {
+        let address = unsafe { libc::dlsym(lib, name.as_ptr()) };
+        assert_eq!(size_of::<F>(), size_of::<Object>());
+        (!address.is_null()).then(|| unsafe { std::mem::transmute_copy(&address) })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (lib, name);
+        None
+    }
 }
 
 fn api() -> Option<&'static Api> {

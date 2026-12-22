@@ -14,8 +14,10 @@ const AVRT_PRIORITY_NORMAL: i32 = 0;
 const AVRT_PRIORITY_LOW: i32 = -1;
 const AVRT_PRIORITY_VERYLOW: i32 = -2;
 
+type Tid = i32;
+
 struct TaskState {
-    tid: libc::pid_t,
+    tid: Tid,
     prev_nice: Option<i32>,
 }
 
@@ -23,16 +25,16 @@ static NEXT_TASK: AtomicUsize = AtomicUsize::new(1);
 static TASKS: LazyLock<Mutex<HashMap<usize, TaskState>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn current_tid() -> libc::pid_t {
-    pengvin_linux::sys::tid() as libc::pid_t
+fn current_tid() -> Tid {
+    pengvin_linux::sys::tid() as Tid
 }
 
-fn read_nice(tid: libc::pid_t) -> Option<i32> {
+fn read_nice(tid: Tid) -> Option<i32> {
     pengvin_linux::sys::priority(tid as u32).ok()
 }
 
 /// Best effort: EACCES is expected without CAP_SYS_NICE / RLIMIT_NICE and is ignored.
-fn try_set_nice(tid: libc::pid_t, nice: i32) {
+fn try_set_nice(tid: Tid, nice: i32) {
     let _ = pengvin_linux::sys::set_priority(tid as u32, nice);
 }
 

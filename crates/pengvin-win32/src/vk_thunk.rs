@@ -38,22 +38,44 @@ pub struct SwapchainHooks {
 
 pub static SWAPCHAIN_HOOKS: OnceLock<SwapchainHooks> = OnceLock::new();
 
+#[cfg(target_os = "windows")]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn LoadLibraryA(lpLibFileName: *const c_char) -> *mut c_void;
+    fn GetProcAddress(hModule: *mut c_void, lpProcName: *const c_char) -> *mut c_void;
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn vk_open_loader() -> *mut c_void {
+    unsafe { LoadLibraryA(c"vulkan-1.dll".as_ptr()) }
+}
+
+#[cfg(not(target_os = "windows"))]
+unsafe fn vk_open_loader() -> *mut c_void {
+    unsafe { libc::dlopen(c"libvulkan.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) }
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn vk_sym(lib: *mut c_void, name: *const c_char) -> *mut c_void {
+    unsafe { GetProcAddress(lib, name) }
+}
+
+#[cfg(not(target_os = "windows"))]
+unsafe fn vk_sym(lib: *mut c_void, name: *const c_char) -> *mut c_void {
+    unsafe { libc::dlsym(lib, name) }
+}
+
 fn native_vk() -> Option<&'static NativeVulkan> {
     NATIVE_VK
         .get_or_init(|| {
-            // SAFETY: open native Linux Vulkan loader once for the process.
-            let lib = unsafe {
-                libc::dlopen(
-                    c"libvulkan.so.1".as_ptr(),
-                    libc::RTLD_NOW | libc::RTLD_LOCAL,
-                )
-            };
+            // SAFETY: open native Vulkan loader once for the process.
+            let lib = unsafe { vk_open_loader() };
             if lib.is_null() {
                 return None;
             }
             // SAFETY: look up standard Vulkan loader entry points.
-            let gipa_sym = unsafe { libc::dlsym(lib, c"vkGetInstanceProcAddr".as_ptr()) };
-            let gdpa_sym = unsafe { libc::dlsym(lib, c"vkGetDeviceProcAddr".as_ptr()) };
+            let gipa_sym = unsafe { vk_sym(lib, c"vkGetInstanceProcAddr".as_ptr()) };
+            let gdpa_sym = unsafe { vk_sym(lib, c"vkGetDeviceProcAddr".as_ptr()) };
             if gipa_sym.is_null() || gdpa_sym.is_null() {
                 return None;
             }
@@ -750,7 +772,7 @@ pub fn resolve(name: &str) -> Option<usize> {
     // trampolines dispatch on the handle passed), and one it does not through
     // `vkGetInstanceProcAddr(NULL)`. Either way a command with no thunk is refused.
     // SAFETY: `lib` is the open loader; `cname` is NUL-terminated.
-    let native = match unsafe { libc::dlsym(vk.lib as *mut c_void, cname.as_ptr()) } {
+    let native = match unsafe { vk_sym(vk.lib as *mut c_void, cname.as_ptr()) } {
         exported if !exported.is_null() => exported as usize,
         // SAFETY: forwarded to `libvulkan.so.1`'s `vkGetInstanceProcAddr`.
         _ => unsafe { (vk.gipa)(0, cname.as_ptr()) }? as usize,

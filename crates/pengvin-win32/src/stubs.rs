@@ -1299,18 +1299,35 @@ pub(crate) unsafe extern "win64" fn GetStringTypeW(
 
 
 fn fill_random(mut out: &mut [u8]) -> bool {
-    while !out.is_empty() {
-        // SAFETY: Linux `getrandom` into valid mutable slice.
-        let n = unsafe { libc::getrandom(out.as_mut_ptr().cast(), out.len(), 0) };
-        if n < 0 {
-            if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
-                continue;
-            }
-            return false;
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn SystemFunction036(buf: *mut c_void, len: u32) -> u8;
         }
-        out = &mut out[n as usize..];
+        for chunk in out.chunks_mut(u32::MAX as usize) {
+            if unsafe { SystemFunction036(chunk.as_mut_ptr().cast(), chunk.len() as u32) } == 0 {
+                return false;
+            }
+        }
+        let _ = &mut out;
+        true
     }
-    true
+    #[cfg(not(target_os = "windows"))]
+    {
+        while !out.is_empty() {
+            // SAFETY: Linux `getrandom` into valid mutable slice.
+            let n = unsafe { libc::getrandom(out.as_mut_ptr().cast(), out.len(), 0) };
+            if n < 0 {
+                if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                    continue;
+                }
+                return false;
+            }
+            out = &mut out[n as usize..];
+        }
+        true
+    }
 }
 
 pub(crate) unsafe extern "win64" fn BCryptGenRandom(
