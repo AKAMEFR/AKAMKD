@@ -298,6 +298,7 @@ fn invoke_on_thread_start(tid: u32, stack_low: usize, stack_high: usize) {
 }
 
 pub fn clear_gs() {
+    #[cfg(unix)]
     unsafe {
         libc::syscall(
             libc::SYS_arch_prctl,
@@ -323,6 +324,7 @@ const SLOT_EXITED_TID: u32 = u32::MAX - 1;
 /// chaining our signal to a previous handler).
 const SUSPEND_SIG_TAG: usize = 0x5633_3253_5553_5044;
 
+#[cfg(unix)]
 /// Linux x86-64 UAPI `siginfo_t` layout for `SI_QUEUE` (`_rt` union member).
 #[repr(C)]
 struct RtSigInfo {
@@ -336,6 +338,7 @@ struct RtSigInfo {
     _pad: [u8; 128 - 32],
 }
 
+#[cfg(unix)]
 const _: () = assert!(size_of::<RtSigInfo>() == size_of::<libc::siginfo_t>());
 
 struct SuspendSlot {
@@ -379,6 +382,12 @@ fn parked_rip(idx: usize) -> u64 {
 }
 
 /// Queues a `SIGUSR2` carrying `value` to thread `tid` of this process; the errno on failure.
+#[cfg(windows)]
+fn queue_sigusr2(_tid: u32, _value: usize) -> Result<(), i32> {
+    Err(libc::ENOSYS)
+}
+
+#[cfg(unix)]
 fn queue_sigusr2(tid: u32, value: usize) -> Result<(), i32> {
     let pid = std::process::id() as libc::pid_t;
     let info = RtSigInfo {
@@ -443,6 +452,7 @@ fn free_suspend_slot(idx: usize) {
 /// while a pause that stops it is in force, and chains only foreign `SIGUSR2`
 /// signals to any previously installed handler. Either of our signals does both:
 /// `SIGUSR2` is not queued twice, so one sent while the other is pending is lost.
+#[cfg(unix)]
 extern "C" fn suspend_signal_handler(
     sig: libc::c_int,
     info: *mut libc::siginfo_t,
@@ -537,6 +547,7 @@ extern "C" fn suspend_signal_handler(
 }
 
 fn ensure_suspend_signal_handler() {
+    #[cfg(unix)]
     SUSPEND_SIG_ONCE.call_once(|| {
         // SAFETY: inspect any existing `SIGUSR2` disposition first and store it
         // for chaining before installing our `SA_SIGINFO | SA_RESTART` handler.
@@ -594,8 +605,11 @@ impl ThreadObj {
 
     fn adopt_current(&self) -> u32 {
         let tid = GetCurrentThreadId();
+        #[cfg(unix)]
         // SAFETY: `pthread_self` has no preconditions.
         let pthread = unsafe { libc::pthread_self() } as usize;
+        #[cfg(windows)]
+        let pthread = tid as usize;
         self.registration.store(
             pengvin_linux::thread::current_registration(),
             Ordering::Release,
@@ -981,8 +995,18 @@ pub extern "win64" fn ExitThread(dwExitCode: u32) -> ! {
     retire_current_thread(dwExitCode);
     // `pthread_exit` does not come back through the registration's guard: leave the registry here.
     pengvin_linux::thread::forget_current();
+    #[cfg(unix)]
     // SAFETY: terminates only the calling external thread.
     unsafe { libc::pthread_exit(dwExitCode as usize as *mut c_void) };
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            #[link_name = "ExitThread"]
+            fn win_exit_thread(code: u32) -> !;
+        }
+        // SAFETY: terminates only the calling external thread.
+        unsafe { win_exit_thread(dwExitCode) };
+    }
 }
 
 pub extern "win64" fn ExitProcess(uExitCode: u32) -> ! {
@@ -1017,29 +1041,7 @@ pub extern "win64" fn SuspendThread(hThread: HANDLE) -> u32 {
     }
     if prev == 0 && obj.running.load(Ordering::Acquire) {
         ensure_suspend_signal_handler();
-        // SAFETY: sending a tagged `SIGUSR2` via `SYS_rt_tgsigqueueinfo` to a
-        // live thread in our own process; `suspend_signal_handler` checks
-        // `SUSPEND_SIG_TAG` so only foreign signals chain to previous handlers.
-        unsafe {
-            let pid = std::process::id() as libc::pid_t;
-            let info = RtSigInfo {
-                si_signo: libc::SIGUSR2,
-                si_errno: 0,
-                si_code: libc::SI_QUEUE,
-                _pad0: 0,
-                si_pid: pid,
-                si_uid: pengvin_linux::sys::uid(),
-                si_value: SUSPEND_SIG_TAG,
-                _pad: [0; 128 - 32],
-            };
-            libc::syscall(
-                libc::SYS_rt_tgsigqueueinfo,
-                pid,
-                target_tid as libc::c_int,
-                libc::SIGUSR2,
-                &info as *const RtSigInfo,
-            );
-        }
+        let _ = queue_sigusr2(target_tid, SUSPEND_SIG_TAG);
     }
     prev
 }
@@ -1085,21 +1087,21 @@ pub struct PROCESSOR_NUMBER {
     pub Reserved: u8,
 }
 
-pub fn linux_tid(hThread: HANDLE) -> Option<libc::pid_t> {
+pub fn linux_tid(hThread: HANDLE) -> Option<i32> {
     if hThread == CURRENT_THREAD_HANDLE {
         Some(0)
     } else {
-        live_thread_obj(hThread).map(|obj| obj.tid.load(Ordering::Acquire) as libc::pid_t)
+        live_thread_obj(hThread).map(|obj| obj.tid.load(Ordering::Acquire) as i32)
     }
 }
 
-fn get_affinity_mask_tid(tid: libc::pid_t) -> Option<usize> {
+fn get_affinity_mask_tid(tid: i32) -> Option<usize> {
     pengvin_linux::sys::affinity(tid)
         .ok()
         .map(|mask| mask[0] as usize)
 }
 
-fn set_affinity_mask_tid(tid: libc::pid_t, mask: usize) -> bool {
+fn set_affinity_mask_tid(tid: i32, mask: usize) -> bool {
     if mask == 0 {
         return false;
     }
@@ -1125,7 +1127,7 @@ fn set_affinity_mask_tid(tid: libc::pid_t, mask: usize) -> bool {
     pengvin_linux::sys::set_affinity(tid, &set).is_ok()
 }
 
-fn affinity_of(hThread: HANDLE) -> Result<(libc::pid_t, usize), u32> {
+fn affinity_of(hThread: HANDLE) -> Result<(i32, usize), u32> {
     let tid = linux_tid(hThread).ok_or(ERROR_INVALID_HANDLE)?;
     Ok((tid, get_affinity_mask_tid(tid).ok_or(ERROR_INVALID_HANDLE)?))
 }
@@ -1280,6 +1282,7 @@ pub unsafe extern "win64" fn SetThreadDescription(
         .copied()
         .filter(|&b| b != 0)
         .collect();
+    #[cfg(unix)]
     if let Ok(cstr) = CString::new(clean) {
         let pthread = obj.pthread.load(Ordering::Acquire) as libc::pthread_t;
         if pthread != 0 && !obj.exited() {
@@ -1287,6 +1290,8 @@ pub unsafe extern "win64" fn SetThreadDescription(
             let _ = unsafe { libc::pthread_setname_np(pthread, cstr.as_ptr()) };
         }
     }
+    #[cfg(windows)]
+    let _ = clean;
     S_OK
 }
 
@@ -1917,9 +1922,9 @@ struct HostTopology {
 }
 
 fn online_cpu_count() -> usize {
-    // SAFETY: `sysconf(_SC_NPROCESSORS_ONLN)` has no preconditions.
-    let n = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) }.max(1) as usize;
-    n.min(usize::BITS as usize)
+    std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(usize::BITS as usize)
 }
 
 fn full_cpu_mask(ncpus: usize) -> usize {
@@ -3193,34 +3198,53 @@ unsafe impl Send for GuardedFiberStack {}
 
 impl GuardedFiberStack {
     fn new(usable: usize) -> Option<Self> {
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
-        let guard = if page > 0 { page as usize } else { 4096 };
+        let guard = pengvin_linux::mem::page_size();
         let usable = usable.max(1 << 16).next_multiple_of(guard);
         let total = guard.checked_add(usable)?;
-        // SAFETY: fresh private anonymous mapping for a fiber stack + low guard page.
-        let raw = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
+        #[cfg(unix)]
+        {
+            // SAFETY: fresh private anonymous mapping for a fiber stack + low guard page.
+            let raw = unsafe {
+                libc::mmap(
+                    std::ptr::null_mut(),
+                    total,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                    libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                    -1,
+                    0,
+                )
+            };
+            if raw == libc::MAP_FAILED {
+                return None;
+            }
+            // SAFETY: `raw` is page-aligned and `guard` covers the bottom page of the mapping.
+            if unsafe { libc::mprotect(raw, guard, libc::PROT_NONE) } != 0 {
+                let _ = unsafe { libc::munmap(raw, total) };
+                return None;
+            }
+            Some(Self {
+                base: raw.cast::<u8>(),
                 total,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
-                -1,
-                0,
+                guard,
+            })
+        }
+        #[cfg(windows)]
+        {
+            let mut mapping = pengvin_linux::mem::Mapping::anonymous(
+                total,
+                pengvin_linux::mem::Access::ReadWrite,
             )
-        };
-        if raw == libc::MAP_FAILED {
-            return None;
+            .ok()?;
+            mapping
+                .protect(0..guard, pengvin_linux::mem::Access::None)
+                .ok()?;
+            let raw = std::mem::ManuallyDrop::new(mapping).addr() as *mut u8;
+            Some(Self {
+                base: raw,
+                total,
+                guard,
+            })
         }
-        // SAFETY: `raw` is page-aligned and `guard` covers the bottom page of the mapping.
-        if unsafe { libc::mprotect(raw, guard, libc::PROT_NONE) } != 0 {
-            let _ = unsafe { libc::munmap(raw, total) };
-            return None;
-        }
-        Some(Self {
-            base: raw.cast::<u8>(),
-            total,
-            guard,
-        })
     }
 
     fn usable_ptr(&self) -> *mut u8 {
@@ -3235,13 +3259,26 @@ impl GuardedFiberStack {
 
 impl Drop for GuardedFiberStack {
     fn drop(&mut self) {
+        #[cfg(unix)]
         // SAFETY: `base` and `total` came from `mmap` in `GuardedFiberStack::new`.
         let _ = unsafe { libc::munmap(self.base.cast(), self.total) };
+        #[cfg(windows)]
+        {
+            unsafe extern "system" {
+                #[link_name = "VirtualFree"]
+                fn win_virtual_free(addr: *mut c_void, size: usize, free_type: u32) -> i32;
+            }
+            // SAFETY: MEM_RELEASE (0x8000) frees the VirtualAlloc mapping.
+            let _ = unsafe { win_virtual_free(self.base.cast(), 0, 0x8000) };
+        }
     }
 }
 
 struct Fiber {
+    #[cfg(unix)]
     ctx: libc::ucontext_t,
+    #[cfg(windows)]
+    ctx: [u8; 8],
     stack: Option<GuardedFiberStack>,
     entry: usize,
     param: usize,
@@ -3254,18 +3291,25 @@ struct Fiber {
 }
 
 fn teb_base() -> usize {
-    let mut gs = 0usize;
-    // SAFETY: arch_prctl writes the current GS base through the pointer.
-    // Read fresh every call: a cached base would lie forever if this OS
-    // thread's GS ever changed after the first fiber operation.
-    unsafe {
-        libc::syscall(
-            libc::SYS_arch_prctl,
-            0x1004 as libc::c_long, // ARCH_GET_GS
-            &mut gs as *mut usize as libc::c_ulong,
-        );
+    #[cfg(unix)]
+    {
+        let mut gs = 0usize;
+        // SAFETY: arch_prctl writes the current GS base through the pointer.
+        // Read fresh every call: a cached base would lie forever if this OS
+        // thread's GS ever changed after the first fiber operation.
+        unsafe {
+            libc::syscall(
+                libc::SYS_arch_prctl,
+                0x1004 as libc::c_long, // ARCH_GET_GS
+                &mut gs as *mut usize as libc::c_ulong,
+            );
+        }
+        gs
     }
-    gs
+    #[cfg(windows)]
+    {
+        0
+    }
 }
 
 /// The GS base only counts as this thread's TEB when the stack fields read
@@ -3282,30 +3326,38 @@ fn teb_usable(teb: usize) -> bool {
     if TEB_VALIDATED_BASE.with(|base| base.get()) == teb {
         return true;
     }
-    // One 16-byte probe covers StackBase/StackLimit; a same-bytes writev
-    // then proves the page writable before any direct write is trusted.
-    let mut fields = [0usize; 2];
-    let local = libc::iovec {
-        iov_base: fields.as_mut_ptr().cast::<c_void>(),
-        iov_len: 16,
-    };
-    let remote = libc::iovec {
-        iov_base: (teb + 8) as *mut c_void,
-        iov_len: 16,
-    };
-    // SAFETY: process_vm_readv/writev copy through the iovecs; `fields`
-    // holds the same 16 bytes for the write-back probe.
-    let copied = unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
-    if copied != 16 {
+    #[cfg(windows)]
+    {
+        let _ = teb;
         return false;
     }
-    let (hi, lo) = (fields[0], fields[1]);
-    if !teb_range_ok(teb, lo, hi) {
-        return false;
-    }
-    let written = unsafe { libc::process_vm_writev(libc::getpid(), &local, 1, &remote, 1, 0) };
-    if written != 16 {
-        return false;
+    #[cfg(unix)]
+    {
+        // One 16-byte probe covers StackBase/StackLimit; a same-bytes writev
+        // then proves the page writable before any direct write is trusted.
+        let mut fields = [0usize; 2];
+        let local = libc::iovec {
+            iov_base: fields.as_mut_ptr().cast::<c_void>(),
+            iov_len: 16,
+        };
+        let remote = libc::iovec {
+            iov_base: (teb + 8) as *mut c_void,
+            iov_len: 16,
+        };
+        // SAFETY: process_vm_readv/writev copy through the iovecs; `fields`
+        // holds the same 16 bytes for the write-back probe.
+        let copied = unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
+        if copied != 16 {
+            return false;
+        }
+        let (hi, lo) = (fields[0], fields[1]);
+        if !teb_range_ok(teb, lo, hi) {
+            return false;
+        }
+        let written = unsafe { libc::process_vm_writev(libc::getpid(), &local, 1, &remote, 1, 0) };
+        if written != 16 {
+            return false;
+        }
     }
     TEB_VALIDATED_BASE.with(|base| base.set(teb));
     true
@@ -3438,6 +3490,7 @@ fn register_fiber(
         stack_hi,
         refs: AtomicU32::new(1),
     });
+    #[cfg(unix)]
     if fiber.started {
         unsafe { libc::getcontext(&mut fiber.ctx) };
     }
@@ -3461,44 +3514,52 @@ fn fiber_switch(target: usize) -> bool {
     if current == target {
         return true;
     }
-    let (cur_ctx, tgt_ctx, tgt_bounds) = {
-        let mut fibers = locked(&FIBERS);
-        let ((tgt_ctx, tgt_ptr), tgt_bounds) = {
-            let Some(tgt) = fibers.get_mut(&target) else {
+    #[cfg(windows)]
+    {
+        let _ = (current, target);
+        false
+    }
+    #[cfg(unix)]
+    {
+        let (cur_ctx, tgt_ctx, tgt_bounds) = {
+            let mut fibers = locked(&FIBERS);
+            let ((tgt_ctx, tgt_ptr), tgt_bounds) = {
+                let Some(tgt) = fibers.get_mut(&target) else {
+                    return false;
+                };
+                tgt.return_to = current;
+                if !tgt.started {
+                    unsafe { libc::getcontext(&mut tgt.ctx) };
+                    if let Some(stack) = tgt.stack.as_ref() {
+                        tgt.ctx.uc_stack.ss_sp = stack.usable_ptr() as *mut c_void;
+                        tgt.ctx.uc_stack.ss_size = stack.usable_len();
+                        tgt.ctx.uc_stack.ss_flags = 0;
+                    }
+                    tgt.ctx.uc_link = std::ptr::null_mut();
+                    unsafe { libc::makecontext(&mut tgt.ctx, fiber_trampoline, 0) };
+                    tgt.started = true;
+                }
+                tgt.refs.fetch_add(1, Ordering::Relaxed);
+                let tgt_ptr: *const Fiber = &**tgt;
+                let tgt_bounds = (tgt.stack_lo, tgt.stack_hi);
+                ((&raw mut tgt.ctx, tgt_ptr as usize), tgt_bounds)
+            };
+            let Some(cur) = fibers.get_mut(&current) else {
+                unsafe { &*(tgt_ptr as *const Fiber) }
+                    .refs
+                    .fetch_sub(1, Ordering::Relaxed);
                 return false;
             };
-            tgt.return_to = current;
-            if !tgt.started {
-                unsafe { libc::getcontext(&mut tgt.ctx) };
-                if let Some(stack) = tgt.stack.as_ref() {
-                    tgt.ctx.uc_stack.ss_sp = stack.usable_ptr() as *mut c_void;
-                    tgt.ctx.uc_stack.ss_size = stack.usable_len();
-                    tgt.ctx.uc_stack.ss_flags = 0;
-                }
-                tgt.ctx.uc_link = std::ptr::null_mut();
-                unsafe { libc::makecontext(&mut tgt.ctx, fiber_trampoline, 0) };
-                tgt.started = true;
-            }
-            tgt.refs.fetch_add(1, Ordering::Relaxed);
-            let tgt_ptr: *const Fiber = &**tgt;
-            let tgt_bounds = (tgt.stack_lo, tgt.stack_hi);
-            ((&raw mut tgt.ctx, tgt_ptr as usize), tgt_bounds)
+            cur.refs.fetch_add(1, Ordering::Relaxed);
+            (&raw mut cur.ctx, tgt_ctx, tgt_bounds)
         };
-        let Some(cur) = fibers.get_mut(&current) else {
-            unsafe { &*(tgt_ptr as *const Fiber) }
-                .refs
-                .fetch_sub(1, Ordering::Relaxed);
-            return false;
-        };
-        cur.refs.fetch_add(1, Ordering::Relaxed);
-        (&raw mut cur.ctx, tgt_ctx, tgt_bounds)
-    };
-    CURRENT_FIBER.set(target);
-    teb_set_stack(tgt_bounds.0, tgt_bounds.1, target);
-    unsafe { libc::swapcontext(cur_ctx, tgt_ctx) };
-    fiber_release_ref(target);
-    fiber_release_ref(current);
-    true
+        CURRENT_FIBER.set(target);
+        teb_set_stack(tgt_bounds.0, tgt_bounds.1, target);
+        unsafe { libc::swapcontext(cur_ctx, tgt_ctx) };
+        fiber_release_ref(target);
+        fiber_release_ref(current);
+        true
+    }
 }
 
 /// # Safety
@@ -3670,35 +3731,46 @@ pub unsafe extern "win64" fn GetThreadContext(thread: HANDLE, context: *mut c_vo
     guard(0, || {
         require(!context.is_null(), ERROR_INVALID_PARAMETER)?;
         require(thread == CURRENT_THREAD_HANDLE, ERROR_ACCESS_DENIED)?;
-        let mut uc: libc::ucontext_t = unsafe { std::mem::zeroed() };
-        unsafe { libc::getcontext(&mut uc) };
-        let gregs = &uc.uc_mcontext.gregs;
-        let registers = [
-            libc::REG_RAX,
-            libc::REG_RCX,
-            libc::REG_RDX,
-            libc::REG_RBX,
-            libc::REG_RSP,
-            libc::REG_RBP,
-            libc::REG_RSI,
-            libc::REG_RDI,
-        ];
-        let registers = registers
-            .into_iter()
-            .chain((0..8).map(|slot| libc::REG_R8 + slot))
-            .chain([libc::REG_RIP]);
-        let context = context.cast::<u8>();
-        // SAFETY: the caller guarantees 1232 writable bytes at `context`.
-        unsafe {
-            ptr::write_bytes(context, 0, 1232);
-            context.add(48).cast::<u32>().write_unaligned(0x100003);
-            for (slot, register) in registers.enumerate() {
-                let value = gregs[register as usize] as u64;
-                context
-                    .add(120 + slot * 8)
-                    .cast::<u64>()
-                    .write_unaligned(value);
+        #[cfg(unix)]
+        {
+            let mut uc: libc::ucontext_t = unsafe { std::mem::zeroed() };
+            unsafe { libc::getcontext(&mut uc) };
+            let gregs = &uc.uc_mcontext.gregs;
+            let registers = [
+                libc::REG_RAX,
+                libc::REG_RCX,
+                libc::REG_RDX,
+                libc::REG_RBX,
+                libc::REG_RSP,
+                libc::REG_RBP,
+                libc::REG_RSI,
+                libc::REG_RDI,
+            ];
+            let registers = registers
+                .into_iter()
+                .chain((0..8).map(|slot| libc::REG_R8 + slot))
+                .chain([libc::REG_RIP]);
+            let context = context.cast::<u8>();
+            // SAFETY: the caller guarantees 1232 writable bytes at `context`.
+            unsafe {
+                ptr::write_bytes(context, 0, 1232);
+                context.add(48).cast::<u32>().write_unaligned(0x100003);
+                for (slot, register) in registers.enumerate() {
+                    let value = gregs[register as usize] as u64;
+                    context
+                        .add(120 + slot * 8)
+                        .cast::<u64>()
+                        .write_unaligned(value);
+                }
             }
+        }
+        #[cfg(windows)]
+        {
+            unsafe extern "system" {
+                fn RtlCaptureContext(context_record: *mut c_void);
+            }
+            // SAFETY: caller guarantees a 1232-byte x64 CONTEXT at `context`.
+            unsafe { RtlCaptureContext(context) };
         }
         Ok(1)
     })
@@ -3813,26 +3885,45 @@ fn pe_info_at(
         // concurrent munmap (the loader maps/unmaps during startup), and a
         // direct read would fault the host instead of reporting no image.
         let mut value = std::mem::MaybeUninit::<T>::uninit();
-        let local = libc::iovec {
-            iov_base: value.as_mut_ptr().cast::<c_void>(),
-            iov_len: std::mem::size_of::<T>(),
+        #[cfg(unix)]
+        let ok = {
+            let local = libc::iovec {
+                iov_base: value.as_mut_ptr().cast::<c_void>(),
+                iov_len: std::mem::size_of::<T>(),
+            };
+            let remote = libc::iovec {
+                iov_base: addr as *mut c_void,
+                iov_len: std::mem::size_of::<T>(),
+            };
+            unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) }
+                == std::mem::size_of::<T>() as isize
         };
-        let remote = libc::iovec {
-            iov_base: addr as *mut c_void,
-            iov_len: std::mem::size_of::<T>(),
+        #[cfg(windows)]
+        let ok = {
+            unsafe extern "system" {
+                fn GetCurrentProcess() -> *mut c_void;
+                fn ReadProcessMemory(
+                    process: *mut c_void,
+                    base: *const c_void,
+                    buf: *mut c_void,
+                    size: usize,
+                    read: *mut usize,
+                ) -> i32;
+            }
+            let mut read = 0usize;
+            // SAFETY: kernel-checked read of our own process memory into `value`.
+            unsafe {
+                ReadProcessMemory(
+                    GetCurrentProcess(),
+                    addr as *const c_void,
+                    value.as_mut_ptr().cast::<c_void>(),
+                    std::mem::size_of::<T>(),
+                    &mut read,
+                ) != 0
+            } && read == std::mem::size_of::<T>()
         };
-        let copied = unsafe {
-            libc::process_vm_readv(
-                libc::getpid(),
-                &local,
-                1,
-                &remote,
-                1,
-                0,
-            )
-        };
-        if copied == std::mem::size_of::<T>() as isize {
-            // SAFETY: process_vm_readv filled the whole value.
+        if ok {
+            // SAFETY: read filled the whole value.
             Some(unsafe { value.assume_init() })
         } else {
             None

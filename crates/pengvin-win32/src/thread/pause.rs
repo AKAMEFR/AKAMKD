@@ -304,14 +304,28 @@ fn all_stopped(list: &[Stop], slots: &[Option<usize>], how: &mut [How], generati
 }
 
 fn alive(tid: u32) -> bool {
-    // SAFETY: signal 0 to a thread of our own process only checks that it exists.
-    let rc = unsafe { libc::syscall(libc::SYS_tgkill, std::process::id() as libc::pid_t, tid as libc::c_int, 0) };
-    rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    #[cfg(unix)]
+    {
+        // SAFETY: signal 0 to a thread of our own process only checks that it exists.
+        let rc = unsafe { libc::syscall(libc::SYS_tgkill, std::process::id() as libc::pid_t, tid as libc::c_int, 0) };
+        rc == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    }
+    #[cfg(windows)]
+    {
+        pengvin_linux::sys::priority(tid).is_ok()
+    }
 }
 
 fn reprotect(range: &Range<usize>, prot: i32) -> bool {
-    // SAFETY: a mapped range of whole pages; a protection change invalidates no reference.
-    unsafe { libc::mprotect(range.start as *mut libc::c_void, range.len(), prot) == 0 }
+    #[cfg(unix)]
+    {
+        // SAFETY: a mapped range of whole pages; a protection change invalidates no reference.
+        unsafe { libc::mprotect(range.start as *mut libc::c_void, range.len(), prot) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        pengvin_linux::mem::reprotect(&[(range.clone(), prot)]).is_ok()
+    }
 }
 
 /// With every thread stopped: allocates nothing and takes no lock.
@@ -336,7 +350,11 @@ unsafe fn write_stopped(
         }
     }
     for (opened, (range, prot)) in parts.iter().enumerate() {
-        if !reprotect(range, prot | libc::PROT_READ | libc::PROT_WRITE) {
+        #[cfg(unix)]
+        const PROT_RW: i32 = libc::PROT_READ | libc::PROT_WRITE;
+        #[cfg(windows)]
+        const PROT_RW: i32 = 1 | 2;
+        if !reprotect(range, prot | PROT_RW) {
             for (range, prot) in &parts[..opened] {
                 reprotect(range, *prot);
             }

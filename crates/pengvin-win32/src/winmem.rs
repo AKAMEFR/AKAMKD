@@ -1,7 +1,10 @@
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals)]
 
 use std::collections::HashMap;
-use std::ffi::{CString, c_void};
+use std::ffi::c_void;
+#[cfg(unix)]
+use std::ffi::CString;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::sync::{LazyLock, Mutex};
 
@@ -48,8 +51,28 @@ pub fn protection_of(access: Access) -> PAGE_PROTECTION_FLAGS {
     }
 }
 
+#[cfg(windows)]
+const PROT_NONE: libc::c_int = 0;
+#[cfg(windows)]
+const PROT_READ: libc::c_int = 1;
+#[cfg(windows)]
+const PROT_WRITE: libc::c_int = 2;
+#[cfg(windows)]
+const PROT_EXEC: libc::c_int = 4;
+#[cfg(unix)]
+use libc::{PROT_EXEC, PROT_NONE, PROT_READ, PROT_WRITE};
+
 pub(crate) fn set_errno(code: libc::c_int) {
+    #[cfg(unix)]
     unsafe { *libc::__errno_location() = code };
+    #[cfg(windows)]
+    {
+        unsafe extern "C" {
+            fn _errno() -> *mut libc::c_int;
+        }
+        // SAFETY: UCRT thread-local errno pointer.
+        unsafe { *_errno() = code };
+    }
 }
 
 fn taken<T>(result: Result<T, Refused>) -> Option<T> {
@@ -538,17 +561,17 @@ fn mapping_protect(protect: PAGE_PROTECTION_FLAGS) -> Option<i32> {
     // in the same order as before.
     let protect = protect & 0xFF;
     if protect == PAGE_NOACCESS {
-        Some(libc::PROT_NONE)
+        Some(PROT_NONE)
     } else if protect == PAGE_READONLY {
-        Some(libc::PROT_READ)
+        Some(PROT_READ)
     } else if protect == PAGE_READWRITE || protect == PAGE_WRITECOPY {
-        Some(libc::PROT_READ | libc::PROT_WRITE)
+        Some(PROT_READ | PROT_WRITE)
     } else if protect == PAGE_EXECUTE {
-        Some(libc::PROT_EXEC)
+        Some(PROT_EXEC)
     } else if protect == PAGE_EXECUTE_READ {
-        Some(libc::PROT_READ | libc::PROT_EXEC)
+        Some(PROT_READ | PROT_EXEC)
     } else if protect == PAGE_EXECUTE_READWRITE || protect == PAGE_EXECUTE_WRITECOPY {
-        Some(libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC)
+        Some(PROT_READ | PROT_WRITE | PROT_EXEC)
     } else {
         None
     }
@@ -571,55 +594,101 @@ pub unsafe extern "win64" fn CreateFileMappingW(
         return fail(ERROR_INVALID_PARAMETER, std::ptr::null_mut());
     };
     let size = ((u64::from(max_hi)) << 32) | u64::from(max_lo);
-    let (fd, len) = if file.is_null() || file as usize == usize::MAX {
-        if size == 0 {
+    #[cfg(unix)]
+    let (fd, len, ptr) = {
+        let (fd, len) = if file.is_null() || file as usize == usize::MAX {
+            if size == 0 {
+                return fail(ERROR_INVALID_PARAMETER, std::ptr::null_mut());
+            }
+            (-1, size as usize)
+        } else {
+            let Some(path) = crate::fs::handle_path(file) else {
+                return fail(ERROR_INVALID_HANDLE, std::ptr::null_mut());
+            };
+            let Ok(cpath) = CString::new(path.as_os_str().as_bytes()) else {
+                return fail(ERROR_INVALID_PARAMETER, std::ptr::null_mut());
+            };
+            let writable = prot & PROT_WRITE != 0;
+            // SAFETY: `cpath` is a valid C string for the call.
+            let fd = unsafe { libc::open(cpath.as_ptr(), if writable { libc::O_RDWR } else { libc::O_RDONLY }) };
+            if fd < 0 {
+                return fail(ERROR_FILE_NOT_FOUND, std::ptr::null_mut());
+            }
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: `st` is a valid out-pointer.
+            unsafe { libc::fstat(fd, &mut st) };
+            let file_len = st.st_size.max(0) as usize;
+            let len = if size == 0 { file_len } else { size as usize };
+            if writable && len > file_len {
+                // SAFETY: extending a writable file mapping's backing store.
+                unsafe { libc::ftruncate(fd, len as _) };
+            }
+            (fd, len)
+        };
+        if len == 0 {
             return fail(ERROR_INVALID_PARAMETER, std::ptr::null_mut());
         }
-        (-1, size as usize)
-    } else {
-        let Some(path) = crate::fs::handle_path(file) else {
-            return fail(ERROR_INVALID_HANDLE, std::ptr::null_mut());
+        // SAFETY: `fd` is -1 (anonymous) or an owned fd from above.
+        let ptr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                len,
+                prot,
+                libc::MAP_SHARED,
+                fd,
+                0,
+            )
         };
-        let Ok(cpath) = CString::new(path.as_os_str().as_bytes()) else {
+        if ptr == libc::MAP_FAILED {
+            if fd >= 0 {
+                unsafe { libc::close(fd) };
+            }
+            return fail(ERROR_NOT_ENOUGH_MEMORY, std::ptr::null_mut());
+        }
+        (fd, len, ptr)
+    };
+    #[cfg(windows)]
+    let (fd, len, ptr) = {
+        let (file_bytes, len) = if file.is_null() || file as usize == usize::MAX {
+            if size == 0 {
+                return fail(ERROR_INVALID_PARAMETER, std::ptr::null_mut());
+            }
+            (None, size as usize)
+        } else {
+            let Some(path) = crate::fs::handle_path(file) else {
+                return fail(ERROR_INVALID_HANDLE, std::ptr::null_mut());
+            };
+            let Ok(data) = std::fs::read(&path) else {
+                return fail(ERROR_FILE_NOT_FOUND, std::ptr::null_mut());
+            };
+            let len = if size == 0 { data.len() } else { size as usize };
+            (Some(data), len)
+        };
+        if len == 0 {
             return fail(ERROR_INVALID_PARAMETER, std::ptr::null_mut());
+        }
+        let access = if prot & PROT_EXEC != 0 && prot & PROT_WRITE != 0 {
+            Access::ReadWriteExecute
+        } else if prot & PROT_EXEC != 0 {
+            Access::ReadExecute
+        } else if prot & PROT_WRITE != 0 {
+            Access::ReadWrite
+        } else {
+            Access::Read
         };
-        let writable = prot & libc::PROT_WRITE != 0;
-        // SAFETY: `cpath` is a valid C string for the call.
-        let fd = unsafe { libc::open(cpath.as_ptr(), if writable { libc::O_RDWR } else { libc::O_RDONLY }) };
-        if fd < 0 {
-            return fail(ERROR_FILE_NOT_FOUND, std::ptr::null_mut());
+        let Ok(mut mapping) = pengvin_linux::mem::Mapping::anonymous(len, Access::ReadWrite) else {
+            return fail(ERROR_NOT_ENOUGH_MEMORY, std::ptr::null_mut());
+        };
+        if let Some(data) = file_bytes
+            && let Some(slice) = mapping.as_mut_slice()
+        {
+            let copy_len = data.len().min(slice.len());
+            slice[..copy_len].copy_from_slice(&data[..copy_len]);
         }
-        let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        // SAFETY: `st` is a valid out-pointer.
-        unsafe { libc::fstat(fd, &mut st) };
-        let file_len = st.st_size.max(0) as usize;
-        let len = if size == 0 { file_len } else { size as usize };
-        if writable && len > file_len {
-            // SAFETY: extending a writable file mapping's backing store.
-            unsafe { libc::ftruncate(fd, len as _) };
-        }
-        (fd, len)
+        let _ = mapping.protect(0..len, access);
+        let addr = std::mem::ManuallyDrop::new(mapping).addr();
+        (-1, len, addr as *mut c_void)
     };
-    if len == 0 {
-        return fail(ERROR_INVALID_PARAMETER, std::ptr::null_mut());
-    }
-    // SAFETY: `fd` is -1 (anonymous) or an owned fd from above.
-    let ptr = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            len,
-            prot,
-            libc::MAP_SHARED,
-            fd,
-            0,
-        )
-    };
-    if ptr == libc::MAP_FAILED {
-        if fd >= 0 {
-            unsafe { libc::close(fd) };
-        }
-        return fail(ERROR_NOT_ENOUGH_MEMORY, std::ptr::null_mut());
-    }
     let boxed = Box::new(FileMapping {
         ptr: ptr.cast::<u8>(),
         len,
@@ -659,44 +728,55 @@ fn map_view(
     if access & 0xF == 0 {
         return fail(ERROR_INVALID_PARAMETER, std::ptr::null_mut());
     }
-    let mut prot = libc::PROT_NONE;
+    let mut prot = PROT_NONE;
     if access & FILE_MAP_READ != 0 || access & FILE_MAP_COPY != 0 {
-        prot |= libc::PROT_READ;
+        prot |= PROT_READ;
     }
     if access & FILE_MAP_WRITE != 0 || access & FILE_MAP_COPY != 0 {
-        prot |= libc::PROT_WRITE;
+        prot |= PROT_WRITE;
     }
     if access & FILE_MAP_EXECUTE != 0 {
-        prot |= libc::PROT_EXEC;
+        prot |= PROT_EXEC;
     }
-    if mapping.fd < 0 && preferred.is_null() {
-        // Anonymous views are slices of the one reservation.
+    #[cfg(windows)]
+    {
+        let _ = (prot, preferred);
         // SAFETY: bounds checked above.
         let ptr = unsafe { mapping.ptr.add(offset) };
         mapping.views.push((ptr as usize, len));
-        return ptr as *mut c_void;
+        ptr as *mut c_void
     }
-    let flags = if access & FILE_MAP_COPY != 0 {
-        libc::MAP_PRIVATE
-    } else {
-        libc::MAP_SHARED
-    } | if mapping.fd < 0 { libc::MAP_ANONYMOUS } else { 0 };
-    // SAFETY: offset/len bounds checked; fd is the mapping's own.
-    let ptr = unsafe {
-        libc::mmap(
-            preferred,
-            len,
-            prot,
-            flags,
-            mapping.fd,
-            offset as libc::off_t,
-        )
-    };
-    if ptr == libc::MAP_FAILED {
-        return fail(ERROR_NOT_ENOUGH_MEMORY, std::ptr::null_mut());
+    #[cfg(unix)]
+    {
+        if mapping.fd < 0 && preferred.is_null() {
+            // Anonymous views are slices of the one reservation.
+            // SAFETY: bounds checked above.
+            let ptr = unsafe { mapping.ptr.add(offset) };
+            mapping.views.push((ptr as usize, len));
+            return ptr as *mut c_void;
+        }
+        let flags = if access & FILE_MAP_COPY != 0 {
+            libc::MAP_PRIVATE
+        } else {
+            libc::MAP_SHARED
+        } | if mapping.fd < 0 { libc::MAP_ANONYMOUS } else { 0 };
+        // SAFETY: offset/len bounds checked; fd is the mapping's own.
+        let ptr = unsafe {
+            libc::mmap(
+                preferred,
+                len,
+                prot,
+                flags,
+                mapping.fd,
+                offset as libc::off_t,
+            )
+        };
+        if ptr == libc::MAP_FAILED {
+            return fail(ERROR_NOT_ENOUGH_MEMORY, std::ptr::null_mut());
+        }
+        mapping.views.push((ptr as usize, len));
+        ptr
     }
-    mapping.views.push((ptr as usize, len));
-    ptr
 }
 
 /// # Safety
@@ -752,10 +832,13 @@ pub unsafe extern "win64" fn UnmapViewOfFile(ptr: *const c_void) -> BOOL {
             let (view, len) = mapping.views.remove(at);
             // Anonymous slice views share the base reservation; only real
             // mmap views are unmapped.
+            #[cfg(unix)]
             if !(mapping.fd < 0 && view != mapping.ptr as usize) {
                 // SAFETY: a registered view of exactly `len` bytes.
                 unsafe { libc::munmap(view as *mut c_void, len) };
             }
+            #[cfg(windows)]
+            let _ = (view, len);
             return 1;
         }
     }
@@ -971,7 +1054,7 @@ pub fn describe_all(at: usize) -> Option<(MEMORY_BASIC_INFORMATION, Holder)> {
         .into_iter()
         .fold(usize::MAX, usize::min);
     let protect = protection_of(mapping.access());
-    let committed = mapping.prot != libc::PROT_NONE;
+    let committed = mapping.prot != PROT_NONE;
     let info = MEMORY_BASIC_INFORMATION {
         BaseAddress: page as *mut c_void,
         AllocationBase: start as *mut c_void,

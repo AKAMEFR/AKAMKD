@@ -1,6 +1,9 @@
 
 #![allow(non_snake_case)]
 
+
+#[cfg(unix)]
+mod imp {
 use std::collections::HashSet;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -1342,3 +1345,41 @@ mod tests {
         });
     }
 }
+
+}
+
+#[cfg(unix)]
+pub use imp::*;
+
+#[cfg(windows)]
+mod imp {
+    use std::ffi::CString;
+    use std::sync::OnceLock;
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+
+    fn ws2_32() -> windows_sys::Win32::Foundation::HMODULE {
+        static MOD: OnceLock<usize> = OnceLock::new();
+        *MOD.get_or_init(|| {
+            // SAFETY: constant NUL-terminated system DLL name.
+            unsafe { LoadLibraryA(c"ws2_32.dll".as_ptr().cast()) as usize }
+        }) as windows_sys::Win32::Foundation::HMODULE
+    }
+
+    pub fn resolve(dll: &str, name: &str) -> Option<usize> {
+        let dll_lower = dll.to_ascii_lowercase();
+        if dll_lower != "ws2_32.dll" && dll_lower != "wsock32.dll" {
+            return None;
+        }
+        let module = ws2_32();
+        if module.is_null() {
+            return None;
+        }
+        let cname = CString::new(name).ok()?;
+        // SAFETY: loaded system ws2_32.dll module and NUL-terminated export name.
+        let proc = unsafe { GetProcAddress(module, cname.as_ptr().cast()) }?;
+        Some(proc as usize)
+    }
+}
+
+#[cfg(windows)]
+pub use imp::*;
