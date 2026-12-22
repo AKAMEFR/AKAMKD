@@ -25,6 +25,18 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
+      - name: Install glslangValidator (Khronos glslang 16.7.0)
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\glslang"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/KhronosGroup/glslang/releases/download/16.7.0/glslang-16.7.0-windows-x86_64-release.zip" -OutFile "$dir\glslang.zip"
+          Expand-Archive -Path "$dir\glslang.zip" -DestinationPath $dir -Force
+          $exe = Get-ChildItem -Path $dir -Filter "glslangValidator.exe" -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "glslangValidator.exe not found in archive" }
+          $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $exe.FullName --version
+
       - name: Build AKAMKD (release, x86_64-pc-windows-msvc)
         run: cargo build --release --target x86_64-pc-windows-msvc -p pengvin
 
