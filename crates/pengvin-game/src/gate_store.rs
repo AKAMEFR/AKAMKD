@@ -44,8 +44,10 @@ static SINK: AtomicUsize = AtomicUsize::new(0);
 core::arch::global_asm!(
     ".text",
     ".globl pengvin_gate_store_hook",
+    ".if {elf}",
     ".hidden pengvin_gate_store_hook",
     ".type pengvin_gate_store_hook, @function",
+    ".endif",
     "pengvin_gate_store_hook:",
     "sub rsp, 0x28",
     "call qword ptr [rip + {original}]",
@@ -92,9 +94,12 @@ core::arch::global_asm!(
     "popfq",
     "lea rsp, [rsp + 0x28]",
     "ret",
+    ".if {elf}",
     ".size pengvin_gate_store_hook, . - pengvin_gate_store_hook",
+    ".endif",
     original = sym ORIGINAL,
     sink = sym SINK,
+    elf = const cfg!(target_os = "linux") as u8,
 );
 
 // The init store's stub, called from its relay in the middle of a title function: the stack's
@@ -103,8 +108,10 @@ core::arch::global_asm!(
 core::arch::global_asm!(
     ".text",
     ".globl pengvin_gate_init_stub",
+    ".if {elf}",
     ".hidden pengvin_gate_init_stub",
     ".type pengvin_gate_init_stub, @function",
+    ".endif",
     "pengvin_gate_init_stub:",
     "pushfq",
     "push rax",
@@ -145,8 +152,11 @@ core::arch::global_asm!(
     "pop rax",
     "popfq",
     "ret",
+    ".if {elf}",
     ".size pengvin_gate_init_stub, . - pengvin_gate_init_stub",
+    ".endif",
     sink = sym SINK,
+    elf = const cfg!(target_os = "linux") as u8,
 );
 
 unsafe extern "C" {

@@ -85,8 +85,10 @@ struct Saved {
 core::arch::global_asm!(
     ".text",
     ".globl pengvin_title_write_seen",
+    ".if {elf}",
     ".hidden pengvin_title_write_seen",
     ".type pengvin_title_write_seen, @function",
+    ".endif",
     "pengvin_title_write_seen:",
     // [rsp] the stub's return, [rsp+8] the kind.
     "pushfq",
@@ -129,8 +131,11 @@ core::arch::global_asm!(
     "pop rax",
     "popfq",
     "ret",
+    ".if {elf}",
     ".size pengvin_title_write_seen, . - pengvin_title_write_seen",
+    ".endif",
     seen = sym seen,
+    elf = const cfg!(target_os = "linux") as u8,
 );
 
 unsafe extern "C" {

@@ -118,7 +118,9 @@ std::arch::global_asm!(
     concat!(
         "
         .globl victory_replay_thunk
+        .if {elf}
         .type victory_replay_thunk, @function
+        .endif
     victory_replay_thunk:
         mov rax, gs:[0x58]
         add rax, [rip + {tls_slot}]
@@ -186,6 +188,7 @@ std::arch::global_asm!(
     pass = sym pass,
     restore = sym restore,
     end = sym end,
+    elf = const cfg!(target_os = "linux") as u8,
 );
 
 unsafe extern "C" {

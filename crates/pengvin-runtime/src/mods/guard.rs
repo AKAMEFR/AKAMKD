@@ -64,8 +64,10 @@ core::arch::global_asm!(
     ".text",
     ".p2align 4",
     ".globl pengvin_mod_guard_enter",
+    ".if {elf}",
     ".hidden pengvin_mod_guard_enter",
     ".type pengvin_mod_guard_enter, @function",
+    ".endif",
     // SysV AMD64: rdi = buf, rsi = func, rdx = arg
     "pengvin_mod_guard_enter:",
     "mov [rdi + 0x00], rbx",
@@ -81,12 +83,16 @@ core::arch::global_asm!(
     "stmxcsr dword ptr [rdi + 0x40]",
     "mov rdi, rdx",
     "jmp rsi",
+    ".if {elf}",
     ".size pengvin_mod_guard_enter, . - pengvin_mod_guard_enter",
+    ".endif",
 
     ".p2align 4",
     ".globl pengvin_mod_guard_land",
+    ".if {elf}",
     ".hidden pengvin_mod_guard_land",
     ".type pengvin_mod_guard_land, @function",
+    ".endif",
     // Entered via ucontext redirect with rdi = buf.
     "pengvin_mod_guard_land:",
     "mov rbx, [rdi + 0x00]",
@@ -99,7 +105,10 @@ core::arch::global_asm!(
     "ldmxcsr dword ptr [rdi + 0x40]",
     "mov rax, [rdi + 0x38]",
     "jmp rax",
+    ".if {elf}",
     ".size pengvin_mod_guard_land, . - pengvin_mod_guard_land",
+    ".endif",
+    elf = const cfg!(target_os = "linux") as u8,
 );
 
 unsafe extern "C" {

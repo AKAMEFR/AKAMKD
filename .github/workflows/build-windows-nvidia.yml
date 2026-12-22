@@ -24,6 +24,8 @@ jobs:
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: Install glslangValidator (Khronos glslang 16.7.0)
         shell: pwsh
@@ -44,7 +46,7 @@ jobs:
           & $exe.FullName --version
 
       - name: Build AKAMKD (release, x86_64-pc-windows-msvc)
-        run: cargo build --release --target x86_64-pc-windows-msvc -p pengvin
+        run: cargo build --locked --keep-going --release --target x86_64-pc-windows-msvc -p pengvin
 
       - name: Package AKAMKD Windows NVIDIA bundle
         shell: pwsh

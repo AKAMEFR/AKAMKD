@@ -46,7 +46,9 @@ unsafe extern "C" {
 std::arch::global_asm!(
     "
     .globl pengvin_after_thunk
+    .if {elf}
     .type pengvin_after_thunk, @function
+    .endif
 pengvin_after_thunk:
     push rcx
     push rdx
@@ -98,6 +100,7 @@ pengvin_after_thunk:
     ",
     enter = sym enter,
     leave = sym leave,
+    elf = const cfg!(target_os = "linux") as u8,
 );
 
 /// # Safety
