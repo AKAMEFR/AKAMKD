@@ -984,7 +984,7 @@ pengvin_core::section! {
     pub struct Run / RunLayer {
         #[title = "Precompile shaders"]
         #[help = "Builds shaders before play, so the title stutters less."]
-        pub precompile: Precompile = Precompile::All,
+        pub precompile: Precompile = if cfg!(windows) { Precompile::Smart } else { Precompile::All },
         #[title = "Shader cache size"]
         #[help = "Active shaders stay on disk even above this limit."]
         pub shader_cache: Memory = Memory::from_mib(16384),

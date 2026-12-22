@@ -9,6 +9,23 @@ use pengvin_gpu::d3d12x::precompile;
 use crate::run::channel::{Channel, Message, Progress};
 use crate::run::precompile::{StepHandoff, Work};
 
+/// Soft budget for scheduling shader jobs, in MiB. Keep the existing 2 GiB floor
+/// for a single heavy pipeline, but always respect a smaller explicit allowance.
+#[cfg(windows)]
+fn windows_shader_budget(requested: u64, available: u64) -> u64 {
+    requested.min((available / 2).clamp(2048, 8192))
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn shader_budget_respects_limits_and_low_memory() {
+    assert_eq!(windows_shader_budget(8192, 0), 2048);
+    assert_eq!(windows_shader_budget(8192, 3072), 2048);
+    assert_eq!(windows_shader_budget(8192, 10240), 5120);
+    assert_eq!(windows_shader_budget(32768, 65536), 8192);
+    assert_eq!(windows_shader_budget(1024, 16384), 1024);
+}
+
 pub fn rank(game: &Path, translate: Option<&str>) -> Result<()> {
     if let Some(name) = translate
         && precompile::named_target(name).is_none()
@@ -84,11 +101,16 @@ pub fn step(handoff: StepHandoff, channel: &Channel) -> ExitCode {
         } => {
             let mut shown: Option<Instant> = None;
             let died = died.map(|code| precompile::Died { code });
+            // Re-sample just before each pass. The launcher may have waited for a prior pass.
+            #[cfg(windows)]
+            let memory_mib = windows_shader_budget(handoff.memory_mib, crate::run::plan::available_ram_mib());
+            #[cfg(not(windows))]
+            let memory_mib = handoff.memory_mib;
             let result = precompile::run(
                 game,
                 handoff.stamp.inputs(game),
                 died.as_ref(),
-                Some(handoff.memory_mib << 20),
+                Some(memory_mib << 20),
                 first_uses,
                 smart,
                 |n| println!("shaders: {n}"),

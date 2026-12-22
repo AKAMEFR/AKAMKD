@@ -97,6 +97,36 @@ pub(crate) fn parse_status_rss(text: &str) -> Rss {
     }
 }
 
+#[cfg(windows)]
+pub fn process_rss() -> Rss {
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Default)]
+    struct Counters {
+        cb: u32,
+        page_faults: u32,
+        peak_working_set: usize,
+        working_set: usize,
+        peak_paged_pool: usize,
+        paged_pool: usize,
+        peak_nonpaged_pool: usize,
+        nonpaged_pool: usize,
+        pagefile: usize,
+        peak_pagefile: usize,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut Counters, size: u32) -> i32;
+    }
+    let size = std::mem::size_of::<Counters>() as u32;
+    let mut counters = Counters { cb: size, ..Counters::default() };
+    // SAFETY: the pseudo-handle is for this process and the buffer matches PROCESS_MEMORY_COUNTERS.
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) };
+    Rss { total: (ok != 0).then_some(counters.working_set as u64), ..Rss::default() }
+}
+
+#[cfg(not(windows))]
 pub fn process_rss() -> Rss {
     let Ok(text) = std::fs::read_to_string("/proc/self/status") else {
         return Rss::default();

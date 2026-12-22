@@ -397,6 +397,12 @@ pub fn sudo(args: &[&str]) -> Option<Vec<u8>> {
     output.status.success().then_some(output.stdout)
 }
 
+#[cfg(windows)]
+pub(crate) fn available_ram_mib() -> u64 {
+    (pengvin_linux::mem::available() as u64) >> 20
+}
+
+#[cfg(not(windows))]
 pub(crate) fn available_ram_mib() -> u64 {
     std::fs::read_to_string("/proc/meminfo")
         .unwrap_or_default()
@@ -412,6 +418,12 @@ fn budget(available: u64, reserve: u64) -> u64 {
     available.saturating_sub(reserve).max(2048)
 }
 
+#[cfg(windows)]
+fn available_mib() -> u64 {
+    available_ram_mib()
+}
+
+#[cfg(not(windows))]
 fn available_mib() -> u64 {
     let available = available_ram_mib();
     let pooled = sudo(&["cat", "/sys/kernel/debug/ttm/page_pool"])

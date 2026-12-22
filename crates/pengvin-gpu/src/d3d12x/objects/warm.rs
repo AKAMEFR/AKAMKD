@@ -353,6 +353,8 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
     WARMING.store(warm, Ordering::Relaxed);
     *NOTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Noted::default());
     let threads = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 8));
+    #[cfg(windows)]
+    let threads = threads.min((available() >> 31).clamp(1, 4) as usize);
     let spawned = pengvin_linux::thread::spawn(
         pengvin_linux::thread::Class::Background,
         "pengvin-objects-list",

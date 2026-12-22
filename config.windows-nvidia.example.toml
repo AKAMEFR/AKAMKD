@@ -23,5 +23,5 @@ perf_hud_corner = "top_right"
 
 [run]
 # Pré-compilation des shaders au lancement + pré-chauffage du cache disque (anti-stuttering).
-precompile = "all"
+precompile = "smart"
 warm_objects = true
