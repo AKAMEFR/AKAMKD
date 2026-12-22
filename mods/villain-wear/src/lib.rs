@@ -1,4 +1,4 @@
-//! Villain Wear ported natively to PengVIn (Linux + Vulkan, Native Mod ABI v1.1).
+//! Villain Wear ported natively to AKAMKD (Linux + Vulkan, Native Mod ABI v1.1).
 //! Author: Villain (Villain-GH) <https://github.com/Villain-GH>
 
 #![allow(dead_code, non_snake_case, static_mut_refs, unsafe_op_in_unsafe_fn, clippy::all)]
@@ -137,11 +137,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cac_core::{BaseTable, Catalog};
-use pengvin_mod::input::Pad;
-use pengvin_mod::{Host, LogLevel, NativeMod};
+use akamkd_mod::input::Pad;
+use akamkd_mod::{Host, LogLevel, NativeMod};
 
 /// The version in Cargo.toml (kept equal to mod.toml by a test): bump both for every release.
-const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (pengvin-abi-v1.1)");
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), " (akamkd-abi-v1.1)");
 
 #[used]
 pub static VILLAIN_WEAR_ATTRIBUTION: &[u8] =
@@ -181,14 +181,14 @@ pub(crate) fn stopping() -> bool {
 }
 
 /// Derives `<mods_root>` when `data_dir` follows the native loader layout
-/// `<mods_root>/.pengvin/data/<mod-id>`.
+/// `<mods_root>/.akamkd/data/<mod-id>`.
 pub(crate) fn mods_root_from_data_dir(data_dir: &Path) -> Option<&Path> {
     let data_parent = data_dir.parent()?;
     if data_parent.file_name().and_then(|n| n.to_str()) != Some("data") {
         return None;
     }
     let state_parent = data_parent.parent()?;
-    if state_parent.file_name().and_then(|n| n.to_str()) != Some(".pengvin") {
+    if !matches!(state_parent.file_name().and_then(|n| n.to_str()), Some(".akamkd" | ".pengvin")) {
         return None;
     }
     state_parent.parent().filter(|p| !p.as_os_str().is_empty())
@@ -593,7 +593,7 @@ static POST_ADDON_STARTED: OnceLock<()> = OnceLock::new();
 static PREBOOT_OK: AtomicBool = AtomicBool::new(false);
 
 /// Finishes catalog, overlay, and animation startup once cross-mod add-on discovery has settled.
-/// Triggered via the 2-hop `"villain_wear:startup_barrier"` event during `pengvin-loader`'s
+/// Triggered via the 2-hop `"villain_wear:startup_barrier"` event during `akamkd-loader`'s
 /// post-entry init drain (before the title starts), with `tick()` as a fallback safety net.
 pub(crate) fn finish_startup_after_addons() {
     if !PREBOOT_OK.load(Ordering::Acquire) {
@@ -748,7 +748,7 @@ impl NativeMod for VillainWearMod {
     const HAS_GAMEPAD_LISTENER: bool = true;
 
     fn init(host: Host) -> Result<Self, String> {
-        host.memory_ext().run_guarded(|| ()).map_err(|_| "PengVIn could not enable fault recovery for this mod.")?;
+        host.memory_ext().run_guarded(|| ()).map_err(|_| "AKAMKD could not enable fault recovery for this mod.")?;
         let _ = HOST.set(host);
         let data_dir = PathBuf::from(host.data_dir());
         let mod_dir = PathBuf::from(host.mod_dir());
@@ -809,7 +809,7 @@ impl NativeMod for VillainWearMod {
     }
 }
 
-pengvin_mod::declare_mod!(VillainWearMod);
+akamkd_mod::declare_mod!(VillainWearMod);
 
 #[cfg(test)]
 mod builtin_swap_tests {
@@ -904,7 +904,7 @@ mod builtin_swap_tests {
             crate::mem::tick_ms()
         ));
         let mods_root = base.join("mods");
-        let data_dir = mods_root.join(".pengvin/data/villain-wear");
+        let data_dir = mods_root.join(".akamkd/data/villain-wear");
         let mod_dir = base.join("installed/mods/villain-wear");
         let assets_dir = mods_root.join("villain-wear-assets");
         let legacy_dir = base.join("legacy-saves/villain-wear");

@@ -14,16 +14,16 @@ let
     url = "https://raw.githubusercontent.com/VHSgunzo/uruntime/v0.8.5/LICENSE";
     hash = "sha256-xLZwsGB+9ibmcHMwk8nkMEs7rMUHZ0Legm1F+D4S6dM=";
   };
-  math = pkgs.runCommand "pengvin-libm" { } ''
+  math = pkgs.runCommand "akamkd-libm" { } ''
     mkdir "$out"
     ln -s ${compat.glibc}/lib/libm.so.6 "$out/libm.so"
   '';
   installer = rustPlatform.buildRustPackage {
-    pname = "pengvin-installer";
+    pname = "akamkd-installer";
     version = (pkgs.lib.importTOML ../Cargo.toml).workspace.package.version;
     src = source;
     inherit cargoDeps;
-    cargoBuildFlags = [ "-p" "pengvin-installer" ];
+    cargoBuildFlags = [ "-p" "akamkd-installer" ];
     doCheck = false;
     env.RUSTFLAGS = "-C target-cpu=x86-64 -L native=${math}";
     nativeBuildInputs = [ pkgs.pkg-config ];
@@ -43,11 +43,11 @@ let
     "${wayland}/lib/libwayland-cursor.so.0"
   ];
 in
-pkgs.runCommand "pengvin-installer-appimage"
+pkgs.runCommand "akamkd-installer-appimage"
   {
     nativeBuildInputs = with pkgs; [ glibc.bin binutils patchelf squashfsTools ];
   }
   ''
-    bash ${source}/scripts/installer-appimage.sh ${installer}/bin/pengvin-installer \
-      "$out/PengVIn-Installer-x86_64.AppImage" ${runtime} ${license} ${pkgs.lib.escapeShellArgs libraries}
+    bash ${source}/scripts/installer-appimage.sh ${installer}/bin/akamkd-installer \
+      "$out/AKAMKD-Installer-x86_64.AppImage" ${runtime} ${license} ${pkgs.lib.escapeShellArgs libraries}
   ''

@@ -38,7 +38,7 @@ pub trait Game {
 // ------------------------------------------------------------------------------------------------ addresses (RVAs)
 
 /// Local player CPed pointer (global). A-wardrobe s2, probe.rs, gate_feed.rs (Experiment 1 PROVEN readable).
-pub const PLAYER_PED_PTR: usize = pengvin_mod::title::PLAYER_PED;
+pub const PLAYER_PED_PTR: usize = akamkd_mod::title::PLAYER_PED;
 /// Player vehicle pointer (nonzero = in a vehicle). Experiment 1 (gate_signals.rs).
 pub const VEHICLE_PTR: usize = 0x0ab7_60c8;
 /// Pause byte: 0 running, 1 pause menu or phone, 2 load or menu transition. Experiment 1.
@@ -169,10 +169,10 @@ pub fn prologue_mismatches(read: &mut dyn FnMut(usize, &mut [u8]) -> bool) -> Ve
 // ------------------------------------------------------------------------------------------------ memory reader
 
 /// A reader that fails instead of faulting (the DLL's is ReadProcessMemory on its own process).
-pub use pengvin_mod::title::{Mem, plausible};
+pub use akamkd_mod::title::{Mem, plausible};
 
 pub fn component(m: &dyn Mem, base: usize, ent: u32, col: u32) -> Result<Option<usize>, &'static str> {
-    pengvin_mod::title::component(m, base, ent, col, pengvin_mod::title::Access::Probe)
+    akamkd_mod::title::component(m, base, ent, col, akamkd_mod::title::Access::Probe)
 }
 
 /// The result of the per-type item table lookup (0x65FB0 = 0x3E24460 on `[0xAB566C0] + type*0x30`).
@@ -1920,7 +1920,7 @@ impl ForceSave {
 /// valid mask +0x30. UNVERIFIED for this build: the watcher logs the raw header once and refuses implausible values.
 pub const PED_POOL_PTR: usize = 0x0abb_6918;
 /// The final camera block (Modmee CV_FINAL, AC2). Layout unknown: logged raw.
-pub const CAM_FINAL: usize = pengvin_mod::title::CAMERA;
+pub const CAM_FINAL: usize = akamkd_mod::title::CAMERA;
 pub const CAM_BYTES: usize = 0x80;
 /// Studio-shot globals (findings/BV s3.2): record count, page pointer, the `StudioShotOutput_%d` counter.
 pub const STUDIO_COUNT: usize = 0x0766_6a28;
@@ -1956,7 +1956,7 @@ pub fn slot_live(flag: u32, mask: u32) -> bool {
 }
 
 /// Sector-packed position: local x, local y, world z, i16 sector x, i16 sector y (32 m sectors).
-pub use pengvin_mod::title::unpack as unpack_sector_pos;
+pub use akamkd_mod::title::unpack as unpack_sector_pos;
 
 pub fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()

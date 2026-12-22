@@ -1,5 +1,5 @@
-//! The player character's own eye colour ("Any colour"), drawn into an eye texture by PengVIn's texture override
-//! (`pengvin_gpu::d3d12x::texture_override`). The eye shader has no colour constant that reaches the iris
+//! The player character's own eye colour ("Any colour"), drawn into an eye texture by AKAMKD's texture override
+//! (`akamkd_gpu::d3d12x::texture_override`). The eye shader has no colour constant that reaches the iris
 //! (findings/EY-eye-rgb.md s1.2), so the BC7 eye texture is recoloured: iris only, by its alpha mask.
 //!
 //! `eye_tint_scope = lead|global` in villain-wear-render.txt (default lead):
@@ -87,7 +87,7 @@ fn lead_of(model: u64) -> Option<Lead> {
     }
 }
 
-/// Sets the scope from the config; the global scope hands the leads' saved colours to PengVIn. Call after
+/// Sets the scope from the config; the global scope hands the leads' saved colours to AKAMKD. Call after
 /// `mask_texture::configure` (the kill switch) and before the title streams textures.
 pub fn configure(cfg_text: &str) {
     let scope = parse_scope(cfg_text);

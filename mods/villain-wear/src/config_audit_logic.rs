@@ -1,6 +1,6 @@
 //! Audit of `villain-wear-render.txt`: every key the code reads (`KNOWN_KEYS`), a typo finder over them
 //! (`unknown_keys`, logged at start), and tests that the shipped release defaults (`../release-render.txt`, copied
-//! by tools/release-pengvin.sh) carry no dev / diagnostic behaviour and that a missing, empty or garbled file
+//! by tools/release-akamkd.sh) carry no dev / diagnostic behaviour and that a missing, empty or garbled file
 //! falls back to the code defaults. Villain Wear never writes this file (it is the owner's hand-edited config, and
 //! `install-data.sh` keeps an existing one), so there is no save path that could drop comments or unknown lines.
 //! Std only. Keep `KNOWN_KEYS` in step with the readers when a key is added.

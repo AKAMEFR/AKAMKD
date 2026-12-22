@@ -1,0 +1,36 @@
+[package]
+name = "akamkd-hle"
+description = "Our implementation of the Xbox system API surface the title imports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+akamkd-probe.workspace = true
+akamkd-core.workspace = true
+serde.workspace = true
+rico.workspace = true
+akamkd-gpu.workspace = true
+akamkd-loader.workspace = true
+akamkd-runtime.workspace = true
+akamkd-game.workspace = true
+akamkd-pe.workspace = true
+akamkd-formats.workspace = true
+kodecs-opus.workspace = true
+zlib-rs.workspace = true
+libdeflater.workspace = true
+blake3.workspace = true
+tracing.workspace = true
+libc.workspace = true
+akamkd-win32.workspace = true
+akamkd-linux.workspace = true
+tempfile.workspace = true
+
+[features]
+# Debugging switches (scripted keys and the like).
+diagnostics = ["akamkd-gpu/diagnostics", "akamkd-loader/diagnostics", "rico/diagnostics"]
+
+[lints]
+workspace = true

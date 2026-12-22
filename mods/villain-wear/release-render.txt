@@ -1,4 +1,4 @@
-# Villain Wear on PengVIn: clean release defaults
+# Villain Wear on AKAMKD: clean release defaults
 # Author: Villain (https://github.com/Villain-GH), GPL-3.0-or-later
 mode = canvas
 frame_hook = on

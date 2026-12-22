@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use pengvin_mod::{Host, LogLevel};
+use akamkd_mod::{Host, LogLevel};
 
 use crate::hold::Hold;
 use crate::movement;
@@ -891,7 +891,7 @@ impl Runtime {
                         let payload = format_spawn_payload(vehicle, at, heading);
                         self.spawning = Some(Instant::now());
                         self.feedback(host, format!("Spawning {}...", vehicle.name));
-                        if !h.events().emit("pengvin:spawn_vehicle", &payload, 0) {
+                        if !h.events().emit("akamkd:spawn_vehicle", &payload, 0) {
                             self.spawning = None;
                             if !self.drain_spawn_results(host) {
                                 self.feedback(host, "Vehicle spawn unavailable");

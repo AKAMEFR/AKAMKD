@@ -2,8 +2,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-exe=${1:-target/quick/pengvin-installer}
-output=${2:-target/PengVIn-Installer-x86_64.AppImage}
+exe=${1:-target/quick/akamkd-installer}
+output=${2:-target/AKAMKD-Installer-x86_64.AppImage}
 mkdir -p "$(dirname "$output")"
 work=$(mktemp -d "$(dirname "$output")/.installer.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -12,7 +12,7 @@ runtime=${3:-$work/runtime}
 license=${4:-$work/runtime-license}
 if [[ $# == 0 ]]; then
   RUSTFLAGS="-Ctarget-cpu=x86-64 --remap-path-prefix=$PWD=/src --remap-path-prefix=$HOME=/home/build" \
-    cargo build --locked --profile quick -p pengvin-installer
+    cargo build --locked --profile quick -p akamkd-installer
 fi
 if [[ $# -lt 3 ]]; then
   curl -qfsSL --proto '=https' --max-time 90 -o "$runtime" https://github.com/VHSgunzo/uruntime/releases/download/v0.8.5/uruntime-appimage-squashfs-lite-x86_64
@@ -24,18 +24,18 @@ mkdir -p "$app/lib"
 install -m755 "$exe" "$app/AppRun"
 strip --strip-unneeded "$app/AppRun"
 install -Dm644 "$license" "$app/share/licenses/uruntime/LICENSE"
-install -Dm644 LICENSE "$app/share/licenses/pengvin/LICENSE"
+install -Dm644 LICENSE "$app/share/licenses/akamkd/LICENSE"
 for font in inter jetbrains-mono; do
-  install -Dm644 "crates/pengvin-gui/assets/fonts/$font/OFL.txt" "$app/share/licenses/$font/OFL.txt"
+  install -Dm644 "crates/akamkd-gui/assets/fonts/$font/OFL.txt" "$app/share/licenses/$font/OFL.txt"
 done
-install -m644 crates/pengvin-gui/assets/icon-256.png "$app/pengvin.png"
-ln -s pengvin.png "$app/.DirIcon"
-cat >"$app/pengvin.desktop" <<'EOF'
+install -m644 crates/akamkd-gui/assets/icon-256.png "$app/akamkd.png"
+ln -s akamkd.png "$app/.DirIcon"
+cat >"$app/akamkd.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Install PengVIn
+Name=Install AKAMKD
 Exec=AppRun
-Icon=pengvin
+Icon=akamkd
 Terminal=false
 Categories=Game;
 EOF

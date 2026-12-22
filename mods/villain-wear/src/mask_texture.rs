@@ -1,12 +1,12 @@
 //! Fur-mask texture colours: zone colours for M6 (`73a62cb1`), M7 (`86d1eaad`), M9 (`e97fe5f6`)
 //! and "4" (`b6f2da7a`), and an eye colour for those and Cat (`f253ef95`) / Fox (`c69879c5`),
-//! drawn into the masks' diffuse textures via PengVIn ABI v1.1 `host.gpu_ext().tex_*`.
+//! drawn into the masks' diffuse textures via AKAMKD ABI v1.1 `host.gpu_ext().tex_*`.
 //!
 //! The colours live in the same book as the map-19 part colours (`villain-wear-mat-colours.txt`,
 //! `MatOverrideBook`), under part ids the map-19 worker never writes: [`PART_ZONES`] (Main, Accent, Trim) and
 //! [`PART_EYE`]. On unless `texture_override = off` in villain-wear-render.txt.
 
-/// Swappable painted-eye style stamped into a mask's eye UV box (matches PengVIn host ABI `u8`).
+/// Swappable painted-eye style stamped into a mask's eye UV box (matches AKAMKD host ABI `u8`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EyeStyle {
@@ -87,7 +87,7 @@ pub const PART_EYE: u8 = 20;
 /// Book part id of the swappable eye style (`[style_u8, 0, 0]`: 0=Default, 1=Star, 2=Heart, 3=Round).
 pub const PART_EYE_STYLE: u8 = 21;
 
-/// Reads `texture_override = on|off` (default off) and sets PengVIn's switch. Call before the title streams
+/// Reads `texture_override = on|off` (default off) and sets AKAMKD's switch. Call before the title streams
 /// textures (install).
 pub fn configure(cfg_text: &str) {
     // on unless the config says `texture_override = off`: iris colours always work; a lead with no chosen colour keeps

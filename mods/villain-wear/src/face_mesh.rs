@@ -82,7 +82,7 @@ fn find_ped_head_blob(ped: usize) -> Option<(usize, HeadHeader)> {
     }
     let vmas = mem::vmas_snapshot()?;
     // three node levels, any readable mapping, as `mesh_patch::blocks_under`: under Wine the head blob sat two levels
-    // down in the model's own allocation; PengVIn keeps the title's GPU memory in 2 MiB buffer mappings and the blob lies
+    // down in the model's own allocation; AKAMKD keeps the title's GPU memory in 2 MiB buffer mappings and the blob lies
     // a level deeper, in another mapping (owner 12-17: the jaw, chin, cheek, nose and lip sliders did nothing there)
     let readable = |v: usize| plain_ptr(v) && vmas.of(v).is_some_and(|m| m.2);
     let mut seen: HashSet<usize> = HashSet::with_capacity(1024);

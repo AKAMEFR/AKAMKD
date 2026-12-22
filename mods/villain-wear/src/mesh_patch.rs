@@ -471,7 +471,7 @@ fn try_block(v: usize, vmas: &mem::Vmas, d: &Data, got: &mut Vec<Cand>) {
 }
 
 /// The blocks in the index's (kind, count) set under model pointer `model`: three node levels, any readable mapping.
-/// Under Wine the geometry sat two levels down in the model's own 64 KiB-aligned allocation (Modmee cm_walk); PengVIn
+/// Under Wine the geometry sat two levels down in the model's own 64 KiB-aligned allocation (Modmee cm_walk); AKAMKD
 /// keeps the title's GPU memory in 2 MiB buffer mappings, and a model's vertex and strand blocks lie a level deeper, in
 /// other mappings, at any 16-byte alignment (owner 12-12 run 39814: 0 candidates under 111 worn models; an outside read
 /// found the tail's block, hash as indexed, three levels down).

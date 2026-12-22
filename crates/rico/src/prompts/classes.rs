@@ -1,6 +1,6 @@
 //! The title's `getDefinition` native (+0x58f2af0, Series 1.0.2.1) passes the name to a lookup (+0x58f2b90: `(domain, vm, result, text, length)`), wrapped here.
 
-use pengvin_probe::Mutex;
+use akamkd_probe::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -30,7 +30,7 @@ fn is_trigger(number: i32, caps: [i32; 2]) -> bool {
     TRIGGERS.contains(&number) || (number >= 0 && caps.contains(&number))
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> pengvin_probe::MutexGuard<'_, T> {
+fn lock<T>(mutex: &Mutex<T>) -> akamkd_probe::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|p| p.into_inner())
 }
 

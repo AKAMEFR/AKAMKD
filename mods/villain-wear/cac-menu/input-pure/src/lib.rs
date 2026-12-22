@@ -380,7 +380,7 @@ impl InputSink {
     }
 
     /// The open key's level from the REAL key state: raises the toggle request on a press.
-    /// The menu's open key for this host (PengVIn: F5, its F3 is the performance HUD; owner 12-12: Shift+F3 closed
+    /// The menu's open key for this host (AKAMKD: F5, its F3 is the performance HUD; owner 12-12: Shift+F3 closed
     /// the menu because F3 still raised the toggle here).
     pub fn set_open_key(&self, vk: u32) {
         self.open_vk.store(vk, Release);

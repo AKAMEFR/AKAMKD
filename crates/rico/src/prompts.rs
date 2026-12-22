@@ -122,7 +122,7 @@ pub(crate) fn is_live(number: u32) -> bool {
     drawn(|d| d.live.binary_search(&number).is_ok()).unwrap_or(false)
 }
 
-static CAP_KEYS: pengvin_probe::Mutex<Vec<(u32, u32)>> = pengvin_probe::Mutex::new(Vec::new());
+static CAP_KEYS: akamkd_probe::Mutex<Vec<(u32, u32)>> = akamkd_probe::Mutex::new(Vec::new());
 
 fn remember_cap_key(cap: u32, vk: u32) {
     let mut held = CAP_KEYS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -476,7 +476,7 @@ fn movement(directions: &[usize], default: Meaning) -> Meaning {
 }
 
 fn kept_label(text: String) -> &'static str {
-    static LABELS: pengvin_probe::Mutex<Vec<&'static str>> = pengvin_probe::Mutex::new(Vec::new());
+    static LABELS: akamkd_probe::Mutex<Vec<&'static str>> = akamkd_probe::Mutex::new(Vec::new());
     let mut labels = LABELS.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(known) = labels.iter().find(|known| **known == text) {
         return known;
@@ -579,7 +579,7 @@ fn note_asked_action(code: u32, a: u8, b: u8, number: i32, asked: Option<(u32, u
 }
 
 fn log_prompt_picture(code: u32, a: u8, b: u8, number: i32) {
-    static SEEN: pengvin_probe::Mutex<Vec<(u32, u8, u8, i32)>> = pengvin_probe::Mutex::new(Vec::new());
+    static SEEN: akamkd_probe::Mutex<Vec<(u32, u8, u8, i32)>> = akamkd_probe::Mutex::new(Vec::new());
     let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
     if seen.len() >= 256 || seen.contains(&(code, a, b, number)) {
         return;
@@ -676,7 +676,7 @@ pub(crate) fn log_unbound(at: &'static str, number: i32, code: u32, a: u8, b: u8
     }
     let asked = action::source_action(code, a, b).or_else(|| action::asking().map(|(id, _)| id));
     let id = asked.unwrap_or(0);
-    static SEEN: pengvin_probe::Mutex<Vec<(u32, u8, u8, i32, u32)>> = pengvin_probe::Mutex::new(Vec::new());
+    static SEEN: akamkd_probe::Mutex<Vec<(u32, u8, u8, i32, u32)>> = akamkd_probe::Mutex::new(Vec::new());
     {
         let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
         if seen.len() >= 512 || seen.contains(&(code, a, b, number, id)) {

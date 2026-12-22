@@ -5,7 +5,7 @@ use crate::{
     SERVICES, Services,
     title::{STATION_KEY, WKTT_KEY},
 };
-use pengvin_mod::{Install, hooks::RegsEx};
+use akamkd_mod::{Install, hooks::RegsEx};
 use std::{cell::RefCell, sync::OnceLock};
 const LOOKUP: usize = 0x4ffe10;
 const SIGNATURE: &[u8] = &[

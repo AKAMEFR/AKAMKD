@@ -27,8 +27,8 @@ rustup target add x86_64-pc-windows-msvc | Out-Null
 
 $env:RUSTFLAGS = "-C target-cpu=native"
 Write-Host "Compilation d'AKAMKD (release, AVX2/native)..." -ForegroundColor Cyan
-cargo build --release --target x86_64-pc-windows-msvc -p pengvin
+cargo build --release --target x86_64-pc-windows-msvc -p akamkd
 
 Write-Host ""
 Write-Host "Build terminé ! Binaire généré dans :" -ForegroundColor Green
-Write-Host "  target\x86_64-pc-windows-msvc\release\pengvin.exe" -ForegroundColor White
+Write-Host "  target\x86_64-pc-windows-msvc\release\akamkd.exe" -ForegroundColor White

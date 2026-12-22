@@ -13,6 +13,6 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-pengvin-mod = { path = "../../crates/pengvin-mod" }
+akamkd-mod = { path = "../../crates/akamkd-mod" }
 
 [workspace]

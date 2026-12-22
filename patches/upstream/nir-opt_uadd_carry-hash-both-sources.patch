@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: PengVIn <noreply@example.invalid>
+From: AKAMKD <noreply@example.invalid>
 Date: Wed, 9 Dec 2026 12:00:00 +0000
 Subject: [PATCH] nir/opt_uadd_carry: hash both sources of a borrow instruction
 

@@ -1,4 +1,4 @@
-# Wasted Extender - native PengVIn mod (ABI v1).
+# Wasted Extender - native AKAMKD mod (ABI v1).
 # Build from the workspace:
 #   cargo build -p wasted-extender
 [package]
@@ -13,7 +13,7 @@ name = "wasted_extender"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pengvin-mod = { path = "../../crates/pengvin-mod" }
+akamkd-mod = { path = "../../crates/akamkd-mod" }
 
 [lints]
 workspace = true

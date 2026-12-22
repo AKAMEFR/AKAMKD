@@ -1,5 +1,5 @@
 
-use pengvin_probe::Mutex;
+use akamkd_probe::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use Site::{Call, Jmp, Ptr};

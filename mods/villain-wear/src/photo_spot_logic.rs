@@ -530,7 +530,7 @@ impl Session {
             Some(h) => {
                 hold_at(out, h);
                 // `h` is the player's own coords (its origin); SET_ENTITY_COORDS sets a ped down a metre above the
-                // place asked for, and the frozen copy does not fall (owner 12-12 PengVIn run 26110: the copy stood
+                // place asked for, and the frozen copy does not fall (owner 12-12 AKAMKD run 26110: the copy stood
                 // 1 m in the air after the card photos), so it is asked a metre lower, as preview_copy does.
                 out.push(Act::MoveCopy(Place { pos: [h.pos[0], h.pos[1], h.pos[2] - 1.0], ..h }));
                 self.ph = Ph::Back(ExactHold::new(now, 500, 3_000), 0);

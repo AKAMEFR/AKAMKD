@@ -4,7 +4,7 @@ use std::ffi::{CString, c_char, c_void};
 use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{OnceLock, PoisonError};
-use pengvin_probe::{Mutex, MutexGuard};
+use akamkd_probe::{Mutex, MutexGuard};
 
 use crate::gfx;
 use crate::image::{Image as LoadedImage, SlotError};
@@ -227,7 +227,7 @@ impl<'a> InMemory<'a> {
 
 fn address_text(movie: &[u8], name: &str) -> Option<CString> {
     CString::new(format!(
-        "memory:${:016X},{},0:pengvin:{name}",
+        "memory:${:016X},{},0:akamkd:{name}",
         movie.as_ptr().addr(),
         movie.len()
     ))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate crates/pengvin-runtime/src/native_catalog.rs from a pinned VISE natives profile.
+"""Regenerate crates/akamkd-runtime/src/native_catalog.rs from a pinned VISE natives profile.
 
 Usage: python3 scripts/gen-asi-natives.py <path-to-natives.1.0.2.1.json> [out.rs]
 Source catalog: letilav0/VISE @ f0e28445c64387e5fc266a31fc62cb4092ddb3ea
@@ -18,7 +18,7 @@ SOURCE_SHA256 = "3b6db1b775748ce3fd73008fefb1fd9264aeb4512bc00c2547292ecc4c1f18d
 if len(sys.argv) < 2:
     sys.exit("usage: gen-asi-natives.py <path-to-natives.1.0.2.1.json> [out.rs]")
 src = Path(sys.argv[1])
-dst = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "crates/pengvin-runtime/src/native_catalog.rs"
+dst = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent.parent / "crates/akamkd-runtime/src/native_catalog.rs"
 
 raw = src.read_bytes()
 actual = hashlib.sha256(raw).hexdigest()

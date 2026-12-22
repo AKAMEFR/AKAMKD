@@ -1,9 +1,9 @@
 //! Inter bitmap font atlas (`font.bin`) baked at 1080p, 1440p, and 2160p scales
 //! so glyphs copy texel-for-pixel.
 //!
-//! `font.bin` is a copy of PengVIn's HUD font (`crates/pengvin-canvas/src/font.bin`; see
+//! `font.bin` is a copy of AKAMKD's HUD font (`crates/akamkd-canvas/src/font.bin`; see
 //! THIRD-PARTY.md for where it comes from and its license), kept here so the mod builds from its
-//! own folder alone and can move out of PengVIn's repository. The two may drift apart; this one
+//! own folder alone and can move out of AKAMKD's repository. The two may drift apart; this one
 //! changes only when the menu wants it to.
 
 use std::collections::HashMap;

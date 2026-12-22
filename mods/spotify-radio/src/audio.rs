@@ -66,7 +66,7 @@ unsafe extern "C" fn flush(context: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pengvin_mod::session::Streams;
+    use akamkd_mod::session::Streams;
     use std::sync::atomic::{AtomicUsize, Ordering};
     #[derive(Default)]
     struct Probe {

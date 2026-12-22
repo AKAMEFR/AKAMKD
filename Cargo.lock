@@ -83,6 +83,410 @@ dependencies = [
 ]
 
 [[package]]
+name = "akamkd"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "akamkd-experiments",
+ "akamkd-game",
+ "akamkd-gpu",
+ "akamkd-gui",
+ "akamkd-hle",
+ "akamkd-link",
+ "akamkd-linux",
+ "akamkd-loader",
+ "akamkd-pe",
+ "akamkd-probe",
+ "akamkd-profile",
+ "akamkd-runtime",
+ "akamkd-shader",
+ "akamkd-win32",
+ "anyhow",
+ "base64 0.22.1",
+ "blake3",
+ "clap",
+ "image",
+ "libc",
+ "libdeflater",
+ "object",
+ "proc-macro2",
+ "pulldown-cmark",
+ "rico",
+ "rusqlite",
+ "rustc-demangle",
+ "rustix 1.1.6",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "syn 2.0.119",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "tracing-subscriber",
+ "walkdir",
+ "zstd",
+]
+
+[[package]]
+name = "akamkd-canvas"
+version = "0.3.1"
+dependencies = [
+ "akamkd-mod",
+ "image",
+ "tempfile",
+]
+
+[[package]]
+name = "akamkd-core"
+version = "0.3.1"
+dependencies = [
+ "libc",
+ "schemars",
+ "serde",
+ "serde_json",
+ "toml",
+ "tracing",
+]
+
+[[package]]
+name = "akamkd-experiments"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "akamkd-link",
+ "anyhow",
+ "ash",
+ "base64 0.22.1",
+ "blake3",
+ "clap",
+ "iroh",
+ "libc",
+ "linux-raw-sys 0.12.1",
+ "png",
+ "rusqlite",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "tokio",
+ "toml",
+ "wayland-client",
+ "wayland-protocols",
+ "zstd",
+]
+
+[[package]]
+name = "akamkd-formats"
+version = "0.3.1"
+dependencies = [
+ "fast-bcpack",
+]
+
+[[package]]
+name = "akamkd-game"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "akamkd-linux",
+ "akamkd-loader",
+ "akamkd-mod",
+ "akamkd-pe",
+ "akamkd-probe",
+ "akamkd-win32",
+ "blake3",
+ "iced-x86",
+ "libc",
+ "rico",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "akamkd-gpu"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "akamkd-formats",
+ "akamkd-game",
+ "akamkd-linux",
+ "akamkd-mod",
+ "akamkd-pe",
+ "akamkd-probe",
+ "akamkd-shader",
+ "akamkd-vk",
+ "akamkd-win32",
+ "blake3",
+ "bytemuck",
+ "iced-x86",
+ "image",
+ "libc",
+ "libdeflater",
+ "md-5",
+ "resvg",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "smallvec",
+ "tempfile",
+ "tracing",
+ "zlib-rs",
+ "zstd",
+]
+
+[[package]]
+name = "akamkd-gui"
+version = "0.3.1"
+dependencies = [
+ "akamkd-linux",
+ "fontique",
+ "i-slint-core",
+ "png",
+ "rfd",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "akamkd-hle"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "akamkd-formats",
+ "akamkd-game",
+ "akamkd-gpu",
+ "akamkd-linux",
+ "akamkd-loader",
+ "akamkd-pe",
+ "akamkd-probe",
+ "akamkd-runtime",
+ "akamkd-win32",
+ "blake3",
+ "kodecs-opus",
+ "libc",
+ "libdeflater",
+ "rico",
+ "serde",
+ "tempfile",
+ "tracing",
+ "zlib-rs",
+]
+
+[[package]]
+name = "akamkd-installer"
+version = "0.3.1"
+dependencies = [
+ "libc",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "akamkd-kernel"
+version = "0.3.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "akamkd-link"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "anyhow",
+ "iroh",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "akamkd-linux"
+version = "0.3.1"
+dependencies = [
+ "akamkd-probe",
+ "gimli",
+ "libc",
+ "tempfile",
+ "tracing",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "akamkd-loader"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "akamkd-linux",
+ "akamkd-pe",
+ "akamkd-probe",
+ "akamkd-win32",
+ "anyhow",
+ "blake3",
+ "iced-x86",
+ "libc",
+ "memchr",
+ "object",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "akamkd-mod"
+version = "0.3.1"
+
+[[package]]
+name = "akamkd-mod-sdk"
+version = "0.3.1"
+dependencies = [
+ "akamkd-mod",
+ "anyhow",
+ "clap",
+ "libloading",
+ "object",
+ "tempfile",
+]
+
+[[package]]
+name = "akamkd-nvml"
+version = "0.3.1"
+
+[[package]]
+name = "akamkd-pe"
+version = "0.3.1"
+dependencies = [
+ "object",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "akamkd-probe"
+version = "0.3.1"
+
+[[package]]
+name = "akamkd-profile"
+version = "0.3.1"
+dependencies = [
+ "akamkd-linux",
+ "akamkd-loader",
+ "akamkd-probe",
+ "flate2",
+ "gimli",
+ "iced-x86",
+ "libc",
+ "libdeflater",
+ "object",
+ "rustc-demangle",
+ "serde_json",
+]
+
+[[package]]
+name = "akamkd-runtime"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "akamkd-game",
+ "akamkd-gpu",
+ "akamkd-linux",
+ "akamkd-loader",
+ "akamkd-mod",
+ "akamkd-pe",
+ "akamkd-probe",
+ "akamkd-win32",
+ "anyhow",
+ "blake3",
+ "image",
+ "libc",
+ "libloading",
+ "memchr",
+ "rico",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml",
+ "tracing",
+]
+
+[[package]]
+name = "akamkd-shader"
+version = "0.3.1"
+dependencies = [
+ "akamkd-core",
+ "blake3",
+ "bumpalo",
+ "proc-macro2",
+ "sha2 0.10.9",
+ "smallvec",
+ "syn 2.0.119",
+ "thiserror 2.0.21",
+ "toml",
+ "walkdir",
+ "zlib-rs",
+]
+
+[[package]]
+name = "akamkd-vk"
+version = "0.3.1"
+dependencies = [
+ "akamkd-canvas",
+ "akamkd-core",
+ "akamkd-formats",
+ "akamkd-linux",
+ "akamkd-mod",
+ "akamkd-pe",
+ "akamkd-probe",
+ "akamkd-shader",
+ "akamkd-win32",
+ "arc-swap",
+ "ash",
+ "bytemuck",
+ "image",
+ "libc",
+ "libdeflater",
+ "once_cell",
+ "serde",
+ "sha2 0.10.9",
+ "smallvec",
+ "tempfile",
+ "tracing",
+ "zlib-rs",
+]
+
+[[package]]
+name = "akamkd-win32"
+version = "0.3.1"
+dependencies = [
+ "ab_glyph",
+ "akamkd-core",
+ "akamkd-linux",
+ "akamkd-probe",
+ "image",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols",
+ "windows-sys 0.59.0",
+ "x11-dl",
+ "x11rb",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -770,8 +1174,8 @@ dependencies = [
 name = "cheat-menu"
 version = "0.1.0"
 dependencies = [
- "pengvin-canvas",
- "pengvin-mod",
+ "akamkd-canvas",
+ "akamkd-mod",
  "tempfile",
 ]
 
@@ -4589,407 +4993,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pengvin"
-version = "0.3.1"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "blake3",
- "clap",
- "image",
- "libc",
- "libdeflater",
- "object",
- "pengvin-core",
- "pengvin-experiments",
- "pengvin-game",
- "pengvin-gpu",
- "pengvin-gui",
- "pengvin-hle",
- "pengvin-link",
- "pengvin-linux",
- "pengvin-loader",
- "pengvin-pe",
- "pengvin-probe",
- "pengvin-profile",
- "pengvin-runtime",
- "pengvin-shader",
- "pengvin-win32",
- "proc-macro2",
- "pulldown-cmark",
- "rico",
- "rusqlite",
- "rustc-demangle",
- "rustix 1.1.6",
- "schemars",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "syn 2.0.119",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml",
- "toml_edit",
- "tracing",
- "tracing-subscriber",
- "walkdir",
- "zstd",
-]
-
-[[package]]
-name = "pengvin-canvas"
-version = "0.3.1"
-dependencies = [
- "image",
- "pengvin-mod",
- "tempfile",
-]
-
-[[package]]
-name = "pengvin-core"
-version = "0.3.1"
-dependencies = [
- "libc",
- "schemars",
- "serde",
- "serde_json",
- "toml",
- "tracing",
-]
-
-[[package]]
-name = "pengvin-experiments"
-version = "0.3.1"
-dependencies = [
- "anyhow",
- "ash",
- "base64 0.22.1",
- "blake3",
- "clap",
- "iroh",
- "libc",
- "linux-raw-sys 0.12.1",
- "pengvin-core",
- "pengvin-link",
- "png",
- "rusqlite",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "sha1",
- "tempfile",
- "tokio",
- "toml",
- "wayland-client",
- "wayland-protocols",
- "zstd",
-]
-
-[[package]]
-name = "pengvin-formats"
-version = "0.3.1"
-dependencies = [
- "fast-bcpack",
-]
-
-[[package]]
-name = "pengvin-game"
-version = "0.3.1"
-dependencies = [
- "blake3",
- "iced-x86",
- "libc",
- "pengvin-core",
- "pengvin-linux",
- "pengvin-loader",
- "pengvin-mod",
- "pengvin-pe",
- "pengvin-probe",
- "pengvin-win32",
- "rico",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "pengvin-gpu"
-version = "0.3.1"
-dependencies = [
- "blake3",
- "bytemuck",
- "iced-x86",
- "image",
- "libc",
- "libdeflater",
- "md-5",
- "pengvin-core",
- "pengvin-formats",
- "pengvin-game",
- "pengvin-linux",
- "pengvin-mod",
- "pengvin-pe",
- "pengvin-probe",
- "pengvin-shader",
- "pengvin-vk",
- "pengvin-win32",
- "resvg",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "smallvec",
- "tempfile",
- "tracing",
- "zlib-rs",
- "zstd",
-]
-
-[[package]]
-name = "pengvin-gui"
-version = "0.3.1"
-dependencies = [
- "fontique",
- "i-slint-core",
- "pengvin-linux",
- "png",
- "rfd",
- "slint",
- "slint-build",
-]
-
-[[package]]
-name = "pengvin-hle"
-version = "0.3.1"
-dependencies = [
- "blake3",
- "kodecs-opus",
- "libc",
- "libdeflater",
- "pengvin-core",
- "pengvin-formats",
- "pengvin-game",
- "pengvin-gpu",
- "pengvin-linux",
- "pengvin-loader",
- "pengvin-pe",
- "pengvin-probe",
- "pengvin-runtime",
- "pengvin-win32",
- "rico",
- "serde",
- "tempfile",
- "tracing",
- "zlib-rs",
-]
-
-[[package]]
-name = "pengvin-installer"
-version = "0.3.1"
-dependencies = [
- "libc",
- "slint",
- "slint-build",
-]
-
-[[package]]
-name = "pengvin-kernel"
-version = "0.3.1"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "pengvin-link"
-version = "0.3.1"
-dependencies = [
- "anyhow",
- "iroh",
- "pengvin-core",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "pengvin-linux"
-version = "0.3.1"
-dependencies = [
- "gimli",
- "libc",
- "pengvin-probe",
- "tempfile",
- "tracing",
-]
-
-[[package]]
-name = "pengvin-loader"
-version = "0.3.1"
-dependencies = [
- "anyhow",
- "blake3",
- "iced-x86",
- "libc",
- "memchr",
- "object",
- "pengvin-core",
- "pengvin-linux",
- "pengvin-pe",
- "pengvin-probe",
- "pengvin-win32",
- "tempfile",
- "thiserror 2.0.21",
- "tracing",
-]
-
-[[package]]
-name = "pengvin-mod"
-version = "0.3.1"
-
-[[package]]
-name = "pengvin-mod-sdk"
-version = "0.3.1"
-dependencies = [
- "anyhow",
- "clap",
- "libloading",
- "object",
- "pengvin-mod",
- "tempfile",
-]
-
-[[package]]
-name = "pengvin-nvml"
-version = "0.3.1"
-
-[[package]]
-name = "pengvin-pe"
-version = "0.3.1"
-dependencies = [
- "object",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "pengvin-probe"
-version = "0.3.1"
-
-[[package]]
-name = "pengvin-profile"
-version = "0.3.1"
-dependencies = [
- "flate2",
- "gimli",
- "iced-x86",
- "libc",
- "libdeflater",
- "object",
- "pengvin-linux",
- "pengvin-loader",
- "pengvin-probe",
- "rustc-demangle",
- "serde_json",
-]
-
-[[package]]
-name = "pengvin-runtime"
-version = "0.3.1"
-dependencies = [
- "anyhow",
- "blake3",
- "image",
- "libc",
- "libloading",
- "memchr",
- "pengvin-core",
- "pengvin-game",
- "pengvin-gpu",
- "pengvin-linux",
- "pengvin-loader",
- "pengvin-mod",
- "pengvin-pe",
- "pengvin-probe",
- "pengvin-win32",
- "rico",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "toml",
- "tracing",
-]
-
-[[package]]
-name = "pengvin-shader"
-version = "0.3.1"
-dependencies = [
- "blake3",
- "bumpalo",
- "pengvin-core",
- "proc-macro2",
- "sha2 0.10.9",
- "smallvec",
- "syn 2.0.119",
- "thiserror 2.0.21",
- "toml",
- "walkdir",
- "zlib-rs",
-]
-
-[[package]]
-name = "pengvin-vk"
-version = "0.3.1"
-dependencies = [
- "arc-swap",
- "ash",
- "bytemuck",
- "image",
- "libc",
- "libdeflater",
- "once_cell",
- "pengvin-canvas",
- "pengvin-core",
- "pengvin-formats",
- "pengvin-linux",
- "pengvin-mod",
- "pengvin-pe",
- "pengvin-probe",
- "pengvin-shader",
- "pengvin-win32",
- "serde",
- "sha2 0.10.9",
- "smallvec",
- "tempfile",
- "tracing",
- "zlib-rs",
-]
-
-[[package]]
-name = "pengvin-win32"
-version = "0.3.1"
-dependencies = [
- "ab_glyph",
- "image",
- "libc",
- "pengvin-core",
- "pengvin-linux",
- "pengvin-probe",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tracing",
- "wayland-client",
- "wayland-protocols",
- "x11-dl",
- "x11rb",
-]
-
-[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5345,7 +5348,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 name = "radio-volume"
 version = "0.1.0"
 dependencies = [
- "pengvin-mod",
+ "akamkd-mod",
 ]
 
 [[package]]
@@ -5607,10 +5610,10 @@ dependencies = [
 name = "rico"
 version = "0.3.1"
 dependencies = [
- "pengvin-core",
- "pengvin-linux",
- "pengvin-probe",
- "pengvin-win32",
+ "akamkd-core",
+ "akamkd-linux",
+ "akamkd-probe",
+ "akamkd-win32",
  "serde",
  "thiserror 2.0.21",
  "tracing",
@@ -7321,6 +7324,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "villain-wear"
 version = "0.2.1"
 dependencies = [
+ "akamkd-mod",
  "arc-swap",
  "cac-body-pure",
  "cac-core",
@@ -7329,14 +7333,13 @@ dependencies = [
  "cac-ui",
  "libc",
  "miniz_oxide 0.8.9",
- "pengvin-mod",
 ]
 
 [[package]]
 name = "vise-bridge"
 version = "0.3.1"
 dependencies = [
- "pengvin-mod",
+ "akamkd-mod",
  "serde_json",
 ]
 
@@ -7460,7 +7463,7 @@ dependencies = [
 name = "wasted-extender"
 version = "1.10.0"
 dependencies = [
- "pengvin-mod",
+ "akamkd-mod",
 ]
 
 [[package]]

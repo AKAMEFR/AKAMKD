@@ -4,8 +4,8 @@
 //! returns to the baseline modifier we displaced), and releasing Hail restores
 //! the modifier it displaced instead of always clearing to -1.
 
-use pengvin_mod::LogLevel;
-use pengvin_mod::hooks::Memory;
+use akamkd_mod::LogLevel;
+use akamkd_mod::hooks::Memory;
 
 use crate::natives::{NativeWorld, joaat};
 

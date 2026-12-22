@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use pengvin_mod::title::{Figure, Scene, unpack};
-use pengvin_mod::{Host, LogLevel};
+use akamkd_mod::title::{Figure, Scene, unpack};
+use akamkd_mod::{Host, LogLevel};
 
 use crate::state::NoclipShared;
 

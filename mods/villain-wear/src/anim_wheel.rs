@@ -90,7 +90,7 @@ fn ask(r: Req) {
     }
 }
 
-pub fn configure(host: pengvin_mod::Host, cfg_text: &str, canvas: bool) {
+pub fn configure(host: akamkd_mod::Host, cfg_text: &str, canvas: bool) {
     let (cfg, warnings) = Config::parse(cfg_text);
     for w in warnings {
         crate::log(&format!("anim_wheel: {w}"));

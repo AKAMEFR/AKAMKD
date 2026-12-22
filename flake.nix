@@ -1,5 +1,5 @@
 {
-  description = "PengVIn: the title on Linux over patched RADV";
+  description = "AKAMKD: the title on Linux over patched RADV";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -32,16 +32,16 @@
 
       cargoDeps = rustPlatform.importCargoLock { lockFile = ./Cargo.lock; };
       experimentRust = pkgs.symlinkJoin {
-        name = "pengvin-rust";
+        name = "akamkd-rust";
         paths = [ rust ];
         postBuild = ''
-          mkdir -p $out/etc/pengvin
-          substitute ${cargoDeps}/.cargo/config.toml $out/etc/pengvin/cargo.toml \
+          mkdir -p $out/etc/akamkd
+          substitute ${cargoDeps}/.cargo/config.toml $out/etc/akamkd/cargo.toml \
             --replace-fail '"cargo-vendor-dir"' '"${cargoDeps}"'
         '';
       };
 
-      # What `pengvin setup` builds patched RADV against (apps/pengvin/src/setup/mesa.rs).
+      # What `akamkd setup` builds patched RADV against (apps/akamkd/src/setup/mesa.rs).
       # libxrender is here for its header: Xrandr.h includes it and xrandr.pc does not name it.
       mesaLibs = with pkgs; [
         expat
@@ -63,7 +63,7 @@
         zstd
       ];
 
-      # What `pengvin setup` builds AMD Ray Regeneration's denoiser against (apps/pengvin/src/setup/rr.rs).
+      # What `akamkd setup` builds AMD Ray Regeneration's denoiser against (apps/akamkd/src/setup/rr.rs).
       rrLibs = with pkgs; [
         vulkan-headers
         vulkan-loader
@@ -72,7 +72,7 @@
       # DLSS setup needs NumPy even when the host already has python3 on PATH.
       pythonWithNumpy = pkgs.python3.withPackages (ps: [ ps.numpy ]);
 
-      # What `pengvin setup` and `pengvin run` start by name.
+      # What `akamkd setup` and `akamkd run` start by name.
       runtimeTools = with pkgs; [
         experimentRust
         _7zz
@@ -115,7 +115,7 @@
         wayland
       ];
 
-      # A RADV built by `pengvin setup` gets this runpath, so it loads without LD_LIBRARY_PATH.
+      # A RADV built by `akamkd setup` gets this runpath, so it loads without LD_LIBRARY_PATH.
       mesaRunpath = "-Wl,-rpath,${lib.makeLibraryPath mesaLibs}";
 
       pkgConfigPath =
@@ -125,7 +125,7 @@
             "share/pkgconfig"
           ];
 
-      # pengvin-kernel's build.rs runs `clang -target bpf`, which nixpkgs' wrapped clang cannot do.
+      # akamkd-kernel's build.rs runs `clang -target bpf`, which nixpkgs' wrapped clang cannot do.
       bpfClang = pkgs.writeShellScriptBin "clang" ''
         exec ${pkgs.llvmPackages.clang-unwrapped}/bin/clang \
           -resource-dir ${pkgs.llvmPackages.clang}/resource-root \
@@ -134,15 +134,15 @@
           "$@"
       '';
 
-      pengvin = rustPlatform.buildRustPackage {
-        pname = "pengvin";
+      akamkd = rustPlatform.buildRustPackage {
+        pname = "akamkd";
         version = (lib.importTOML ./Cargo.toml).workspace.package.version;
         src = self;
         inherit cargoDeps;
 
         cargoBuildFlags = [
           "-p"
-          "pengvin"
+          "akamkd"
         ];
         doCheck = false;
 
@@ -163,7 +163,7 @@
         ];
 
         postInstall = ''
-          wrapProgram $out/bin/pengvin \
+          wrapProgram $out/bin/akamkd \
             --prefix PATH : ${pythonWithNumpy}/bin \
             --suffix PATH : ${lib.makeBinPath runtimeTools} \
             --suffix PKG_CONFIG_PATH : ${pkgConfigPath} \
@@ -175,17 +175,17 @@
         '';
 
         meta = {
-          description = "PengVIn runner";
+          description = "AKAMKD runner";
           license = lib.licenses.gpl3Plus;
-          mainProgram = "pengvin";
+          mainProgram = "akamkd";
           platforms = [ system ];
         };
       };
     in
     {
       packages.${system} = {
-        default = pengvin;
-        inherit pengvin;
+        default = akamkd;
+        inherit akamkd;
         appimage = import ./nix/appimage.nix {
           inherit pkgs cargoDeps rustPlatform;
           source = self;

@@ -1,5 +1,5 @@
 use super::*;
-use pengvin_mod::hud::Panel;
+use akamkd_mod::hud::Panel;
 use std::{cell::RefCell, collections::BTreeMap, mem::MaybeUninit};
 thread_local! {static MEMORY:RefCell<BTreeMap<usize,u8>>=RefCell::default();}
 static TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -49,13 +49,13 @@ extern "C" fn tid() -> u32 {
     0
 }
 extern "C" fn block(_: u32) {}
-unsafe extern "C" fn pad_state(_: *mut pengvin_mod::session::Pad) -> bool {
+unsafe extern "C" fn pad_state(_: *mut akamkd_mod::session::Pad) -> bool {
     false
 }
 extern "C" fn in_view() -> bool {
     true
 }
-unsafe extern "C" fn subscribe(_: usize, _: pengvin_mod::session::KeyEdgeFn, _: usize) -> u64 {
+unsafe extern "C" fn subscribe(_: usize, _: akamkd_mod::session::KeyEdgeFn, _: usize) -> u64 {
     0
 }
 unsafe extern "C" fn unsubscribe(_: usize, _: u64) -> bool {
@@ -67,7 +67,7 @@ unsafe extern "C" fn stage(
     _: *const u8,
     _: usize,
     _: *const u8,
-    _: *const pengvin_mod::Hook,
+    _: *const akamkd_mod::Hook,
 ) -> bool {
     unsafe { *(context as *const bool) }
 }
@@ -84,7 +84,7 @@ unsafe extern "C" fn stage_ex(
     _: usize,
     _: *const u8,
     _: usize,
-    _: *const pengvin_mod::hooks::HookEx,
+    _: *const akamkd_mod::hooks::HookEx,
 ) -> bool {
     unsafe { *(context as *const bool) }
 }
