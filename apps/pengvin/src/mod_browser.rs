@@ -1627,10 +1627,12 @@ fn verify_elf_mod(path: &Path) -> Result<()> {
                 "prebuilt library must be a Windows x86-64 DLL"
             );
             let exports = pe.exports().context("reading PE export table")?;
-            let has_entry = exports
-                .iter()
-                .filter_map(|exp| std::str::from_utf8(exp.name()).ok())
-                .any(is_mod_entry_symbol);
+            let mut has_entry = false;
+            for export in exports {
+                let export = export.context("invalid PE export entry")?;
+                let object::NameOrOrdinal::Name(bytes) = export.name() else { continue };
+                has_entry |= std::str::from_utf8(bytes).is_ok_and(is_mod_entry_symbol);
+            }
             ensure!(has_entry, "prebuilt library does not export an AKAMKD mod entry point");
             return Ok(());
         }

@@ -102,7 +102,9 @@ fn inspect(file: File, path: &Path) -> Result<(&'static str, Metadata)> {
         let mut api: Option<usize> = None;
         let mut legacy = false;
         for export in pe.exports().context("Reading PE export table.")? {
-            let Ok(name) = std::str::from_utf8(export.name()) else { continue };
+            let export = export.context("Invalid PE export entry.")?;
+            let object::NameOrOrdinal::Name(bytes) = export.name() else { continue };
+            let Ok(name) = std::str::from_utf8(bytes) else { continue };
             if let Some(at) = APIS.iter().position(|(names, _)| names.contains(&name)) {
                 api = Some(api.map_or(at, |best| best.min(at)));
             }

@@ -78,3 +78,25 @@ jobs:
           name: AKAMKD-Windows-NVIDIA-x64
           path: dist/AKAMKD-Windows-NVIDIA-x64/
           retention-days: 30
+
+      - name: Render launcher pages offscreen with sample hardware
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          New-Item -ItemType Directory -Force -Path previews | Out-Null
+          & .\dist\AKAMKD-Windows-NVIDIA-x64\AKAMKD.exe gui --screenshot "$PWD\previews"
+          if ($LASTEXITCODE -ne 0) { throw "Offscreen rendering failed ($LASTEXITCODE)" }
+          foreach ($page in "home", "settings", "profiles") {
+            if ((Get-Item "previews/$page.png").Length -eq 0) { throw "Empty preview for $page" }
+          }
+
+      - name: Upload launcher previews
+        if: always() && hashFiles('previews/home.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: AKAMKD-UI
+          path: |
+            previews/home.png
+            previews/settings.png
+            previews/profiles.png
+          retention-days: 7
