@@ -5,10 +5,23 @@ mod script;
 
 pub(crate) use observe::changed;
 use std::collections::VecDeque;
+#[cfg(unix)]
 use std::fs::{self, DirBuilder, Permissions};
+#[cfg(windows)]
+use std::fs;
 use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(unix)]
+type ConsoleListener = UnixListener;
+#[cfg(unix)]
+type ConsoleStream = UnixStream;
+#[cfg(windows)]
+type ConsoleListener = std::net::TcpListener;
+#[cfg(windows)]
+type ConsoleStream = std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -36,6 +49,7 @@ fn directory() -> PathBuf {
     pengvin_core::paths::state_home().join("console")
 }
 
+#[cfg(unix)]
 fn socket(dir: &Path) -> io::Result<PathBuf> {
     let meta = fs::symlink_metadata(dir)?;
     if !meta.is_dir() || meta.uid() != pengvin_linux::sys::euid() || meta.mode() & 0o077 != 0 {
@@ -47,7 +61,8 @@ fn socket(dir: &Path) -> io::Result<PathBuf> {
     Ok(dir.join("commands.sock"))
 }
 
-fn bind(dir: &Path) -> io::Result<UnixListener> {
+#[cfg(unix)]
+fn bind(dir: &Path) -> io::Result<ConsoleListener> {
     match DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
         _ => {}
@@ -66,6 +81,30 @@ fn bind(dir: &Path) -> io::Result<UnixListener> {
     let listener = UnixListener::bind(&path)?;
     fs::set_permissions(path, Permissions::from_mode(0o600))?;
     Ok(listener)
+}
+
+#[cfg(windows)]
+fn bind(dir: &Path) -> io::Result<ConsoleListener> {
+    fs::create_dir_all(dir)?;
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    fs::write(dir.join("commands.port"), port.to_string())?;
+    Ok(listener)
+}
+
+#[cfg(unix)]
+fn connect_stream(dir: &Path) -> io::Result<ConsoleStream> {
+    UnixStream::connect(socket(dir)?)
+}
+
+#[cfg(windows)]
+fn connect_stream(dir: &Path) -> io::Result<ConsoleStream> {
+    let text = fs::read_to_string(dir.join("commands.port"))?;
+    let port: u16 = text
+        .trim()
+        .parse()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    std::net::TcpStream::connect(("127.0.0.1", port))
 }
 
 type Answer = (Dispatch, Option<psm::ExitDeferral>);
@@ -290,7 +329,7 @@ pub fn start(mut registry: Registry) -> Result<()> {
 }
 
 fn serve(
-    mut stream: UnixStream,
+    mut stream: ConsoleStream,
     submit: impl FnOnce(Request, Duration) -> Answer,
 ) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -323,8 +362,11 @@ fn serve(
             Err(e) => failure("invalid_request", &e.to_string()),
         }
     };
-    use std::os::fd::AsRawFd;
-    let fd = stream.as_raw_fd();
+    #[cfg(unix)]
+    let fd = {
+        use std::os::fd::AsRawFd;
+        stream.as_raw_fd()
+    };
     let mut write = |reply: Reply| {
         writeln!(stream, "{}", serde_json::to_string(&reply)?)?;
         stream.flush()
@@ -334,15 +376,22 @@ fn serve(
         Dispatch::Later(job) => {
             let until = monotonic() + SCRIPT_TIMEOUT - WAIT * 3;
             let cancelled = || {
-                let mut state = libc::pollfd {
-                    fd,
-                    events: 0,
-                    revents: 0,
-                };
-                // SAFETY: the stream remains open and state describes one pollfd.
-                monotonic() >= until
-                    || (unsafe { libc::poll(&mut state, 1, 0) } > 0
-                        && state.revents & (libc::POLLHUP | libc::POLLERR) != 0)
+                #[cfg(unix)]
+                {
+                    let mut state = libc::pollfd {
+                        fd,
+                        events: 0,
+                        revents: 0,
+                    };
+                    // SAFETY: the stream remains open and state describes one pollfd.
+                    monotonic() >= until
+                        || (unsafe { libc::poll(&mut state, 1, 0) } > 0
+                            && state.revents & (libc::POLLHUP | libc::POLLERR) != 0)
+                }
+                #[cfg(windows)]
+                {
+                    monotonic() >= until
+                }
             };
             let mut context = JobContext {
                 cancelled: &cancelled,
@@ -375,7 +424,7 @@ pub struct Args {
 }
 
 fn send(dir: &Path, request: Request, json: bool, out: &mut impl Write) -> Result<bool> {
-    let mut stream = UnixStream::connect(socket(dir)?)?;
+    let mut stream = connect_stream(dir)?;
     let wait = match request.command.as_str() {
         "frames.measure" | "measure" => WAIT * 3 + Duration::from_secs(300),
         "console.exec" | "exec" => SCRIPT_TIMEOUT,

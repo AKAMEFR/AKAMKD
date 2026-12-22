@@ -1,7 +1,13 @@
 use std::fs;
 use std::io::Write;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
+#[cfg(windows)]
+type RawFd = i32;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -318,13 +324,25 @@ impl HostState {
 struct BenchmarkLink {
     path: PathBuf,
     origin_ns: u64,
+    #[cfg(unix)]
     ack: UnixStream,
+    #[cfg(unix)]
     child_ack: UnixStream,
+    #[cfg(windows)]
+    ack: Mutex<std::io::PipeWriter>,
+    #[cfg(windows)]
+    child_ack: std::io::PipeReader,
 }
 
 impl BenchmarkLink {
     fn open(path: PathBuf) -> Result<Self, Failure> {
+        #[cfg(unix)]
         let (ack, child_ack) = UnixStream::pair().at("benchmark acknowledgement socket")?;
+        #[cfg(windows)]
+        let (child_ack, ack) = {
+            let (r, w) = std::io::pipe().at("benchmark acknowledgement pipe")?;
+            (r, Mutex::new(w))
+        };
         Ok(Self {
             path,
             origin_ns: cli::now_ns(),
@@ -334,7 +352,10 @@ impl BenchmarkLink {
     }
 
     fn wire(&self, title: &mut Spec<TitleHandoff>, presentation: ResultsPresentation, interactive: bool) {
+        #[cfg(unix)]
         let ack_fd = self.child_ack.as_raw_fd();
+        #[cfg(windows)]
+        let ack_fd = self.child_ack.as_raw_handle() as isize as RawFd;
         title.inherit.push(ack_fd);
         title.handoff.benchmark = Some(TitleBenchmark {
             boot_limit: None,
@@ -347,7 +368,15 @@ impl BenchmarkLink {
     }
 
     fn reply(&self, key: &str, reply: &str) -> std::io::Result<()> {
-        writeln!(&self.ack, "{key} {reply}")
+        #[cfg(unix)]
+        {
+            writeln!(&self.ack, "{key} {reply}")
+        }
+        #[cfg(windows)]
+        {
+            let mut w = self.ack.lock().unwrap_or_else(|e| e.into_inner());
+            writeln!(w, "{key} {reply}")
+        }
     }
 }
 
@@ -1066,7 +1095,7 @@ fn write_atomic_json(path: &Path, file: &impl Serialize) -> Result<(), Failure> 
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::fs::File;
     use std::os::unix::fs::PermissionsExt;

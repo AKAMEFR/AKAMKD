@@ -1,6 +1,8 @@
 use std::fs::File;
 use std::io::{PipeReader, Read, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+#[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
@@ -19,6 +21,7 @@ static STOPPED: AtomicBool = AtomicBool::new(false);
 static SIGNALLED: AtomicBool = AtomicBool::new(false);
 static STOPS: AtomicI32 = AtomicI32::new(0);
 static WATCHES: AtomicUsize = AtomicUsize::new(0);
+#[cfg(unix)]
 const WATCHED: [libc::c_int; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
 const MAX_LOG_LINE: usize = 1 << 20;
 
@@ -54,20 +57,48 @@ impl<W: Write> PlainLog<W> {
     }
 }
 
+#[cfg(windows)]
+fn terminate_pid(pid: i32) {
+    use std::ffi::c_void;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    unsafe extern "system" {
+        fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> *mut c_void;
+        fn TerminateProcess(h_process: *mut c_void, u_exit_code: u32) -> i32;
+        fn CloseHandle(h_object: *mut c_void) -> i32;
+    }
+    if pid > 0 {
+        unsafe {
+            let handle = OpenProcess(PROCESS_TERMINATE, 0, pid as u32);
+            if !handle.is_null() {
+                let _ = TerminateProcess(handle, 1);
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+}
+
 pub fn stop() {
     STOPPED.store(true, Ordering::SeqCst);
     let again = STOPS.fetch_add(1, Ordering::SeqCst) > 0;
     let child = CHILD.load(Ordering::SeqCst);
     if child > 0 {
+        #[cfg(unix)]
         unsafe { libc::kill(-child, if again { libc::SIGKILL } else { libc::SIGTERM }) };
+        #[cfg(windows)]
+        {
+            let _ = again;
+            terminate_pid(child);
+        }
     }
 }
 
+#[cfg(unix)]
 extern "C" fn on_signal(_: libc::c_int) {
     SIGNALLED.store(true, Ordering::SeqCst);
     stop();
 }
 
+#[cfg(unix)]
 fn handle(handler: libc::sighandler_t) {
     for signal in WATCHED {
         unsafe {
@@ -89,6 +120,7 @@ pub fn watch() -> Watch {
         STOPPED.store(false, Ordering::SeqCst);
         SIGNALLED.store(false, Ordering::SeqCst);
         STOPS.store(0, Ordering::SeqCst);
+        #[cfg(unix)]
         handle(on_signal as extern "C" fn(libc::c_int) as usize);
     }
     Watch(())
@@ -97,6 +129,7 @@ pub fn watch() -> Watch {
 impl Drop for Watch {
     fn drop(&mut self) {
         if WATCHES.fetch_sub(1, Ordering::SeqCst) == 1 {
+            #[cfg(unix)]
             handle(libc::SIG_DFL);
         }
     }
@@ -117,7 +150,10 @@ pub fn track(group: i32) -> Tracked {
     // A cancel that arrived between the caller's `stopped()` check and this store saw CHILD == 0,
     // so recheck it here: an unsupervised child must not outlive a click the user already made.
     if stopped() {
+        #[cfg(unix)]
         unsafe { libc::kill(-group, libc::SIGTERM) };
+        #[cfg(windows)]
+        terminate_pid(group);
     }
     Tracked(())
 }
@@ -128,8 +164,12 @@ impl Drop for Tracked {
     }
 }
 
+#[cfg(unix)]
 struct Held(libc::sigset_t);
+#[cfg(windows)]
+struct Held;
 
+#[cfg(unix)]
 impl Held {
     fn signals() -> Self {
         unsafe {
@@ -145,9 +185,17 @@ impl Held {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Held {
     fn drop(&mut self) {
         unsafe { libc::pthread_sigmask(libc::SIG_SETMASK, &self.0, std::ptr::null_mut()) };
+    }
+}
+
+#[cfg(windows)]
+impl Held {
+    fn signals() -> Self {
+        Self
     }
 }
 
@@ -211,28 +259,36 @@ impl Read for ChildPipe<'_> {
         if buffer.is_empty() {
             return Ok(0);
         }
-        if self.remaining.is_none() {
-            let mut fds = [&self.input, self.ended].map(|pipe| libc::pollfd {
-                fd: pipe.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            });
-            if unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) } < 0 {
-                return Err(std::io::Error::last_os_error());
+        #[cfg(unix)]
+        {
+            if self.remaining.is_none() {
+                let mut fds = [&self.input, self.ended].map(|pipe| libc::pollfd {
+                    fd: pipe.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                });
+                if unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) } < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if fds[1].revents == 0 {
+                    return self.input.read(buffer);
+                }
+                self.remaining = Some(rustix::io::ioctl_fionread(&self.input)? as usize);
             }
-            if fds[1].revents == 0 {
-                return self.input.read(buffer);
+            let left = self.remaining.as_mut().unwrap();
+            let len = buffer.len().min(*left);
+            if len == 0 {
+                return Ok(0);
             }
-            self.remaining = Some(rustix::io::ioctl_fionread(&self.input)? as usize);
+            let n = self.input.read(&mut buffer[..len])?;
+            *left -= n;
+            Ok(n)
         }
-        let left = self.remaining.as_mut().unwrap();
-        let len = buffer.len().min(*left);
-        if len == 0 {
-            return Ok(0);
+        #[cfg(windows)]
+        {
+            let _ = (self.ended, self.remaining);
+            self.input.read(buffer)
         }
-        let n = self.input.read(&mut buffer[..len])?;
-        *left -= n;
-        Ok(n)
     }
 }
 
@@ -303,6 +359,7 @@ fn supervise<H: Serialize>(
     if stopped() {
         return Ok(None);
     }
+    #[cfg(unix)]
     if let Some(held) = &held {
         let original_mask = held.0;
         // The parent blocks stop signals until CHILD is set. The child needs its original mask at exec.
@@ -375,14 +432,21 @@ fn supervise<H: Serialize>(
             })
         });
         let waited = if let Some(stop) = stop {
-            let stop = watch_group(pid, stop);
-            // Kill before reaping the leader so its group ID cannot have been reused.
-            unsafe { libc::kill(-pid, libc::SIGKILL) };
-            let status = child.wait();
-            stop.and_then(|stop| status.map(|status| (status, stop)))
+            #[cfg(unix)]
+            let res = {
+                let stop = watch_group(pid, stop);
+                // Kill before reaping the leader so its group ID cannot have been reused.
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+                let status = child.wait();
+                stop.and_then(|stop| status.map(|status| (status, stop)))
+            };
+            #[cfg(windows)]
+            let res = watch_child_win(&mut child, stop);
+            res
         } else {
             let status = child.wait();
             drop(tracked);
+            #[cfg(unix)]
             unsafe { libc::kill(-pid, libc::SIGKILL) };
             status.map(|status| (status, None))
         };
@@ -402,10 +466,13 @@ fn supervise<H: Serialize>(
         reporter.output(b"\n");
         reporter.log_build(log);
     }
+    #[cfg(unix)]
     let exit = match (status.code(), status.signal()) {
         (Some(code), _) => Exit::Code(code),
         (None, signal) => Exit::Signal(signal.unwrap_or(libc::SIGKILL)),
     };
+    #[cfg(windows)]
+    let exit = Exit::Code(status.code().unwrap_or(1));
     Ok(Some(Ran {
         exit,
         said,
@@ -414,6 +481,32 @@ fn supervise<H: Serialize>(
     }))
 }
 
+#[cfg(windows)]
+fn watch_child_win(
+    child: &mut std::process::Child,
+    stop: &dyn Fn() -> Option<Stop>,
+) -> std::io::Result<(std::process::ExitStatus, Option<Stop>)> {
+    let mut stopping: Option<(Stop, Instant)> = None;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok((status, stopping.map(|(reason, _)| reason)));
+        }
+        if let Some((reason, deadline)) = stopping {
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let status = child.wait()?;
+                return Ok((status, Some(reason)));
+            }
+        } else if let Some(reason) = stop() {
+            let _ = child.kill();
+            let grace = pengvin_win32::psm::EXIT_DEADLINE + Duration::from_millis(250);
+            stopping = Some((reason, Instant::now() + grace));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(unix)]
 fn watch_group(pid: i32, stop: &dyn Fn() -> Option<Stop>) -> std::io::Result<Option<Stop>> {
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
     if fd < 0 {
@@ -449,7 +542,7 @@ fn watch_group(pid: i32, stop: &dyn Fn() -> Option<Stop>) -> std::io::Result<Opt
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
