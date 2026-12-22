@@ -2,19 +2,26 @@
 
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+#[cfg(windows)]
+pub type RawFd = i32;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
-use libc::{c_int, siginfo_t, ucontext_t};
+use libc::c_int;
+#[cfg(unix)]
+use libc::{siginfo_t, ucontext_t};
 
 use crate::thread::collect::{self, Registers};
 use crate::{clock, fault};
 
 const MAGIC: u32 = 0x5243_5650;
 const VERSION: u32 = 4;
+#[cfg(unix)]
 const PR_SET_PTRACER: c_int = 0x5961_6d61;
+#[cfg(unix)]
 const PAGE_FAULT: i64 = 14;
 
 pub const EVENTS: usize = 8;
@@ -187,20 +194,36 @@ fn size() -> usize {
 }
 
 fn wake(word: &AtomicU32) {
-    unsafe { libc::syscall(libc::SYS_futex, word.as_ptr(), libc::FUTEX_WAKE, i32::MAX) };
+    #[cfg(unix)]
+    unsafe {
+        libc::syscall(libc::SYS_futex, word.as_ptr(), libc::FUTEX_WAKE, i32::MAX);
+    }
+    #[cfg(windows)]
+    {
+        crate::futex::wake(word, u32::MAX);
+    }
 }
 
 fn wait(word: &AtomicU32, expected: u32, span: Duration) {
-    let span = clock::timespec(span);
-    unsafe {
-        libc::syscall(
-            libc::SYS_futex,
-            word.as_ptr(),
-            libc::FUTEX_WAIT,
-            expected,
-            &span as *const libc::timespec,
-        )
-    };
+    #[cfg(unix)]
+    {
+        let span = clock::timespec(span);
+        unsafe {
+            libc::syscall(
+                libc::SYS_futex,
+                word.as_ptr(),
+                libc::FUTEX_WAIT,
+                expected,
+                &span as *const libc::timespec,
+            );
+        }
+    }
+    #[cfg(windows)]
+    {
+        if word.load(Ordering::Acquire) == expected {
+            std::thread::sleep(span.min(Duration::from_millis(1)));
+        }
+    }
 }
 
 fn until(word: &AtomicU32, span: Duration, done: impl Fn(u32) -> bool) -> u32 {
@@ -235,6 +258,7 @@ fn load(cells: &[AtomicU64; 17]) -> Registers {
     }
 }
 
+#[cfg(unix)]
 fn map(fd: RawFd) -> std::io::Result<*mut Shared> {
     let at = unsafe {
         libc::mmap(
@@ -258,6 +282,12 @@ fn shared() -> Option<&'static Shared> {
     unsafe { SHARED.load(Ordering::Acquire).as_ref() }
 }
 
+#[cfg(windows)]
+pub fn install(_fd: RawFd) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(unix)]
 pub fn install(fd: RawFd) -> Result<(), String> {
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
     if unsafe { libc::fstat(fd, &mut stat) } != 0 || (stat.st_size as usize) < size() {
@@ -384,6 +414,7 @@ fn announce(shared: &Shared, event: &Event) {
     until(&event.served, patience, |served| served != 0);
 }
 
+#[cfg(unix)]
 pub(crate) fn signalled(sig: c_int, info: &siginfo_t, uc: &ucontext_t) {
     let Some(shared) = shared() else {
         return;
@@ -476,24 +507,41 @@ pub fn panicked(place: &str) {
     panic
         .at_ms
         .store(millis(clock::monotonic()), Ordering::Relaxed);
-    let mut name = [0u8; NAME];
-    unsafe { libc::prctl(libc::PR_GET_NAME, name.as_mut_ptr()) };
-    let named = name.iter().position(|&byte| byte == 0).unwrap_or(NAME);
-    panic.name.put(&name[..named]);
-    panic.place.put(place.as_bytes());
-    let mut context: ucontext_t = unsafe { std::mem::zeroed() };
-    let known = unsafe { libc::getcontext(&mut context) } == 0;
-    if known {
-        let registers = Registers::from_context(&context);
-        store(&panic.registers, &registers);
-        panic
-            .stack_base
-            .store(saved(&panic.stack, registers.rsp()), Ordering::Relaxed);
+    #[cfg(unix)]
+    {
+        let mut name = [0u8; NAME];
+        unsafe { libc::prctl(libc::PR_GET_NAME, name.as_mut_ptr()) };
+        let named = name.iter().position(|&byte| byte == 0).unwrap_or(NAME);
+        panic.name.put(&name[..named]);
     }
+    #[cfg(windows)]
+    {
+        let thread = std::thread::current();
+        if let Some(tname) = thread.name() {
+            panic.name.put(tname.as_bytes());
+        }
+    }
+    panic.place.put(place.as_bytes());
+    #[cfg(unix)]
+    let known = {
+        let mut context: ucontext_t = unsafe { std::mem::zeroed() };
+        let known = unsafe { libc::getcontext(&mut context) } == 0;
+        if known {
+            let registers = Registers::from_context(&context);
+            store(&panic.registers, &registers);
+            panic
+                .stack_base
+                .store(saved(&panic.stack, registers.rsp()), Ordering::Relaxed);
+        }
+        known
+    };
+    #[cfg(windows)]
+    let known = false;
     panic.context.store(u32::from(known), Ordering::Relaxed);
     panic.sequence.store(sequence, Ordering::Release);
 }
 
+#[cfg(unix)]
 pub(crate) fn answer(info: &siginfo_t, uc: &ucontext_t) -> bool {
     let Some(shared) = shared() else {
         return false;
@@ -572,6 +620,7 @@ impl Panicked {
 
 pub struct Host {
     shared: *mut Shared,
+    #[cfg(unix)]
     fd: OwnedFd,
 }
 
@@ -580,17 +629,30 @@ unsafe impl Sync for Host {}
 
 impl Host {
     pub fn create(patience: Duration) -> std::io::Result<Self> {
-        let fd = unsafe { libc::memfd_create(c"pengvin-crash".as_ptr(), libc::MFD_CLOEXEC) };
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        if unsafe { libc::ftruncate(fd.as_raw_fd(), size() as libc::off_t) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let host = Self {
-            shared: map(fd.as_raw_fd())?,
-            fd,
+        #[cfg(unix)]
+        let host = {
+            let fd = unsafe { libc::memfd_create(c"pengvin-crash".as_ptr(), libc::MFD_CLOEXEC) };
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+            if unsafe { libc::ftruncate(fd.as_raw_fd(), size() as libc::off_t) } != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Self {
+                shared: map(fd.as_raw_fd())?,
+                fd,
+            }
+        };
+        #[cfg(windows)]
+        let host = {
+            let layout = std::alloc::Layout::from_size_align(size(), 4096)
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+            let ptr = unsafe { std::alloc::alloc_zeroed(layout) }.cast::<Shared>();
+            if ptr.is_null() {
+                return Err(std::io::Error::from(std::io::ErrorKind::OutOfMemory));
+            }
+            Self { shared: ptr }
         };
         let shared = host.shared();
         shared.version.store(VERSION, Ordering::Relaxed);
@@ -611,7 +673,14 @@ impl Host {
     }
 
     pub fn fd(&self) -> RawFd {
-        self.fd.as_raw_fd()
+        #[cfg(unix)]
+        {
+            self.fd.as_raw_fd()
+        }
+        #[cfg(windows)]
+        {
+            -1
+        }
     }
 
     pub fn observe_startup(&self) {
@@ -745,14 +814,22 @@ impl Host {
     }
 
     pub fn images(&self) -> Vec<(u64, PathBuf)> {
-        use std::os::unix::ffi::OsStringExt;
         let shared = self.shared();
         let count = (shared.images.load(Ordering::Acquire) as usize).min(IMAGES);
         shared.image[..count]
             .iter()
             .map(|image| (image.base.load(Ordering::Relaxed), image.path.get()))
             .filter(|(_, path)| !path.is_empty())
-            .map(|(base, path)| (base, PathBuf::from(std::ffi::OsString::from_vec(path))))
+            .map(|(base, path)| {
+                #[cfg(unix)]
+                let pb = {
+                    use std::os::unix::ffi::OsStringExt;
+                    PathBuf::from(std::ffi::OsString::from_vec(path))
+                };
+                #[cfg(windows)]
+                let pb = PathBuf::from(String::from_utf8_lossy(&path).into_owned());
+                (base, pb)
+            })
             .collect()
     }
 
@@ -770,11 +847,18 @@ impl Host {
         shared.slots_claimed.store(0, Ordering::Release);
         shared.answered.store(0, Ordering::Release);
         shared.generation.store(generation, Ordering::Release);
-        let signal = fault::collect_signal();
-        let asked = tids
-            .iter()
-            .filter(|&&tid| collect::send(pid, tid, signal, u64::from(generation)).is_ok())
-            .count() as u32;
+        #[cfg(unix)]
+        let asked = {
+            let signal = fault::collect_signal();
+            tids.iter()
+                .filter(|&&tid| collect::send(pid, tid, signal, u64::from(generation)).is_ok())
+                .count() as u32
+        };
+        #[cfg(windows)]
+        let asked = {
+            let _ = (tids, pid, generation);
+            0u32
+        };
         until(&shared.answered, span, |answered| answered >= asked);
         let claimed = (shared.slots_claimed.load(Ordering::Acquire) as usize).min(SLOTS);
         shared.slots[..claimed]
@@ -800,6 +884,15 @@ impl Drop for Host {
         for index in 0..EVENTS {
             self.serve(index);
         }
-        unsafe { libc::munmap(self.shared.cast::<c_void>(), size()) };
+        #[cfg(unix)]
+        unsafe {
+            libc::munmap(self.shared.cast::<c_void>(), size());
+        }
+        #[cfg(windows)]
+        unsafe {
+            if let Ok(layout) = std::alloc::Layout::from_size_align(size(), 4096) {
+                std::alloc::dealloc(self.shared.cast::<u8>(), layout);
+            }
+        }
     }
 }
