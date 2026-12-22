@@ -98,6 +98,7 @@ pub struct Programs<'a> {
 impl Programs<'_> {
     /// Starts `argv[0]` with the rest as its arguments, `input` as its input or nothing, `extra`
     /// outputs past its errors, and the network if `network`.
+    #[cfg(unix)]
     pub fn start(
         &self,
         argv: &[&str],
