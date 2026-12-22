@@ -656,8 +656,7 @@ component ProfileSwitcher inherits Pressable {
     }
 }
 
-// The AKAMKD wordmark from the brand kit (MainLogo-08): white letters with the red V and I, and the same with
-// near-black letters on the light theme. Its size is its height.
+// The same vector wordmark scales from the navigation bar to the home page.
 component Wordmark inherits Rectangle {
     in property <length> size: Ink.display-size;
     width: root.size * 3.85; height: root.size;
@@ -1327,6 +1326,43 @@ component ShaderProgress inherits ShaderCard {
     }
 }
 
+component DashboardLink inherits Pressable {
+    in property <string> caption;
+    in property <string> detail;
+    in property <string> symbol;
+    in property <color> tint: Ink.accent;
+    accessible-role: button;
+    accessible-label: root.caption + " · " + root.detail;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 220px;
+    feedback: false;
+    feedback-radius: Ink.card-radius;
+    Rectangle {
+        border-radius: Ink.card-radius;
+        background: root.pressed ? Ink.selected : root.hovered ? Ink.control-hover : Ink.raised;
+        border-width: 1px;
+        border-color: root.hovered || (root.has-focus && Ink.focus-visible) ? root.tint : Ink.line;
+        animate background, border-color { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
+        VerticalLayout {
+            padding: Ink.space-4; spacing: Ink.space-2;
+            HorizontalLayout {
+                spacing: Ink.space-2;
+                VerticalLayout { alignment: center; Glyph { name: root.symbol; colour: root.tint; } }
+                Text {
+                    text: root.caption; color: Ink.muted; font-size: Ink.caption-size;
+                    vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                }
+                VerticalLayout { alignment: center; Glyph { name: "arrow-up-right"; colour: root.hovered ? root.tint : Ink.disabled; width: 14px; height: 14px; } }
+            }
+            Text {
+                text: root.detail; font-weight: Ink.semibold; font-size: Ink.body-size;
+                color: Ink.text; vertical-alignment: center; overflow: elide; min-width: 0px;
+            }
+        }
+    }
+}
+
 component HomePage inherits Rectangle {
     in property <float> words: 1;
     in property <float> actions: 1;
@@ -1337,10 +1373,10 @@ component HomePage inherits Rectangle {
         background: @linear-gradient(112deg, Ink.page 0%, Ink.page 41%, Ink.raised 100%);
         // Keep the decorative mark clear of the launch controls on smaller screens.
         artwork := Rectangle {
-            width: min(parent.width * 0.48, parent.height * 0.83);
+            width: min(parent.width * 0.47, parent.height * 0.72);
             height: self.width;
             x: parent.width - self.width - parent.width * 0.035;
-            y: (parent.height - self.height) * 0.43;
+            y: max(0px, (parent.height - 180px - self.height) / 2);
             opacity: root.words;
             for k in 5: Rectangle {
                 width: parent.width * (1 - k * 0.105);
@@ -1361,7 +1397,7 @@ component HomePage inherits Rectangle {
         }
         VerticalLayout {
                 x: Ink.page-padding * 1.5;
-                y: max(Ink.space-4, (scene.height - self.preferred-height) * 0.41);
+                y: max(Ink.space-4, (scene.height - 186px - self.preferred-height) / 2);
                 width: min(480px, parent.width - Ink.page-padding * 2);
                 height: self.preferred-height;
                 spacing: 0px;
@@ -1370,8 +1406,15 @@ component HomePage inherits Rectangle {
                         spacing: Ink.space-2;
                         HorizontalLayout {
                             alignment: start; spacing: Ink.space-2;
-                            Rectangle { width: 26px; height: 2px; background: Ink.accent; }
-                            Text { text: "LAUNCHER"; color: Ink.accent; font-size: Ink.caption-size; font-weight: Ink.semibold; letter-spacing: 1.5px; }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: App.ready ? Ink.ok : Ink.warn; }
+                            }
+                            Text {
+                                text: App.activity == Activity.playing ? "IN SESSION" : App.ready ? "READY TO PLAY" : "SETUP REQUIRED";
+                                color: App.ready ? Ink.ok : Ink.warn; font-size: Ink.caption-size;
+                                font-weight: Ink.semibold; letter-spacing: 1.5px;
+                            }
                         }
                         HorizontalLayout { alignment: start; Wordmark { size: 96px; accessible-role: AccessibleRole.none; } }
                         Text { text: Locale.t("Profile") + "   /   " + App.profile; color: Ink.muted; font-size: Ink.body-size; overflow: elide; }
@@ -1390,7 +1433,9 @@ component HomePage inherits Rectangle {
                                     min-width: 184px; horizontal-stretch: 1;
                                     target-height: 48px; corner-radius: Ink.control-radius + 2px; subtle-edge: true; nudge: false;
                                     font-size: 16px; icon-size: 18px; icon-gap: 7px; optical-offset: 4px;
-                                    label: "Play"; icon: "play"; enabled: App.ready && App.free; activate => { App.play(); }
+                                    label: App.ready ? "Play" : "Review setup";
+                                    icon: App.ready ? "play" : "checklist"; enabled: App.free;
+                                    activate => { if App.ready { App.play(); } else { App.open-checks(); } }
                                 }
                                 if App.activity != Activity.playing: QuickSettingsPicker { }
                                 if App.activity == Activity.playing: StopAction { horizontal-stretch: 0; verb: "Stop"; target-height: 48px; }
@@ -1552,6 +1597,33 @@ component HomePage inherits Rectangle {
                             }
                         }
                     }
+                }
+            }
+            HorizontalLayout {
+                x: Ink.page-padding; width: parent.width - 2 * Ink.page-padding;
+                y: parent.height - 174px; height: 88px;
+                spacing: Ink.space-3; opacity: root.card;
+                DashboardLink {
+                    symbol: "cpu"; caption: "Graphics";
+                    detail: App.gpu >= 0 && App.gpu < App.gpus.length ? App.gpus[App.gpu] : "Display settings";
+                    activate => { App.edit-setting("display.vsync"); }
+                }
+                DashboardLink {
+                    symbol: "gauge"; caption: "Latest benchmark";
+                    tint: App.benchmark-summary.shown ? Ink.ok : Ink.accent;
+                    detail: App.reading-history ? "Reading results…" : !App.benchmark-summary.shown ? "Open benchmarks"
+                        : App.benchmark-summary.fps + " FPS" + (App.benchmark-summary.low == "" ? "" : "  ·  1% low  " + App.benchmark-summary.low);
+                    activate => { Nav.go(Page.benchmark); }
+                }
+                DashboardLink {
+                    symbol: "list"; caption: "Profiles"; detail: App.profile;
+                    activate => { Nav.go(Page.profiles); }
+                }
+                DashboardLink {
+                    symbol: "activity"; caption: "Diagnostics";
+                    detail: App.has-last && App.last-title != "" ? App.last-title : "Open logs";
+                    tint: App.has-last && App.last-bad ? Ink.warn : Ink.accent;
+                    activate => { if App.has-last { App.open-run-log(); } else { Nav.go(Page.logs); } }
                 }
             }
             HorizontalLayout {

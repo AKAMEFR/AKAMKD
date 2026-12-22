@@ -305,10 +305,14 @@ struct Display {
 }
 
 pub(super) fn history(dir: &Path) -> Vec<Row> {
+    recent_history(dir, usize::MAX)
+}
+
+pub(super) fn recent_history(dir: &Path, limit: usize) -> Vec<Row> {
     let names = names(dir);
     let mut previous = std::collections::HashMap::new();
     let mut rows = Vec::new();
-    for export in exports(dir).into_iter().rev() {
+    for export in exports(dir).into_iter().take(limit).rev() {
         let path = export_path(dir, &export.run_id);
         let name = names.get(&export.run_id).cloned().unwrap_or_default();
         let mut row = Row { id: export.run_id, name, when: when(export.modified), ..Row::default() };

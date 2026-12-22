@@ -152,6 +152,7 @@ struct State {
     /// Counts settings writes, so a burst of them reads the file back once, after the last.
     settle_token: u64,
     history_loading: bool,
+    home_history_loaded: bool,
     history_pending: bool,
     benchmark_report: Option<String>,
     output: Output,
@@ -1003,16 +1004,26 @@ impl App {
     }
 
     fn fill_benchmarks(&self) {
-        if self.app().get_page() != Page::Benchmark { return; }
+        let page = self.app().get_page();
+        if !matches!(page, Page::Benchmark | Page::Home) { return; }
+        let preview = page == Page::Home;
         let mut state = self.state.borrow_mut();
+        if preview && state.home_history_loaded { return; }
         if state.history_loading {
-            state.history_pending = true;
+            if !preview { state.history_pending = true; }
             return;
         }
         state.history_loading = true;
+        state.home_history_loaded = true;
+        drop(state);
         self.app().set_reading_history(true);
-        std::thread::spawn(|| {
-            let rows = benchmark::history(&benchmark::folder());
+        std::thread::spawn(move || {
+            // Only the dashboard uses the bounded preview. The full history is loaded on demand.
+            let rows = if preview {
+                benchmark::recent_history(&benchmark::folder(), 12)
+            } else {
+                benchmark::history(&benchmark::folder())
+            };
             post(move |app| {
                 let pending = {
                     let mut state = app.state.borrow_mut();
@@ -3107,6 +3118,7 @@ fn assemble(ui: AppWindow, preferences: Preferences, config: Option<PathBuf>, pr
             quick_write_token: 0,
             settle_token: 0,
             history_loading: false,
+            home_history_loaded: false,
             history_pending: false,
             benchmark_report: None,
             output: Output::default(),
