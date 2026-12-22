@@ -6,6 +6,7 @@ use serde_json::json;
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
@@ -91,11 +92,11 @@ pub(super) fn run(path: PathBuf, startup: bool) -> Job {
         let mut text = String::new();
         let read =
             |e: std::io::Error| Error::new("script_file", format!("{}: {e}", path.display()));
-        let file = File::options()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(&path)
-            .map_err(read)?;
+        let mut opts = File::options();
+        opts.read(true);
+        #[cfg(unix)]
+        opts.custom_flags(libc::O_NONBLOCK);
+        let file = opts.open(&path).map_err(read)?;
         if !file.metadata().map_err(read)?.is_file() {
             return Err(Error::new("script_file", "Expected a regular file"));
         }

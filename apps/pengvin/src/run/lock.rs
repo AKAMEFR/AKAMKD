@@ -1,6 +1,7 @@
 use std::fmt;
 use std::fs::File;
 use std::io::{Read, Seek, Write};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
@@ -41,7 +42,7 @@ pub fn acquire(path: &Path, holder: &Holder, one: &str) -> Result<Lock, Failure>
         .truncate(false)
         .open(path)
         .at(path.display())?;
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+    if !try_lock_exclusive(&file) {
         let mut text = String::new();
         let _ = file.read_to_string(&mut text);
         let held = serde_json::from_str::<Holder>(&text).map_or_else(|_| format!("another {one}"), |holder| holder.to_string());
@@ -53,4 +54,58 @@ pub fn acquire(path: &Path, holder: &Holder, one: &str) -> Result<Lock, Failure>
         .and_then(|()| writeln!(file, "{text}"))
         .at(path.display())?;
     Ok(Lock { _file: file })
+}
+
+#[cfg(unix)]
+fn try_lock_exclusive(file: &File) -> bool {
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) == 0 }
+}
+
+#[cfg(target_os = "windows")]
+fn try_lock_exclusive(file: &File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+
+    #[repr(C)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        event: *mut std::ffi::c_void,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LockFileEx(
+            hFile: *mut std::ffi::c_void,
+            dwFlags: u32,
+            dwReserved: u32,
+            nNumberOfBytesToLockLow: u32,
+            nNumberOfBytesToLockHigh: u32,
+            lpOverlapped: *mut Overlapped,
+        ) -> i32;
+    }
+    const LOCKFILE_FAIL_IMMEDIATELY: u32 = 0x0000_0001;
+    const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x0000_0002;
+    let mut ov = Overlapped {
+        internal: 0,
+        internal_high: 0,
+        offset: 0,
+        offset_high: 0,
+        event: std::ptr::null_mut(),
+    };
+    unsafe {
+        LockFileEx(
+            file.as_raw_handle().cast(),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            1,
+            0,
+            &mut ov,
+        ) != 0
+    }
+}
+
+#[cfg(not(any(unix, target_os = "windows")))]
+fn try_lock_exclusive(_file: &File) -> bool {
+    true
 }

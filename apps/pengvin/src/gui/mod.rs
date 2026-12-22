@@ -3167,15 +3167,41 @@ fn assemble(ui: AppWindow, preferences: Preferences, config: Option<PathBuf>, pr
 
 /// Today's local date as year, month, day.
 pub fn local_date() -> (i32, u32, u32) {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs() as libc::time_t);
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: localtime_r fills `tm` from a valid time.
-    unsafe { libc::localtime_r(&now, &mut tm) };
-    (tm.tm_year + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32)
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        #[derive(Default)]
+        struct SystemTime {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            milliseconds: u16,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetLocalTime(lpSystemTime: *mut SystemTime);
+        }
+        let mut st = SystemTime::default();
+        unsafe { GetLocalTime(&mut st) };
+        (st.year as i32, st.month as u32, st.day as u32)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs() as libc::time_t);
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: localtime_r fills `tm` from a valid time.
+        unsafe { libc::localtime_r(&now, &mut tm) };
+        (tm.tm_year + 1900, (tm.tm_mon + 1) as u32, tm.tm_mday as u32)
+    }
 }
 
+#[cfg(unix)]
 fn open_next(mut next: std::process::Command, exe: &Path) -> std::io::Result<()> {
     use std::io::Read;
     use std::os::fd::OwnedFd;
@@ -3198,6 +3224,13 @@ fn open_next(mut next: std::process::Command, exe: &Path) -> std::io::Result<()>
     ready.and(Err(std::io::Error::other("The launcher didn’t confirm startup.")))
 }
 
+#[cfg(not(unix))]
+fn open_next(mut next: std::process::Command, _exe: &Path) -> std::io::Result<()> {
+    next.spawn()?;
+    Ok(())
+}
+
+#[cfg(unix)]
 fn report_opened() {
     use std::io::Write;
     use std::os::fd::AsFd;
@@ -3205,6 +3238,9 @@ fn report_opened() {
         let _ = std::fs::File::from(fd).write_all(&[1]);
     }
 }
+
+#[cfg(not(unix))]
+fn report_opened() {}
 
 fn opened(args: Args) -> Result<(), String> {
     let failed = |error: slint::PlatformError| error.to_string();
