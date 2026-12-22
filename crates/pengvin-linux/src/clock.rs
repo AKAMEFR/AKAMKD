@@ -22,9 +22,19 @@ mod win_clock {
     };
     use windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
     use windows_sys::Win32::System::Threading::{
-        CreateWaitableTimerExW, SetWaitableTimerEx, WaitForSingleObject,
+        SetWaitableTimerEx, WaitForSingleObject,
         CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, INFINITE, TIMER_ALL_ACCESS,
     };
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateWaitableTimerExW(
+            timer_attributes: *const core::ffi::c_void,
+            timer_name: *const u16,
+            flags: u32,
+            desired_access: u32,
+        ) -> HANDLE;
+    }
 
     // Windows FILETIME epoch (1601-01-01) to Unix epoch (1970-01-01) in 100ns ticks.
     const WINDOWS_TO_UNIX_EPOCH_100NS: u64 = 116_444_736_000_000_000;

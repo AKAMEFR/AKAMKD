@@ -1,6 +1,8 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,6 +54,15 @@ pub struct Controller {
 }
 
 impl Controller {
+    #[cfg(not(unix))]
+    pub fn open(_client: &SteamClient, _present: bool) -> io::Result<Self> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Linux hidraw Steam Deck controller unavailable on Windows",
+        ))
+    }
+
+    #[cfg(unix)]
     pub fn open(client: &SteamClient, present: bool) -> io::Result<Self> {
         let input = OpenOptions::new()
             .read(true)
@@ -169,7 +180,14 @@ fn drive(mut output: File, changed: Receiver<()>, motors: &AtomicU32) {
         let now = Instant::now();
         if now >= refresh {
             // SAFETY: HIDIOCSFEATURE_64 takes a 64-byte report, which `gamepad` is.
-            if unsafe { libc::ioctl(output.as_raw_fd(), HIDIOCSFEATURE_64, gamepad.as_ptr()) } != 64
+            #[cfg(unix)]
+            let feat_ok = unsafe { libc::ioctl(output.as_raw_fd(), HIDIOCSFEATURE_64, gamepad.as_ptr()) } == 64;
+            #[cfg(not(unix))]
+            let feat_ok = {
+                let _ = (&output, &gamepad);
+                false
+            };
+            if !feat_ok
             {
                 return;
             }

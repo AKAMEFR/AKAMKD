@@ -2,8 +2,12 @@
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
+#[cfg(not(unix))]
+type RawFd = i32;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -432,7 +436,12 @@ pub fn access_problem(found: &Found) -> Option<String> {
                 return false;
             };
             // SAFETY: `path` is NUL-terminated and outlives the call.
-            unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK) == 0 }
+            {
+                #[cfg(unix)]
+                { unsafe { libc::access(path.as_ptr(), libc::R_OK | libc::W_OK) == 0 } }
+                #[cfg(not(unix))]
+                { let _ = path; false }
+            }
         });
         return (!available).then(|| {
             "Automatic gamepad mode unavailable. Hold Menu for half a second to switch modes."
@@ -694,12 +703,18 @@ fn take_tracked_hid_rumble(fd: RawFd) -> bool {
 pub(crate) fn stop_active_hid_rumble() {
     let mut fds = ACTIVE_HID_RUMBLE.lock().unwrap_or_else(|e| e.into_inner());
     let stop = ultimate2_rumble_report(0, 0);
+    #[cfg(unix)]
     for fd in fds.drain(..) {
         // SAFETY: `fd` belongs to a live `HidRumble` whose `Drop` cannot close it while
         // `ACTIVE_HID_RUMBLE` is locked; `stop` is a valid 5-byte buffer.
         unsafe {
             libc::write(fd, stop.as_ptr().cast(), stop.len());
         }
+    }
+    #[cfg(not(unix))]
+    {
+        fds.clear();
+        let _ = stop;
     }
 }
 
@@ -715,7 +730,10 @@ impl HidRumble {
             return Ok(());
         }
         let stop = report == ultimate2_rumble_report(0, 0);
+        #[cfg(unix)]
         let fd = self.file.as_raw_fd();
+        #[cfg(not(unix))]
+        let fd: RawFd = -1;
         self.last = None;
         match self.file.write(&report) {
             Ok(n) if n == report.len() => {
@@ -734,7 +752,11 @@ impl HidRumble {
 
 impl Drop for HidRumble {
     fn drop(&mut self) {
-        if take_tracked_hid_rumble(self.file.as_raw_fd()) {
+        #[cfg(unix)]
+        let tracked = take_tracked_hid_rumble(self.file.as_raw_fd());
+        #[cfg(not(unix))]
+        let tracked = false;
+        if tracked {
             let _ = self.file.write(&ultimate2_rumble_report(0, 0));
         }
     }
@@ -746,11 +768,13 @@ fn open_hid_rumble(found: &Found) -> Option<File> {
         .as_ref()
         .filter(|_| found.kind.has_hid_rumble() && !found.rumble)
         .and_then(|node| {
-            OpenOptions::new()
-                .write(true)
-                .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-                .open(node)
-                .ok()
+            {
+                let mut opts = OpenOptions::new();
+                opts.write(true);
+                #[cfg(unix)]
+                opts.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+                opts.open(node).ok()
+            }
         })
 }
 
@@ -773,9 +797,15 @@ fn upload_rumble(event: &File, effect_id: &mut Option<i16>, strong: u16, weak: u
         weak_magnitude: weak,
         ..Default::default()
     };
+    #[cfg(unix)]
     // SAFETY: `effect` is a `struct ff_effect`; the kernel writes the id back into it.
     if unsafe { libc::ioctl(event.as_raw_fd(), EVIOCSFF, &raw mut effect) } < 0 {
         return Err(io::Error::last_os_error());
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (event, &mut effect);
+        return Err(io::Error::new(io::ErrorKind::Unsupported, "evdev rumble unavailable on Windows"));
     }
     *effect_id = Some(effect.id);
     // Played after each upload: the kernel copies a new effect in only after the driver's
@@ -867,6 +897,7 @@ impl Input {
     }
 
     /// Reads the pad's whole state by ioctl, the authority the event stream is followed from.
+    #[cfg(unix)]
     fn read(&mut self, event: &File) -> io::Result<()> {
         let fd = event.as_raw_fd();
         // SAFETY: `keys` has room for `KEY_BYTES`, matching `EVIOCGKEY`.
@@ -893,6 +924,11 @@ impl Input {
         self.dropped = false;
         self.packet.clear();
         Ok(())
+    }
+
+    #[cfg(not(unix))]
+    fn read(&mut self, _event: &File) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "evdev unavailable on Windows"))
     }
 }
 
@@ -967,11 +1003,11 @@ impl Pad {
 
     pub fn open_input(mut found: Found) -> io::Result<Pad> {
         let open = |write| {
-            OpenOptions::new()
-                .read(true)
-                .write(write)
-                .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-                .open(&found.event)
+            let mut opts = OpenOptions::new();
+            opts.read(true).write(write);
+            #[cfg(unix)]
+            opts.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+            opts.open(&found.event)
         };
         let event = match open(true) {
             Ok(f) => f,
@@ -981,11 +1017,11 @@ impl Pad {
             }
         };
         let touchpad = found.touchpad.as_ref().and_then(|node| {
-            OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-                .open(node)
-                .ok()
+            let mut opts = OpenOptions::new();
+            opts.read(true);
+            #[cfg(unix)]
+            opts.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+            opts.open(node).ok()
         });
         // Without read access to the touchpad's node, the hidraw node (the one the pad's outputs go to,
         // which udev rules for these pads commonly open to the user) carries the click in its reports.
@@ -994,11 +1030,11 @@ impl Pad {
             .as_ref()
             .filter(|_| touchpad.is_none() && found.kind.has_sony_outputs())
             .and_then(|node| {
-                OpenOptions::new()
-                    .read(true)
-                    .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-                    .open(node)
-                    .ok()
+                let mut opts = OpenOptions::new();
+                opts.read(true);
+                #[cfg(unix)]
+                opts.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+                opts.open(node).ok()
             });
         let hid_rumble = open_hid_rumble(&found);
         Ok(Pad {
@@ -1035,12 +1071,20 @@ impl Pad {
     }
 
     fn bits<const N: usize>(&self, ev: u16) -> io::Result<[u8; N]> {
-        let mut bits = [0u8; N];
-        // SAFETY: `bits` has room for `N` bytes, the length `eviocgbit(ev, N)` tells the kernel.
-        if unsafe { libc::ioctl(self.event.as_raw_fd(), eviocgbit(ev, N), bits.as_mut_ptr()) } < 0 {
-            return Err(io::Error::last_os_error());
+        #[cfg(unix)]
+        {
+            let mut bits = [0u8; N];
+            // SAFETY: `bits` has room for `N` bytes, the length `eviocgbit(ev, N)` tells the kernel.
+            if unsafe { libc::ioctl(self.event.as_raw_fd(), eviocgbit(ev, N), bits.as_mut_ptr()) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(bits)
         }
-        Ok(bits)
+        #[cfg(not(unix))]
+        {
+            let _ = ev;
+            Err(io::Error::new(io::ErrorKind::Unsupported, "evdev ioctl unavailable on Windows"))
+        }
     }
 
     /// Whether the touchpad's click can be read, from its own node or from the pad's hidraw reports, so it
@@ -1055,12 +1099,20 @@ impl Pad {
         let Some(touchpad) = &self.touchpad else {
             return self.raw_touchpad_state();
         };
-        let mut keys = [0u8; KEY_BYTES];
-        // SAFETY: `keys` has room for `KEY_BYTES`, matching `EVIOCGKEY`.
-        if unsafe { libc::ioctl(touchpad.as_raw_fd(), EVIOCGKEY, keys.as_mut_ptr()) } < 0 {
-            return None;
+        #[cfg(unix)]
+        {
+            let mut keys = [0u8; KEY_BYTES];
+            // SAFETY: `keys` has room for `KEY_BYTES`, matching `EVIOCGKEY`.
+            if unsafe { libc::ioctl(touchpad.as_raw_fd(), EVIOCGKEY, keys.as_mut_ptr()) } < 0 {
+                return None;
+            }
+            Some(keys.get(usize::from(BTN_LEFT / 8)).is_some_and(|b| b & (1 << (BTN_LEFT % 8)) != 0))
         }
-        Some(keys.get(usize::from(BTN_LEFT / 8)).is_some_and(|b| b & (1 << (BTN_LEFT % 8)) != 0))
+        #[cfg(not(unix))]
+        {
+            let _ = touchpad;
+            None
+        }
     }
 
     /// Keep Create available until a recognised report arrives. A quiet node keeps
