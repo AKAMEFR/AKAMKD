@@ -16,9 +16,20 @@ use std::collections::{HashMap, VecDeque};
 use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_void};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
 use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::io::{AsRawFd, RawFd};
+#[cfg(windows)]
+use std::os::windows::fs::{
+    FileExt as WinFileExt, MetadataExt as WinMetadataExt, OpenOptionsExt as WinOpenOptionsExt,
+};
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
+#[cfg(windows)]
+type RawFd = i32;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -310,7 +321,10 @@ pub fn errno_to_win32(errno: i32) -> u32 {
         libc::ENOMEM => ERROR_NOT_ENOUGH_MEMORY,
         libc::EMFILE | libc::ENFILE => ERROR_TOO_MANY_OPEN_FILES,
         libc::EINVAL => ERROR_INVALID_PARAMETER,
+        #[cfg(unix)]
         libc::ENOSPC | libc::EDQUOT => ERROR_DISK_FULL,
+        #[cfg(windows)]
+        libc::ENOSPC => ERROR_DISK_FULL,
         libc::ENOTEMPTY => ERROR_DIR_NOT_EMPTY,
         libc::ENAMETOOLONG => ERROR_FILENAME_EXCED_RANGE,
         libc::ETIMEDOUT => ERROR_WAIT_TIMEOUT,
@@ -374,12 +388,25 @@ fn canonical_root(root: &Path) -> PathBuf {
         root
     };
     let abs = std::path::absolute(base).unwrap_or_else(|_| base.to_owned());
-    let bytes = abs.as_os_str().as_bytes();
-    let mut end = bytes.len();
-    while end > 1 && bytes[end - 1] == b'/' {
-        end -= 1;
+    #[cfg(unix)]
+    {
+        let bytes = abs.as_os_str().as_bytes();
+        let mut end = bytes.len();
+        while end > 1 && bytes[end - 1] == b'/' {
+            end -= 1;
+        }
+        PathBuf::from(OsStr::from_bytes(&bytes[..end]))
     }
-    PathBuf::from(OsStr::from_bytes(&bytes[..end]))
+    #[cfg(windows)]
+    {
+        let s = abs.to_string_lossy();
+        let trimmed = s.trim_end_matches(['/', '\']);
+        if trimmed.is_empty() || (trimmed.len() == 2 && trimmed.ends_with(':')) {
+            abs
+        } else {
+            PathBuf::from(trimmed)
+        }
+    }
 }
 
 pub fn mount(root: &Path) -> Option<char> {
@@ -756,7 +783,7 @@ pub fn host_to_win_path(path: &Path) -> String {
     let mut best: Option<(char, usize, &Path)> = None;
     for (&letter, root) in table.iter() {
         if let Ok(rel) = path.strip_prefix(root) {
-            let root_len = root.as_os_str().as_bytes().len();
+            let root_len = root.as_os_str().len();
             if best.is_none_or(|(_, len, _)| root_len > len) {
                 best = Some((letter, root_len, rel));
             }
@@ -777,10 +804,17 @@ pub fn host_to_win_path(path: &Path) -> String {
 
 struct StdHandle(RawFd);
 
+#[cfg(unix)]
 static STD_HANDLES: [LazyLock<usize>; 3] = [
     LazyLock::new(|| std_handle(libc::STDIN_FILENO)),
     LazyLock::new(|| std_handle(libc::STDOUT_FILENO)),
     LazyLock::new(|| std_handle(libc::STDERR_FILENO)),
+];
+#[cfg(windows)]
+static STD_HANDLES: [LazyLock<usize>; 3] = [
+    LazyLock::new(|| std_handle(0)),
+    LazyLock::new(|| std_handle(1)),
+    LazyLock::new(|| std_handle(2)),
 ];
 static STD_OVERRIDES: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
 
@@ -1027,7 +1061,7 @@ fn metadata_attributes(meta: &Metadata, name: Option<&OsStr>) -> u32 {
         attrs |= FILE_ATTRIBUTE_READONLY;
     }
     if let Some(n) = name
-        && n.as_bytes().starts_with(b".")
+        && n.to_string_lossy().starts_with('.')
         && n != "."
         && n != ".."
     {
@@ -1040,10 +1074,25 @@ fn metadata_attributes(meta: &Metadata, name: Option<&OsStr>) -> u32 {
 }
 
 fn metadata_times(meta: &Metadata) -> (FILETIME, FILETIME, FILETIME) {
-    let ctime = unix_timespec_to_filetime(meta.ctime(), meta.ctime_nsec());
-    let atime = unix_timespec_to_filetime(meta.atime(), meta.atime_nsec());
-    let mtime = unix_timespec_to_filetime(meta.mtime(), meta.mtime_nsec());
-    (ctime, atime, mtime)
+    #[cfg(unix)]
+    {
+        let ctime = unix_timespec_to_filetime(meta.ctime(), meta.ctime_nsec());
+        let atime = unix_timespec_to_filetime(meta.atime(), meta.atime_nsec());
+        let mtime = unix_timespec_to_filetime(meta.mtime(), meta.mtime_nsec());
+        (ctime, atime, mtime)
+    }
+    #[cfg(windows)]
+    {
+        let ft = |ticks: u64| FILETIME {
+            dwLowDateTime: ticks as u32,
+            dwHighDateTime: (ticks >> 32) as u32,
+        };
+        (
+            ft(meta.creation_time()),
+            ft(meta.last_access_time()),
+            ft(meta.last_write_time()),
+        )
+    }
 }
 
 fn attribute_data(meta: &Metadata, name: Option<&OsStr>) -> WIN32_FILE_ATTRIBUTE_DATA {
@@ -1071,7 +1120,11 @@ fn fill_find_data<T: Text>(entry: &FindEntry, out: &mut WIN32_FIND_DATA<T>) {
         ..WIN32_FIND_DATA::default()
     };
     let units = if size_of::<T>() == 1 {
-        entry.name.as_bytes().iter().map(|&b| T::from_wide(b.into())).collect()
+        #[cfg(unix)]
+        let v = entry.name.as_bytes().iter().map(|&b| T::from_wide(b.into())).collect();
+        #[cfg(windows)]
+        let v = entry.name.to_string_lossy().as_bytes().iter().map(|&b| T::from_wide(b.into())).collect();
+        v
     } else {
         T::encode(&entry.name.to_string_lossy())
     };
@@ -1167,7 +1220,10 @@ fn open_file(
         {
             return Err(ERROR_ACCESS_DENIED);
         }
+        #[cfg(unix)]
         opts.read(true).custom_flags(libc::O_DIRECTORY);
+        #[cfg(windows)]
+        opts.read(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
     } else {
         // Attribute-only opens (access == 0) open read-only on Linux so fstat works.
         if want_write {
@@ -1192,7 +1248,10 @@ fn open_file(
             _ => {}
         }
         if flags & FILE_FLAG_WRITE_THROUGH != 0 {
+            #[cfg(unix)]
             opts.custom_flags(libc::O_SYNC);
+            #[cfg(windows)]
+            opts.custom_flags(FILE_FLAG_WRITE_THROUGH);
         }
     }
 
@@ -1405,14 +1464,26 @@ pub unsafe extern "win64" fn ReadFile(
     // The kernel writes into the title's buffer: write-watched card pages are opened for it.
     let _opened = pengvin_linux::mem::dirty::open(lpBuffer as usize, len);
     let read = |target: Target<'_>| match target {
-        // SAFETY: valid POSIX stdio fd and writable buffer.
-        Target::Std(fd) => fd_count(unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) }),
+        // SAFETY: valid stdio fd and writable buffer.
+        Target::Std(fd) => {
+            #[cfg(unix)]
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+            #[cfg(windows)]
+            let n = unsafe {
+                libc::read(fd, buf.as_mut_ptr().cast(), buf.len().min(u32::MAX as usize) as u32)
+                    as isize
+            };
+            fd_count(n)
+        }
         Target::File(open, offset) => match &open.claims {
             Some(claims) => read_claimed(claims, &open.file, buf, offset, lpBuffer as u64),
             None => {
                 let _reading = pengvin_probe::waiting(pengvin_probe::Wait::Io, 0, 0);
                 win32(match offset {
+                    #[cfg(unix)]
                     Some(offset) => open.file.read_at(buf, offset),
+                    #[cfg(windows)]
+                    Some(offset) => open.file.seek_read(buf, offset),
                     None => (&open.file).read(buf),
                 })
             }
@@ -1457,7 +1528,11 @@ fn read_claimed(
     {
         let _reading = pengvin_probe::waiting(pengvin_probe::Wait::Io, 0, 0);
         while filled < wanted {
-            match file.read_at(&mut buf[filled..wanted], start + filled as u64) {
+            #[cfg(unix)]
+            let res = file.read_at(&mut buf[filled..wanted], start + filled as u64);
+            #[cfg(windows)]
+            let res = file.seek_read(&mut buf[filled..wanted], start + filled as u64);
+            match res {
                 Ok(0) => break,
                 Ok(n) => filled += n,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -1497,14 +1572,33 @@ pub unsafe extern "win64" fn WriteFile(
         unsafe { std::slice::from_raw_parts(lpBuffer.cast::<u8>(), len) }
     };
     let write = |target: Target<'_>| match target {
-        // SAFETY: valid POSIX stdio fd and readable buffer.
-        Target::Std(fd) => fd_count(unsafe { libc::write(fd, buf.as_ptr().cast(), buf.len()) }),
+        // SAFETY: valid stdio fd and readable buffer.
+        Target::Std(fd) => {
+            #[cfg(unix)]
+            let n = unsafe { libc::write(fd, buf.as_ptr().cast(), buf.len()) };
+            #[cfg(windows)]
+            let n = unsafe {
+                libc::write(fd, buf.as_ptr().cast(), buf.len().min(u32::MAX as usize) as u32)
+                    as isize
+            };
+            fd_count(n)
+        }
         // Win32 convention: Offset == 0xFFFF_FFFF_FFFF_FFFF appends to EOF.
         Target::File(open, Some(u64::MAX)) => {
             let end = win32(open.file.metadata())?.len();
-            win32(open.file.write_at(buf, end))
+            #[cfg(unix)]
+            let res = open.file.write_at(buf, end);
+            #[cfg(windows)]
+            let res = open.file.seek_write(buf, end);
+            win32(res)
         }
-        Target::File(open, Some(offset)) => win32(open.file.write_at(buf, offset)),
+        Target::File(open, Some(offset)) => {
+            #[cfg(unix)]
+            let res = open.file.write_at(buf, offset);
+            #[cfg(windows)]
+            let res = open.file.seek_write(buf, offset);
+            win32(res)
+        }
         Target::File(open, None) => win32((&open.file).write(buf)),
     };
     unsafe { transfer(hFile, lpOverlapped, lpNumberOfBytesWritten, false, write) }
@@ -1601,6 +1695,7 @@ pub unsafe extern "win64" fn SetEndOfFile(hFile: HANDLE) -> BOOL {
     }))
 }
 
+#[cfg(unix)]
 fn file_kind(handle: HANDLE) -> Result<libc::mode_t, u32> {
     let open = get_file(handle);
     let fd = std_fd(handle)
@@ -1614,15 +1709,40 @@ fn file_kind(handle: HANDLE) -> Result<libc::mode_t, u32> {
     Ok(st.st_mode & libc::S_IFMT)
 }
 
+#[cfg(windows)]
+fn win_file_type(handle: HANDLE) -> Result<u32, u32> {
+    unsafe extern "system" {
+        #[link_name = "GetFileType"]
+        fn host_get_file_type(h_file: *mut c_void) -> u32;
+        #[link_name = "GetStdHandle"]
+        fn host_get_std_handle(n_std_handle: u32) -> *mut c_void;
+    }
+    if let Some(fd) = std_fd(handle) {
+        let which = match fd {
+            0 => STD_INPUT_HANDLE,
+            1 => STD_OUTPUT_HANDLE,
+            2 => STD_ERROR_HANDLE,
+            _ => return Err(ERROR_INVALID_HANDLE),
+        };
+        let h = unsafe { host_get_std_handle(which) };
+        return Ok(unsafe { host_get_file_type(h) });
+    }
+    let open = get_file(handle).ok_or(ERROR_INVALID_HANDLE)?;
+    Ok(unsafe { host_get_file_type(open.file.as_raw_handle()) })
+}
+
 /// # Safety
 /// `hFile` must be a valid handle (or invalid, which returns `FILE_TYPE_UNKNOWN`).
 pub unsafe extern "win64" fn GetFileType(hFile: HANDLE) -> u32 {
+    #[cfg(unix)]
     let kind = file_kind(hFile).map(|kind| match kind {
         libc::S_IFREG | libc::S_IFDIR => FILE_TYPE_DISK,
         libc::S_IFCHR => FILE_TYPE_CHAR,
         libc::S_IFIFO | libc::S_IFSOCK => FILE_TYPE_PIPE,
         _ => FILE_TYPE_UNKNOWN,
     });
+    #[cfg(windows)]
+    let kind = win_file_type(hFile);
     report(kind, FILE_TYPE_UNKNOWN)
 }
 
@@ -1646,16 +1766,44 @@ pub unsafe extern "win64" fn GetFileTime(
 }
 
 fn set_times(file: &File, times: [Option<FILETIME>; 2]) -> Result<(), u32> {
-    let omit = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: libc::UTIME_OMIT,
-    };
-    let times = times.map(|time| time.map_or(omit, filetime_to_timespec));
-    // SAFETY: valid fd and 2-element timespec array.
-    if unsafe { libc::futimens(file.as_raw_fd(), times.as_ptr()) } != 0 {
-        return Err(last_os_error());
+    #[cfg(unix)]
+    {
+        let omit = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: libc::UTIME_OMIT,
+        };
+        let times = times.map(|time| time.map_or(omit, filetime_to_timespec));
+        // SAFETY: valid fd and 2-element timespec array.
+        if unsafe { libc::futimens(file.as_raw_fd(), times.as_ptr()) } != 0 {
+            return Err(last_os_error());
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            #[link_name = "SetFileTime"]
+            fn host_set_file_time(
+                h_file: *mut c_void,
+                lp_creation_time: *const FILETIME,
+                lp_last_access_time: *const FILETIME,
+                lp_last_write_time: *const FILETIME,
+            ) -> i32;
+        }
+        let access = times[0]
+            .as_ref()
+            .map_or(core::ptr::null(), |ft| ft as *const FILETIME);
+        let write = times[1]
+            .as_ref()
+            .map_or(core::ptr::null(), |ft| ft as *const FILETIME);
+        let ok = unsafe {
+            host_set_file_time(file.as_raw_handle(), core::ptr::null(), access, write)
+        };
+        if ok == 0 {
+            return Err(last_os_error());
+        }
+        Ok(())
+    }
 }
 
 /// # Safety
@@ -1684,7 +1832,10 @@ pub unsafe extern "win64" fn GetFileInformationByHandle(
     }
     succeeded(handle_metadata(hFile).map(|(open, meta)| {
         let data = attribute_data(&meta, open.path.file_name());
-        let ino = meta.ino();
+        #[cfg(unix)]
+        let (ino, dev, nlink) = (meta.ino(), meta.dev() as u32, meta.nlink() as u32);
+        #[cfg(windows)]
+        let (ino, dev, nlink) = (0u64, 0u32, 1u32);
         // SAFETY: caller's promise.
         unsafe {
             *lpFileInformation = BY_HANDLE_FILE_INFORMATION {
@@ -1692,10 +1843,10 @@ pub unsafe extern "win64" fn GetFileInformationByHandle(
                 ftCreationTime: data.ftCreationTime,
                 ftLastAccessTime: data.ftLastAccessTime,
                 ftLastWriteTime: data.ftLastWriteTime,
-                dwVolumeSerialNumber: meta.dev() as u32,
+                dwVolumeSerialNumber: dev,
                 nFileSizeHigh: data.nFileSizeHigh,
                 nFileSizeLow: data.nFileSizeLow,
-                nNumberOfLinks: meta.nlink() as u32,
+                nNumberOfLinks: nlink,
                 nFileIndexHigh: (ino >> 32) as u32,
                 nFileIndexLow: ino as u32,
             };
@@ -1743,10 +1894,21 @@ pub unsafe extern "win64" fn GetFileInformationByHandleEx(
             unsafe { write_info(lpFileInformation, room, info) }
         }
         FileStandardInfo => {
+            #[cfg(unix)]
+            let (alloc_size, nlink) = ((meta.blocks() * 512) as i64, meta.nlink() as u32);
+            #[cfg(windows)]
+            let (alloc_size, nlink) = (
+                if meta.is_dir() {
+                    0
+                } else {
+                    ((meta.len() + 4095) & !4095) as i64
+                },
+                1u32,
+            );
             let info = FILE_STANDARD_INFO {
-                AllocationSize: (meta.blocks() * 512) as i64,
+                AllocationSize: alloc_size,
                 EndOfFile: if meta.is_dir() { 0 } else { meta.len() as i64 },
-                NumberOfLinks: meta.nlink() as u32,
+                NumberOfLinks: nlink,
                 DeletePending: u8::from(open.delete_on_close.load(Ordering::Acquire)),
                 Directory: u8::from(meta.is_dir()),
             };
@@ -1893,8 +2055,15 @@ fn copy_file_inner(from: &str, to: &str, fail_if_exists: bool) -> BOOL {
         }
         // A file onto itself (or a hard link of it): `std::fs::copy` would
         // truncate it first. Wine (`copy_file`) refuses it as a sharing violation.
+        #[cfg(unix)]
         if let (Ok(s), Ok(d)) = (std::fs::metadata(src), std::fs::metadata(dst))
             && (s.dev(), s.ino()) == (d.dev(), d.ino())
+        {
+            return Err(ERROR_SHARING_VIOLATION);
+        }
+        #[cfg(windows)]
+        if let (Ok(s), Ok(d)) = (std::fs::canonicalize(src), std::fs::canonicalize(dst))
+            && s == d
         {
             return Err(ERROR_SHARING_VIOLATION);
         }
@@ -2016,7 +2185,19 @@ pub unsafe extern "win64" fn CreateSymbolicLinkW(
         return fail(ERROR_PATH_NOT_FOUND, 0);
     };
     let linked = change(&link, ResolveMode::Create, |at| {
-        win32(std::os::unix::fs::symlink(symlink_target(&target)?, at))
+        let dest = symlink_target(&target)?;
+        #[cfg(unix)]
+        {
+            win32(std::os::unix::fs::symlink(dest, at))
+        }
+        #[cfg(windows)]
+        {
+            if _dwFlags & 0x1 != 0 || dest.is_dir() {
+                win32(std::os::windows::fs::symlink_dir(dest, at))
+            } else {
+                win32(std::os::windows::fs::symlink_file(dest, at))
+            }
+        }
     });
     linked as u8
 }
@@ -2036,9 +2217,16 @@ pub unsafe extern "win64" fn SetNamedPipeHandleState(
     }
     // SAFETY: caller's promise.
     let mode = unsafe { lpMode.read_unaligned() };
+    #[cfg(unix)]
     match file_kind(hNamedPipe) {
         // `PIPE_READMODE_BYTE | PIPE_WAIT` is 0: the one mode our pipes have.
         Ok(libc::S_IFIFO | libc::S_IFSOCK) if mode == 0 => return 1,
+        Ok(_) => set_last_error(ERROR_INVALID_PARAMETER),
+        Err(code) => set_last_error(code),
+    }
+    #[cfg(windows)]
+    match win_file_type(hNamedPipe) {
+        Ok(FILE_TYPE_PIPE) if mode == 0 => return 1,
         Ok(_) => set_last_error(ERROR_INVALID_PARAMETER),
         Err(code) => set_last_error(code),
     }
@@ -2093,13 +2281,20 @@ fn set_attrs_inner(path: &str, attributes: u32) -> BOOL {
             return Ok(());
         }
         let mut perms = meta.permissions();
-        let mode = perms.mode();
-        let new_mode = if attributes & FILE_ATTRIBUTE_READONLY != 0 {
-            mode & !0o222
-        } else {
-            mode | 0o200
-        };
-        perms.set_mode(new_mode);
+        #[cfg(unix)]
+        {
+            let mode = perms.mode();
+            let new_mode = if attributes & FILE_ATTRIBUTE_READONLY != 0 {
+                mode & !0o222
+            } else {
+                mode | 0o200
+            };
+            perms.set_mode(new_mode);
+        }
+        #[cfg(windows)]
+        {
+            perms.set_readonly(attributes & FILE_ATTRIBUTE_READONLY != 0);
+        }
         win32(std::fs::set_permissions(&host, perms))
     }))
 }
@@ -2107,21 +2302,57 @@ fn set_attrs_inner(path: &str, attributes: u32) -> BOOL {
 path_pair!(SetFileAttributesW, SetFileAttributesA(path; attributes: u32) -> BOOL, 0 => set_attrs_inner(&path, attributes));
 
 pub fn disk_space(dir: &Path) -> Result<(u64, u64, u64), u32> {
-    let c_path = CString::new(dir.as_os_str().as_bytes()).ok().ok_or(ERROR_INVALID_NAME)?;
-    // SAFETY: NUL-terminated path and zeroed `statvfs` struct.
-    let mut vfs: libc::statvfs = unsafe { core::mem::zeroed() };
-    if unsafe { libc::statvfs(c_path.as_ptr(), &mut vfs) } != 0 {
-        return Err(last_os_error());
+    #[cfg(unix)]
+    {
+        let c_path = CString::new(dir.as_os_str().as_bytes())
+            .ok()
+            .ok_or(ERROR_INVALID_NAME)?;
+        // SAFETY: NUL-terminated path and zeroed `statvfs` struct.
+        let mut vfs: libc::statvfs = unsafe { core::mem::zeroed() };
+        if unsafe { libc::statvfs(c_path.as_ptr(), &mut vfs) } != 0 {
+            return Err(last_os_error());
+        }
+        let frsize = if vfs.f_frsize > 0 {
+            vfs.f_frsize
+        } else {
+            vfs.f_bsize
+        };
+        let avail = vfs.f_bavail.saturating_mul(frsize);
+        let total = vfs.f_blocks.saturating_mul(frsize);
+        let free = vfs.f_bfree.saturating_mul(frsize);
+        Ok((avail, total, free))
     }
-    let frsize = if vfs.f_frsize > 0 {
-        vfs.f_frsize
-    } else {
-        vfs.f_bsize
-    };
-    let avail = vfs.f_bavail.saturating_mul(frsize);
-    let total = vfs.f_blocks.saturating_mul(frsize);
-    let free = vfs.f_bfree.saturating_mul(frsize);
-    Ok((avail, total, free))
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        unsafe extern "system" {
+            #[link_name = "GetDiskFreeSpaceExW"]
+            fn host_get_disk_free_space_ex_w(
+                lp_directory_name: *const u16,
+                lp_free_bytes_available_to_caller: *mut u64,
+                lp_total_number_of_bytes: *mut u64,
+                lp_total_number_of_free_bytes: *mut u64,
+            ) -> i32;
+        }
+        let wide: Vec<u16> = dir
+            .as_os_str()
+            .encode_wide()
+            .chain(core::iter::once(0))
+            .collect();
+        let (mut avail, mut total, mut free) = (0u64, 0u64, 0u64);
+        let ok = unsafe {
+            host_get_disk_free_space_ex_w(
+                wide.as_ptr(),
+                &raw mut avail,
+                &raw mut total,
+                &raw mut free,
+            )
+        };
+        if ok == 0 {
+            return Err(last_os_error());
+        }
+        Ok((avail, total, free))
+    }
 }
 
 fn disk_dir(path: Option<&str>) -> Result<PathBuf, u32> {
@@ -3045,7 +3276,10 @@ pub(crate) mod tests {
         let dir = TempDir::new("redirect");
         let root = dir.path().join("real");
         std::fs::create_dir_all(root.join("settings")).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&root, dir.path().join("alias")).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(&root, dir.path().join("alias")).unwrap();
         let real = root.join("settings/settings.xml");
         let copy = dir.path().join("shadow.xml");
         std::fs::write(&real, b"real").unwrap();
