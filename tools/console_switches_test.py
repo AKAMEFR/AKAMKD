@@ -79,7 +79,7 @@ class Switches(unittest.TestCase):
             for run in ("first", "second"):
                 dest = root / run
                 seed_saves(title.parent, dest)
-                copy = dest / "PengVIn/saves/1234ABCD"
+                copy = dest / "AKAMKD/saves/1234ABCD"
                 self.assertFalse((copy / "instance.lock").exists())
                 self.assertEqual((copy / "saves/slot").read_bytes(), b"before")
                 (copy / "saves/slot").write_bytes(b"changed")
@@ -87,7 +87,7 @@ class Switches(unittest.TestCase):
 
     def test_busy_instance_is_never_disturbed(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_STATE_HOME=tmp):
-            lock = Path(tmp) / "PengVIn/run.lock"
+            lock = Path(tmp) / "AKAMKD/run.lock"
             lock.parent.mkdir()
             lock.write_text("original")
             with reserve_session(), self.assertRaises(BlockingIOError):

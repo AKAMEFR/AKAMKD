@@ -5,7 +5,7 @@
 //! raises both triggers a letter at a time, the next lowers them, each once the screen's trigger
 //! prompt asks that way; a wrong letter takes one step back. The level follows the typed target no faster than [`RISE_S`] up and [`FALL_S`] down.
 
-use pengvin_probe::Mutex;
+use akamkd_probe::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -128,7 +128,7 @@ pub(super) fn ask(labels: &[u32]) -> Option<Ask> {
 pub(super) fn read_labels(base: usize) -> Option<Vec<u32>> {
     fn word<const N: usize>(at: usize) -> Option<[u8; N]> {
         let mut bytes = [0u8; N];
-        (at > 0x1_0000 && pengvin_linux::fault::read(at, &mut bytes)).then_some(bytes)
+        (at > 0x1_0000 && akamkd_linux::fault::read(at, &mut bytes)).then_some(bytes)
     }
     let pointer = |at: usize| word::<8>(at).map(usize::from_le_bytes).filter(|&p| p != 0);
     let manager = pointer(base + PROMPT_MANAGER)?;
@@ -231,7 +231,7 @@ pub(super) fn set_on(on: bool, seed: usize) {
 /// A key event while the test may be on. Whether the test took it: a letter's press is typed,
 /// and neither RICO's bindings nor the title's own keys see it.
 pub(super) fn key(kind: u32, key: u32) -> bool {
-    key_with(kind, key, pengvin_win32::window::key_letter)
+    key_with(kind, key, akamkd_win32::window::key_letter)
 }
 
 fn key_with(kind: u32, key: u32, letter: impl FnOnce(u8) -> Option<u8>) -> bool {
@@ -288,7 +288,7 @@ pub(super) fn last_level() -> f32 {
     LIVE.lock().unwrap_or_else(|p| p.into_inner()).level
 }
 
-pub use pengvin_core::hud::TypingView as View;
+pub use akamkd_core::hud::TypingView as View;
 
 /// The test as a panel shows it, while it is on.
 pub fn view() -> Option<View> {

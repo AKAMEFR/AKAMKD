@@ -1,11 +1,11 @@
 # Benchmark session and export acknowledgement
 
-The host prepares a session for an explicit `pengvin benchmark` or on
+The host prepares a session for an explicit `akamkd benchmark` or on
 the first benchmark request during play. The default local state is
-`$XDG_STATE_HOME/PengVIn/benchmark-session.json`. A configured
+`$XDG_STATE_HOME/AKAMKD/benchmark-session.json`. A configured
 `dev.script.benchmark_session` overrides that location. The host gives the
 title process the resolved path through that setting. XDG defaults follow
-PengVIn's path helpers.
+AKAMKD's path helpers.
 
 ## Local session file
 
@@ -33,9 +33,9 @@ of `runs` has the following fields.
 The host passes a presentation policy with the title handoff. A benchmark
 the title starts itself (F11 or the pause menu) always shows the
 full-screen results and waits for Back to game, Run again or Exit title.
-A benchmark the host starts from `pengvin benchmark` is silent by default:
+A benchmark the host starts from `akamkd benchmark` is silent by default:
 it saves the export, logs the terminal summary and ends the title without
-a screen. `pengvin benchmark --results` shows the full-screen results and
+a screen. `akamkd benchmark --results` shows the full-screen results and
 ends the title after 60 s without input. The screen covers the whole
 output; it is not a panel over the scene.
 
@@ -44,7 +44,7 @@ output; it is not a panel over the scene.
 Evidence and transport loss are tracked per run ID. The child closes GPU timing at `MeasureClosed`, drains the samples at the
 bounded deadline or `FlightFinished`, then sends a terminal flush. The
 host writes the schema-5 JSON report atomically at
-`$XDG_DATA_HOME/PengVIn/benchmarks/<run-id>.json`, publishes the terminal
+`$XDG_DATA_HOME/AKAMKD/benchmarks/<run-id>.json`, publishes the terminal
 session state, emits the benchmark `ended` event with the run ID and
 nullable path, then acknowledges the run with `saved` only when both the
 export and the local session file were written, and `failed` otherwise.
@@ -52,7 +52,7 @@ The child waits up to 30 seconds for the acknowledgement before the
 results screen can close or the title ends. If confirmation is unavailable,
 the results screen shows “Save not confirmed”. A failed export or session write publishes
 `failed` with a null path before the acknowledgement. On `failed` or a
-broken channel the title ends and the `pengvin` process exits non-zero;
+broken channel the title ends and the `akamkd` process exits non-zero;
 the title process's own status is not the signal. The menu can use the
 local run entry to display the result.
 

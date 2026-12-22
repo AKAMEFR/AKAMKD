@@ -1,10 +1,10 @@
-//! PengVIn-styled menu card rasterizer and cached `Overlay` canvas presenter.
+//! AKAMKD-styled menu card rasterizer and cached `Overlay` canvas presenter.
 //!
-//! Rasterizes the exact PengVIn card aesthetic (crimson accent bar, geometric PengVIn emblem,
+//! Rasterizes the exact AKAMKD card aesthetic (crimson accent bar, geometric AKAMKD emblem,
 //! rounded controls, toggles, pills, keycaps, scrollbar, footer hints) into a **straight-alpha
 //! RGBA8** buffer for `Overlay::canvas_update`, cached by `(Shown, output_w, output_h)`.
 
-use pengvin_mod::overlay::Overlay;
+use akamkd_mod::overlay::Overlay;
 
 use crate::font::{self, Atlas, Font};
 use crate::paint::{Align, Canvas, Colour};
@@ -214,11 +214,11 @@ pub(crate) fn paint_menu(shown: &Shown, out_w: u32, out_h: u32) -> Option<Surfac
     let hdr_top = cy + accent_h;
     let icon_sz = if compact { px(26.0) } else { px(32.0) };
     let icon_y = hdr_top + (header_h - icon_sz) / 2;
-    draw_pengvin_emblem(&mut canvas, &mut alpha, ix, icon_y, icon_sz, scale);
+    draw_akamkd_emblem(&mut canvas, &mut alpha, ix, icon_y, icon_sz, scale);
 
     let title_x = ix + icon_sz + px(12.0);
     let cap_text = match &shown.screen {
-        Screen::Main { .. } => "PENGVIN",
+        Screen::Main { .. } => "AKAMKD",
         Screen::Submenu { parent, .. } => parent,
     };
     canvas.text(
@@ -1330,8 +1330,8 @@ fn dist_to_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     (p.0 - (a.0 + vx * t)).hypot(p.1 - (a.1 + vy * t))
 }
 
-/// Renders the PengVIn geometric penguin and striped crimson sun emblem inside a rounded dark badge.
-fn draw_pengvin_emblem(
+/// Renders the AKAMKD geometric penguin and striped crimson sun emblem inside a rounded dark badge.
+fn draw_akamkd_emblem(
     canvas: &mut Canvas,
     alpha: &mut [u8],
     x: i32,
@@ -1441,7 +1441,7 @@ fn point_in_poly(px: f32, py: f32, poly: &[(f32, f32)]) -> bool {
 mod tests {
     use std::sync::Arc;
 
-    use pengvin_mod::input::{VK_F11, VK_RETURN};
+    use akamkd_mod::input::{VK_F11, VK_RETURN};
 
     use super::*;
     use crate::state::{MenuState, NoclipShared};
@@ -1461,7 +1461,7 @@ mod tests {
         }
         if pad_hint {
             state.poll_pad(0, false);
-            state.poll_pad(pengvin_mod::input::PAD_DPAD_DOWN, false);
+            state.poll_pad(akamkd_mod::input::PAD_DPAD_DOWN, false);
         }
         state.set_status(status);
         state.shown()
@@ -1515,7 +1515,7 @@ mod tests {
 
     #[test]
     fn overlay_renderer_skips_when_closed_and_caches_canvas_until_state_or_size_changes() {
-        let mut canvas = pengvin_canvas::ModCanvas::default();
+        let mut canvas = akamkd_canvas::ModCanvas::default();
         let mut renderer = OverlayRenderer::default();
         let hd = (1920, 1080);
         assert!(canvas.render(hd, |o| renderer.draw(o, None)).is_none());

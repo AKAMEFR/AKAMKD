@@ -47,7 +47,7 @@
  }
  
 +/*
-+ * PengVIn (#5): with amdgpu.pv_waves=1 a job timeout's devcoredump also holds what the shader engines
++ * AKAMKD (#5): with amdgpu.pv_waves=1 a job timeout's devcoredump also holds what the shader engines
 + * held when the timeout fired, before soft recovery kills the waves: every valid or halted wave slot
 + * with its status, PC, counters, ids, TTMPs and SGPRs, the SPI's wave counts per shader array and the
 + * compute dispatch registers as each queue selection reads them. Off by default. It reads the hung
@@ -75,7 +75,7 @@
 +int amdgpu_pv_hung_vmid = -1;
 +static int amdgpu_pv_waves;
 +module_param_named(pv_waves, amdgpu_pv_waves, int, 0444);
-+MODULE_PARM_DESC(pv_waves, "PengVIn: a job timeout's devcoredump lists the card's wave slots, SPI wave counts and compute dispatch registers (0 = off, default)");
++MODULE_PARM_DESC(pv_waves, "AKAMKD: a job timeout's devcoredump lists the card's wave slots, SPI wave counts and compute dispatch registers (0 = off, default)");
 +
 +#define PV_WAVE_REGS 23
 +#define PV_WAVE_SGPRS 124

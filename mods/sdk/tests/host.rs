@@ -1,6 +1,6 @@
 //! Libraries the tool builds, started as the mod host starts them: opened with RTLD_NOW |
 //! RTLD_LOCAL and called through `pengvin_mod_entry` with a `HostApi` and an `Overlay` laid out
-//! by the Rust ABI (`crates/pengvin-mod`), whose slots record what the mod calls. Needs `c++`.
+//! by the Rust ABI (`crates/akamkd-mod`), whose slots record what the mod calls. Needs `c++`.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::{fs, thread};
 
 use libloading::os::unix::{Library, RTLD_LOCAL, RTLD_NOW};
-use pengvin_mod::overlay::Overlay;
-use pengvin_mod::{ABI_VERSION, ENTRY_SYMBOL, EntryFn, HostApi, ModCallbacks, Utf8};
-use pengvin_mod_sdk::{Api, Kind, Refusal};
+use akamkd_mod::overlay::Overlay;
+use akamkd_mod::{ABI_VERSION, ENTRY_SYMBOL, EntryFn, HostApi, ModCallbacks, Utf8};
+use akamkd_mod_sdk::{Api, Kind, Refusal};
 
 /// What a mod called, per host slot.
 #[derive(Default)]
@@ -146,7 +146,7 @@ fn tick(callbacks: &ModCallbacks, frame: u32, dt: f64) {
 }
 
 fn start(library: &Library, host: &MaybeUninit<HostApi>) -> (bool, ModCallbacks) {
-    // SAFETY: the C header declares pengvin_mod_entry with this signature (pengvin-mod's tests).
+    // SAFETY: the C header declares pengvin_mod_entry with this signature (akamkd-mod's tests).
     let entry = unsafe { library.get::<EntryFn>(ENTRY_SYMBOL) }.expect("pengvin_mod_entry");
     let mut callbacks = ModCallbacks::default();
     // SAFETY: as the loader calls it: the table outlives the mod, the callbacks are lent.
@@ -194,10 +194,10 @@ fn templates_and_examples_build_into_mods_the_host_starts() {
             let example = examples.join(name);
             scope.spawn(move || {
                 match kind {
-                    Some(kind) => pengvin_mod_sdk::new(&project, kind).unwrap(),
+                    Some(kind) => akamkd_mod_sdk::new(&project, kind).unwrap(),
                     None => copy_tree(&example, &project),
                 }
-                pengvin_mod_sdk::build(&project, "c++", &[])
+                akamkd_mod_sdk::build(&project, "c++", &[])
                     .unwrap()
                     .library
             })
@@ -206,7 +206,7 @@ fn templates_and_examples_build_into_mods_the_host_starts() {
     });
 
     for ((name, _, first_frame), path) in cases.into_iter().zip(libraries) {
-        assert_eq!(pengvin_mod_sdk::check(&path), Ok(Api::Native), "{name}");
+        assert_eq!(akamkd_mod_sdk::check(&path), Ok(Api::Native), "{name}");
         let library = open(&path);
         let calls = leak::<Calls>();
 
@@ -242,9 +242,9 @@ fn templates_and_examples_build_into_mods_the_host_starts() {
 fn a_project_builds_from_inside_its_own_folder() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("Inside");
-    pengvin_mod_sdk::new(&project, Kind::Tick).unwrap();
+    akamkd_mod_sdk::new(&project, Kind::Tick).unwrap();
     for (from, path) in [(project.clone(), "."), (project.join("src"), "..")] {
-        let out = Command::new(env!("CARGO_BIN_EXE_pengvin-mod"))
+        let out = Command::new(env!("CARGO_BIN_EXE_akamkd-mod"))
             .args(["build", path])
             .current_dir(&from)
             .output()
@@ -252,7 +252,7 @@ fn a_project_builds_from_inside_its_own_folder() {
         let errors = String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "build {path}: {errors}");
         let library = project.join("build/Inside.so");
-        assert_eq!(pengvin_mod_sdk::check(&library), Ok(Api::Native), "{path}");
+        assert_eq!(akamkd_mod_sdk::check(&library), Ok(Api::Native), "{path}");
         std::fs::remove_file(library).unwrap();
     }
 }
@@ -282,8 +282,8 @@ fn port_copies_an_original_and_ticks_its_entry_at_the_interval() {
     for (file, body) in [
         (
             "code/tick.cpp",
-            "#include <pengvin_mod.hpp>\n#include \"../shared.hpp\"\n\
-             void OnTick() { pengvin::log(GREETING); pengvin::log(pengvin::ini_path); }\n",
+            "#include <akamkd_mod.hpp>\n#include \"../shared.hpp\"\n\
+             void OnTick() { akamkd::log(GREETING); akamkd::log(akamkd::ini_path); }\n",
         ),
         ("shared.hpp", "#define GREETING \"tick\"\n"),
         (
@@ -302,7 +302,7 @@ fn port_copies_an_original_and_ticks_its_entry_at_the_interval() {
     let before = snapshot(&original);
     let project = root.path().join("Ported");
 
-    let port = pengvin_mod_sdk::port(&original, &project, Kind::Tick, None, Some(100)).unwrap();
+    let port = akamkd_mod_sdk::port(&original, &project, Kind::Tick, None, Some(100)).unwrap();
 
     assert_eq!(
         port.copied,
@@ -332,7 +332,7 @@ fn port_copies_an_original_and_ticks_its_entry_at_the_interval() {
     assert_eq!(snapshot(&original), before, "port changed the original");
 
     let library = open(
-        &pengvin_mod_sdk::build(&project, "c++", &[])
+        &akamkd_mod_sdk::build(&project, "c++", &[])
             .unwrap()
             .library,
     );
@@ -352,7 +352,7 @@ fn port_copies_an_original_and_ticks_its_entry_at_the_interval() {
     let leftover = "void Sleep(unsigned);\nvoid Nap() { Sleep(5); }\n";
     fs::write(project.join("src/original/code/nap.cpp"), leftover).unwrap();
     assert!(
-        pengvin_mod_sdk::build(&project, "c++", &[]).is_err(),
+        akamkd_mod_sdk::build(&project, "c++", &[]).is_err(),
         "built with Sleep unresolved"
     );
 
@@ -360,23 +360,23 @@ fn port_copies_an_original_and_ticks_its_entry_at_the_interval() {
     for (what, refused) in [
         (
             "inside the original",
-            pengvin_mod_sdk::port(&original, &original.join("Inner"), Kind::Script, None, None),
+            akamkd_mod_sdk::port(&original, &original.join("Inner"), Kind::Script, None, None),
         ),
         (
             "over an existing project",
-            pengvin_mod_sdk::port(&original, &project, Kind::Script, None, None),
+            akamkd_mod_sdk::port(&original, &project, Kind::Script, None, None),
         ),
         (
             "with an entry that is not a function name",
-            pengvin_mod_sdk::port(&original, &elsewhere, Kind::Script, Some("main();"), None),
+            akamkd_mod_sdk::port(&original, &elsewhere, Kind::Script, Some("main();"), None),
         ),
         (
             "with an interval for a script",
-            pengvin_mod_sdk::port(&original, &elsewhere, Kind::Script, None, Some(5)),
+            akamkd_mod_sdk::port(&original, &elsewhere, Kind::Script, None, Some(5)),
         ),
         (
             "with an interval over a minute",
-            pengvin_mod_sdk::port(&original, &elsewhere, Kind::Tick, None, Some(60_001)),
+            akamkd_mod_sdk::port(&original, &elsewhere, Kind::Tick, None, Some(60_001)),
         ),
     ] {
         assert!(refused.is_err(), "ported {what}");
@@ -455,9 +455,9 @@ fn check_refuses_what_the_host_would_not_start() {
         builds.map(|build| build.join().unwrap())
     });
     for ((name, _, want), path) in cases.into_iter().zip(paths) {
-        assert_eq!(pengvin_mod_sdk::check(&path), want, "{name}");
+        assert_eq!(akamkd_mod_sdk::check(&path), want, "{name}");
     }
     let text = root.path().join("text.so");
     fs::write(&text, "not a library").unwrap();
-    assert_eq!(pengvin_mod_sdk::check(&text), Err(Refusal::NotSharedObject));
+    assert_eq!(akamkd_mod_sdk::check(&text), Err(Refusal::NotSharedObject));
 }

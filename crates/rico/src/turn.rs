@@ -1,6 +1,6 @@
 //! Sign (title): stick right -> yaw delta negative, stick up -> pitch delta positive; mouse raw counts are +x right, +y down (`yaw += -dx * k`, `pitch += -dy * k`).
 
-use pengvin_probe::Mutex;
+use akamkd_probe::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 // Title RVAs (Series 1.0.2.1): S's update 0x14420a0e0 calls aggregator 0x140e4e3d0(S+0xa70, ...) at +0x420a142;
@@ -70,7 +70,7 @@ impl Motion {
         if self.route != route {
             tracing::info!(target: "turn", ?route, "mouse turn: camera control changed");
             *self = Self { route, ..Self::default() };
-            pengvin_win32::look::changed_route();
+            akamkd_win32::look::changed_route();
         }
     }
 }
@@ -128,7 +128,7 @@ pub fn feed(dx: f32, dy: f32, sens: f32, aim_sens: f32) {
     if route.turns_camera() {
         motion.turn.0 += dx * sens * aim;
         motion.turn.1 += dy * sens * aim;
-        pengvin_win32::look::pending(motion.turn);
+        akamkd_win32::look::pending(motion.turn);
     }
 }
 
@@ -201,9 +201,9 @@ extern "win64" fn after_aggregate(agg: usize) {
         let (dx, dy) = std::mem::take(&mut motion.turn);
         let yaw = (-dx * k) as f32;
         let pitch = (-dy * k * vertical) as f32;
-        if pengvin_win32::look::enabled() {
+        if akamkd_win32::look::enabled() {
             let direct = agg == player_agg && route == MouseRoute::Direct && owns_mouse() && !alt_feeding();
-            pengvin_win32::look::turn(direct, aim, [yaw, pitch], [-k, -k * vertical]);
+            akamkd_win32::look::turn(direct, aim, [yaw, pitch], [-k, -k * vertical]);
         }
         ((dx, dy), yaw, pitch)
     };

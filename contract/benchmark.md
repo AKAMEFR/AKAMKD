@@ -1,14 +1,14 @@
 # Benchmark evidence contract, version 3
 
-`pengvin benchmark` runs the embedded camera flight and writes one shareable
+`akamkd benchmark` runs the embedded camera flight and writes one shareable
 JSON report. The CLI, launcher and in-game menu use the same embedded
 `config/flight-stress.txt` route. An explicit `--route FILE` flies an
 authored route instead. The report states what was measured and passes no
 judgement on the run.
 Benchmark frame rates measure the host's acceptance of the title's base frames.
-No flight generates frames. `pengvin benchmark` launches with
+No flight generates frames. `akamkd benchmark` launches with
 `display.frame_generation` off, whatever the config and `--set` say. In a
-session that generates frames, PengVIn's own swapchain replaces AMD's before
+session that generates frames, AKAMKD's own swapchain replaces AMD's before
 the first sampled present attempt and AMD's returns after sampling stops.
 
 ## Run identity and clock
@@ -17,7 +17,7 @@ The launcher assigns a new opaque, unique `run_id` for every attempt. The child
 and the collector use the same ID. The ID carries no host or account identity.
 
 The route identity is lowercase BLAKE3 hex over the UTF-8 bytes
-`pengvin-benchmark-route-v1`, one NUL byte, the UTF-8 dense-city area ID, one
+`akamkd-benchmark-route-v1`, one NUL byte, the UTF-8 dense-city area ID, one
 NUL byte, and the exact route-file bytes in that order. Comments, whitespace,
 and line endings are part of the route identity. Compare the identity computed
 from the bytes actually parsed by the child with the expected identity.
@@ -91,7 +91,7 @@ generation, so two runs may use the same loader epoch. Callbacks from a
 retired generation contribute only to the separate process-wide stale count.
 
 The collector adapts the loader callbacks to these entry points in
-`pengvin_gpu::frame`.
+`akamkd_gpu::frame`.
 
 | Signature | Call site |
 | --- | --- |
@@ -239,7 +239,7 @@ span ends after it. A known absence of overlay work contributes zero.
 An unavailable measure is null.
 
 `provenance` has
-`pengvin_revision`, `pengvin_dirty`, `title_build_id`, `cpu`, `gpu`,
+`akamkd_revision`, `akamkd_dirty`, `title_build_id`, `cpu`, `gpu`,
 `driver`, `kernel_release`, `cache`, `shader_object_cache`, `render_extent_px`,
 `output_extent_px`, `upscaler`, and `frame_generation`. Extents are arrays
 `[width, height]` in pixels. Build and host identity fields and upscaler
@@ -321,12 +321,12 @@ remains the versioned exchange format.
 
 ## Offline route qualification
 
-`pengvin benchmark check-route --json` emits the deterministic embedded
+`akamkd benchmark check-route --json` emits the deterministic embedded
 route report using the flight parser and pose interpolator. Its exit status
 reports whether all seven motion thresholds pass. The emitted bytes are
 committed as `contract/benchmark-route-report.json`.
 
-`pengvin benchmark check-route ROUTE [--geometry FILE]` checks an authored
+`akamkd benchmark check-route ROUTE [--geometry FILE]` checks an authored
 route, with a successful exit requiring both motion and verified clearance.
 
 Check one continuous parsed flight area with a player start. Warmup is outside

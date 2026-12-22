@@ -3,7 +3,7 @@
 Deterministic upscaler visual quality + benchmark comparison helper.
 
 Runs:
-  1. Optional `pengvin benchmark matrix` passes for the requested upscalers/FGs.
+  1. Optional `akamkd benchmark matrix` passes for the requested upscalers/FGs.
   2. Deterministic frozen/empty scene PNG captures (`display.upscaler=off` native
      reference vs each upscaler preset) with automatic retry & alignment verification.
   3. Computes PSNR, SSIM, VMAF (via ffmpeg), MAE, optional subpixel/pixel shift
@@ -18,7 +18,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-DEFAULT_BIN = Path(__file__).resolve().parent.parent / "target" / "release" / "pengvin"
+DEFAULT_BIN = Path(__file__).resolve().parent.parent / "target" / "release" / "akamkd"
 
 FROZEN_SCENE = """# Deterministic frozen scene for pixel-aligned upscaler comparison
 go busydowntown -652.87 -182.82 2.39 -
@@ -183,8 +183,8 @@ def capture_scene(bin_path: str, label: str, scene_file: Path, out_dir: Path, ex
 def main():
     parser = argparse.ArgumentParser(description="Deterministic upscaler visual quality & benchmark suite")
     parser.add_argument("--out", required=True, help="Output directory")
-    parser.add_argument("--bin", default=str(DEFAULT_BIN if DEFAULT_BIN.is_file() else "pengvin"),
-                        help="Path to pengvin binary")
+    parser.add_argument("--bin", default=str(DEFAULT_BIN if DEFAULT_BIN.is_file() else "akamkd"),
+                        help="Path to akamkd binary")
     parser.add_argument("--upscalers", default="xess", help="Upscalers for benchmark matrix")
     parser.add_argument("--qualities", default="quality", help="Qualities for benchmark matrix")
     parser.add_argument("--fgs", default="off,xefg:2,apex:2", help="FG modes for benchmark matrix")

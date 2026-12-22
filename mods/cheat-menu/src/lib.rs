@@ -1,8 +1,8 @@
-//! PengVIn Cheat Menu native Linux mod (ABI v1.1).
+//! AKAMKD Cheat Menu native Linux mod (ABI v1.1).
 //!
 //! Standalone port of the F11 in-title cheat menu: world clock/weather/teleports/vehicles,
 //! player wallet/save/god mode/noclip/Stats HUD/wanted/repair/heal, session world holds,
-//! gamepad `D-pad Down + Y` chord navigation, and PengVIn-styled cached overlay card.
+//! gamepad `D-pad Down + Y` chord navigation, and AKAMKD-styled cached overlay card.
 
 mod character;
 mod font;
@@ -18,7 +18,7 @@ mod state;
 mod teleport;
 mod theme;
 mod training;
-use pengvin_mod::vehicles;
+use akamkd_mod::vehicles;
 mod wallet;
 mod weather;
 
@@ -30,9 +30,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use pengvin_mod::input::Pad;
-use pengvin_mod::overlay::Overlay;
-use pengvin_mod::{Host, LogLevel, NativeMod, Utf8, declare_mod};
+use akamkd_mod::input::Pad;
+use akamkd_mod::overlay::Overlay;
+use akamkd_mod::{Host, LogLevel, NativeMod, Utf8, declare_mod};
 
 use crate::pad::{MenuPoll, ModMenuPadFilter};
 use crate::render::OverlayRenderer;
@@ -58,7 +58,7 @@ struct CheatMenuMod {
 impl CheatMenuMod {
     fn apply_side_effects(&self, effects: HostSideEffects) {
         if effects.query_hud {
-            let _ = self.host.events().emit("pengvin:hud.query", "", 0);
+            let _ = self.host.events().emit("akamkd:hud.query", "", 0);
         }
         if let Some(delta) = effects.step_hud {
             let payload = if delta >= 0 {
@@ -66,7 +66,7 @@ impl CheatMenuMod {
             } else {
                 format!("{delta}")
             };
-            let _ = self.host.events().emit("pengvin:hud.step", &payload, 0);
+            let _ = self.host.events().emit("akamkd:hud.step", &payload, 0);
         }
     }
 }
@@ -121,9 +121,9 @@ impl NativeMod for CheatMenuMod {
         let events = host.events();
         let mut handles = self.event_handles.lock().unwrap_or_else(|e| e.into_inner());
         for (topic, cb) in [
-            ("pengvin:hud.level", on_hud_level as _),
-            ("pengvin:spawn_vehicle_result", on_spawn_vehicle_result as _),
-            ("pengvin:story_save_committed", on_story_save_committed as _),
+            ("akamkd:hud.level", on_hud_level as _),
+            ("akamkd:spawn_vehicle_result", on_spawn_vehicle_result as _),
+            ("akamkd:story_save_committed", on_story_save_committed as _),
         ] {
             if let Some(handle) = events.subscribe(topic, cb, user) {
                 handles.push(handle);
@@ -137,7 +137,7 @@ impl NativeMod for CheatMenuMod {
         drop(handles);
 
         // Fetch the current Stats HUD level from the host immediately.
-        let _ = events.emit("pengvin:hud.query", "", 0);
+        let _ = events.emit("akamkd:hud.query", "", 0);
 
         let worker = noclip::spawn(
             host,

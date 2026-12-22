@@ -74,11 +74,11 @@ if ($CheckOnly) {
 
 # 5. Compilation AKAMKD (x86_64-pc-windows-msvc)
 $profileArgs = if ($DebugBuild) { @() } else { @("--release") }
-Write-Host "`nLancement de : cargo build $($profileArgs -join ' ') --target x86_64-pc-windows-msvc -p pengvin" -ForegroundColor Cyan
+Write-Host "`nLancement de : cargo build $($profileArgs -join ' ') --target x86_64-pc-windows-msvc -p akamkd" -ForegroundColor Cyan
 $priorLto = $env:CARGO_PROFILE_RELEASE_LTO
 try {
     $env:CARGO_PROFILE_RELEASE_LTO = "off"
-    & cargo build @profileArgs --locked --config 'profile.release.codegen-units=8' --config 'profile.release.debug=0' --jobs 3 --target x86_64-pc-windows-msvc -p pengvin
+    & cargo build @profileArgs --locked --config 'profile.release.codegen-units=8' --config 'profile.release.debug=0' --jobs 3 --target x86_64-pc-windows-msvc -p akamkd
 } finally {
     $env:CARGO_PROFILE_RELEASE_LTO = $priorLto
 }

@@ -1,5 +1,5 @@
-//! The pengvin-mod tool: C++ projects that build into native mods the mod host starts
-//! (`pengvin_mod_entry`, ABI v1, see `crates/pengvin-mod`).
+//! The akamkd-mod tool: C++ projects that build into native mods the mod host starts
+//! (`pengvin_mod_entry`, ABI v1, see `crates/akamkd-mod`).
 //!
 //! A project is a folder named after the mod, with no manifest:
 //! - `src/`: every `.cpp`, `.cc` and `.cxx` file under it is compiled; `src/` and
@@ -22,17 +22,17 @@ use object::elf;
 use object::read::elf::ElfFile64;
 use object::{Architecture, LittleEndian, Object, ObjectKind, ObjectSymbol};
 
-/// The C view of the mod ABI, checked against the Rust types in `crates/pengvin-mod`.
-pub const HEADER: &str = include_str!("../../../crates/pengvin-mod/include/pengvin_mod.h");
-/// The C++ helpers and the `PENGVIN_SCRIPT` / `PENGVIN_TICK` entry points.
-pub const HELPERS: &str = include_str!("../include/pengvin_mod.hpp");
+/// The C view of the mod ABI, checked against the Rust types in `crates/akamkd-mod`.
+pub const HEADER: &str = include_str!("../../../crates/akamkd-mod/include/akamkd_mod.h");
+/// The C++ helpers and the `AKAMKD_SCRIPT` / `AKAMKD_TICK` entry points.
+pub const HELPERS: &str = include_str!("../include/akamkd_mod.hpp");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Kind {
-    /// A loop on the script thread that yields with `pengvin::wait` (`PENGVIN_SCRIPT`).
+    /// A loop on the script thread that yields with `akamkd::wait` (`AKAMKD_SCRIPT`).
     Script,
     /// A function called on the script thread every given number of milliseconds
-    /// (`PENGVIN_TICK`).
+    /// (`AKAMKD_TICK`).
     Tick,
 }
 
@@ -67,7 +67,7 @@ impl fmt::Display for Hint {
 const RULES: &[(&[&str], &str)] = &[
     (
         &["DllMain", "DLL_PROCESS_ATTACH", "DLL_PROCESS_DETACH"],
-        "The host calls pengvin_mod_entry instead: start from PENGVIN_SCRIPT or PENGVIN_TICK. \
+        "The host calls pengvin_mod_entry instead: start from AKAMKD_SCRIPT or AKAMKD_TICK. \
          A mod is never unloaded.",
     ),
     (
@@ -76,11 +76,11 @@ const RULES: &[(&[&str], &str)] = &[
             "scriptRegisterAdditionalThread",
             "scriptUnregister",
         ],
-        "PENGVIN_SCRIPT starts the entry as a script on the script thread.",
+        "AKAMKD_SCRIPT starts the entry as a script on the script thread.",
     ),
     (
         &["WAIT", "Sleep"],
-        "In a script, yield with pengvin::wait(ms).",
+        "In a script, yield with akamkd::wait(ms).",
     ),
     (
         &["CreateThread", "_beginthreadex", "TerminateThread"],
@@ -89,8 +89,8 @@ const RULES: &[(&[&str], &str)] = &[
     ),
     (
         &["nativeInit", "nativePush64", "nativeCall", "nativeExists"],
-        "Look natives up with pengvin::native(\"NAMESPACE::NAME\") and call them with \
-         pengvin::invoke from a script or the tick function.",
+        "Look natives up with akamkd::native(\"NAMESPACE::NAME\") and call them with \
+         akamkd::invoke from a script or the tick function.",
     ),
     (
         &[
@@ -100,8 +100,8 @@ const RULES: &[(&[&str], &str)] = &[
             "createTexture",
             "showNotification",
         ],
-        "Draw with pengvin::rect and pengvin::text on every frame and toast with \
-         pengvin::notify; images go through an overlay callback of your own pengvin_mod_entry.",
+        "Draw with akamkd::rect and akamkd::text on every frame and toast with \
+         akamkd::notify; images go through an overlay callback of your own pengvin_mod_entry.",
     ),
     (
         &[
@@ -114,12 +114,12 @@ const RULES: &[(&[&str], &str)] = &[
             "SetWindowLongPtr*",
             "SetWindowsHookEx*",
         ],
-        "Poll keys and pads with pengvin::host->input (is_key_down, pad_state), or register \
+        "Poll keys and pads with akamkd::host->input (is_key_down, pad_state), or register \
          actions or on_key in your own pengvin_mod_entry.",
     ),
     (
         &["Direct3D*", "D3D*", "IDXGISwapChain", "ImGui"],
-        "The title's swap chain is out of reach: draw with pengvin::rect and pengvin::text or \
+        "The title's swap chain is out of reach: draw with akamkd::rect and akamkd::text or \
          an overlay callback.",
     ),
     (
@@ -136,7 +136,7 @@ const RULES: &[(&[&str], &str)] = &[
             "__asm",
         ],
         "Review by hand: stage patches and hooks through host->hooks in your own \
-         pengvin_mod_entry, read and write title memory with pengvin::host->memory.",
+         pengvin_mod_entry, read and write title memory with akamkd::host->memory.",
     ),
     (
         &[
@@ -145,13 +145,13 @@ const RULES: &[(&[&str], &str)] = &[
             "SHGetFolderPath*",
             "SHGetKnownFolderPath",
         ],
-        "Read settings from pengvin::ini_path, the ini beside the library, and keep files \
-         under pengvin::host->data_dir.",
+        "Read settings from akamkd::ini_path, the ini beside the library, and keep files \
+         under akamkd::host->data_dir.",
     ),
     (
         &["__declspec", "__stdcall", "__cdecl", "__fastcall"],
         "Linux has one calling convention: drop it. Call a title function through \
-         pengvin::host->memory.call_win64.",
+         akamkd::host->memory.call_win64.",
     ),
 ];
 
@@ -376,16 +376,16 @@ pub fn port(
 
     let main = match kind {
         Kind::Script => format!(
-            "// Starts the original's loop as a script. It must call pengvin::wait once per\n\
+            "// Starts the original's loop as a script. It must call akamkd::wait once per\n\
              // iteration, where it called WAIT.\n\
-             #include <pengvin_mod.hpp>\n\nvoid {entry}();\n\nPENGVIN_SCRIPT({entry})\n"
+             #include <akamkd_mod.hpp>\n\nvoid {entry}();\n\nAKAMKD_SCRIPT({entry})\n"
         ),
         Kind::Tick => format!(
             "// Calls the original's {entry} on the script thread every {interval} ms \
              (0: every frame).\n\
-             #include <pengvin_mod.hpp>\n\nvoid {entry}();\n\n\
-             static uint32_t pengvin_port_tick() {{\n    {entry}();\n    return {interval};\n}}\n\n\
-             PENGVIN_TICK(pengvin_port_tick)\n"
+             #include <akamkd_mod.hpp>\n\nvoid {entry}();\n\n\
+             static uint32_t akamkd_port_tick() {{\n    {entry}();\n    return {interval};\n}}\n\n\
+             AKAMKD_TICK(akamkd_port_tick)\n"
         ),
     };
     let mut report = format!(
@@ -393,7 +393,7 @@ pub fn port(
          src/original/ holds copies of its sources. Every .cpp, .cc and .cxx file under src/ is\n\
          compiled: move what should not be built (Windows UI, tools, tests) to reference/.\n\
          src/main.cpp starts void {entry}(); keep it a global function the original defines.\n\
-         Build with: pengvin-mod build {}\n\n",
+         Build with: akamkd-mod build {}\n\n",
         original.display(),
         project.display(),
     );
@@ -465,8 +465,8 @@ pub fn build(project: &Path, cxx: &str, flags: &[OsString]) -> Result<Built> {
     ensure!(!out.is_symlink(), "build/ must be a folder of the project");
     let include = out.join("include");
     fs::create_dir_all(&include)?;
-    fs::write(include.join("pengvin_mod.h"), HEADER)?;
-    fs::write(include.join("pengvin_mod.hpp"), HELPERS)?;
+    fs::write(include.join("akamkd_mod.h"), HEADER)?;
+    fs::write(include.join("akamkd_mod.hpp"), HELPERS)?;
 
     let library = out.join(format!("{name}.so"));
     let partial = out.join(format!(".{name}.so.partial"));
@@ -549,13 +549,13 @@ impl fmt::Display for Refusal {
             Refusal::NotSharedObject => write!(f, "not a Linux x86-64 shared library"),
             Refusal::NoEntry => write!(
                 f,
-                "does not export pengvin_mod_entry: use PENGVIN_SCRIPT or PENGVIN_TICK, or \
-                 define it with PENGVIN_MOD_EXPORT"
+                "does not export pengvin_mod_entry: use AKAMKD_SCRIPT or AKAMKD_TICK, or \
+                 define it with AKAMKD_MOD_EXPORT"
             ),
             Refusal::OldEntry(name) => write!(
                 f,
                 "exports only {name}, which the host no longer starts: rebuild it with \
-                 PENGVIN_SCRIPT or PENGVIN_TICK"
+                 AKAMKD_SCRIPT or AKAMKD_TICK"
             ),
             Refusal::EntryNotFunction(name) => write!(f, "{name} is exported but not a function"),
             Refusal::UniqueSymbols(names) => write!(

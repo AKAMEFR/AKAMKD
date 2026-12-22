@@ -1,4 +1,4 @@
-# Native Linux ABI v1.1 mod for PengVIn: F11 in-title cheat menu.
+# Native Linux ABI v1.1 mod for AKAMKD: F11 in-title cheat menu.
 # Build from the workspace:
 #   cargo build -p cheat-menu
 [package]
@@ -13,10 +13,10 @@ name = "cheat_menu"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pengvin-mod = { path = "../../crates/pengvin-mod" }
+akamkd-mod = { path = "../../crates/akamkd-mod" }
 
 [dev-dependencies]
-pengvin-canvas.workspace = true
+akamkd-canvas.workspace = true
 tempfile.workspace = true
 
 [lints]

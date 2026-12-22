@@ -124,7 +124,7 @@ impl Image {
         let slot = self.pointer_slot(rva)?;
         let bytes = pointer.to_ne_bytes();
         // SAFETY: the slot is inside the mapped image (checked); its protection is restored.
-        unsafe { pengvin_linux::mem::patch(slot as usize, bytes.len(), |dst| dst.copy_from_slice(&bytes)) }
+        unsafe { akamkd_linux::mem::patch(slot as usize, bytes.len(), |dst| dst.copy_from_slice(&bytes)) }
             .map_err(|error| SlotError::Unwritable { rva, error })
     }
 }

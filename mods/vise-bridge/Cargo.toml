@@ -3,7 +3,7 @@
 # https://github.com/letilav0/VISE (MIT license). See `THIRD-PARTY.md`.
 [package]
 name = "vise-bridge"
-description = "Cross-mod bridge connecting native PengVIn ABI v1 mods to the native VISE host"
+description = "Cross-mod bridge connecting native AKAMKD ABI v1 mods to the native VISE host"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,7 +14,7 @@ publish.workspace = true
 crate-type = ["rlib"]
 
 [dependencies]
-pengvin-mod.workspace = true
+akamkd-mod.workspace = true
 serde_json.workspace = true
 
 [lints]

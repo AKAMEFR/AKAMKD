@@ -8,7 +8,7 @@ mod station_label;
 mod title;
 mod wheel;
 use backend::*;
-use pengvin_mod::{
+use akamkd_mod::{
     Host, Install,
     session::{AudioV25, HostExt, InputExt, Listeners, NativesExt, Session, Streams},
 };
@@ -139,7 +139,7 @@ impl Drop for Monitor {
 // Validate prefix sizes using raw pointers before forming references to extensions.
 const SESSION_NEEDED: usize = offset_of!(Session, audio_v25) + size_of::<AudioV25>();
 const LISTENERS_NEEDED: usize =
-    offset_of!(Listeners, overlay) + size_of::<Option<extern "C" fn(&pengvin_mod::hud::Overlay)>>();
+    offset_of!(Listeners, overlay) + size_of::<Option<extern "C" fn(&akamkd_mod::hud::Overlay)>>();
 unsafe fn tables(session: *const Session, listeners: *mut Listeners) -> bool {
     if session.is_null() || listeners.is_null() {
         return false;
@@ -217,7 +217,7 @@ unsafe fn initialize(
     }
     true
 }
-/// PengVIn ABI 2.5 entry. Initialization stages changes and publishes callbacks only.
+/// AKAMKD ABI 2.5 entry. Initialization stages changes and publishes callbacks only.
 /// # Safety
 /// Arguments must point to the loader's live tables and NUL-terminated paths.
 #[unsafe(no_mangle)]
@@ -319,7 +319,7 @@ fn run_tick(player: bool) {
         .unwrap_or_else(State::new);
     if c.runtime == 0 && state.flags & VALID != 0 {
         let Some(audio) = audio::Audio::open(s) else {
-            c.disable(s, "Spotify Radio: PengVIn audio stream unavailable");
+            c.disable(s, "Spotify Radio: AKAMKD audio stream unavailable");
             return;
         };
         let output = audio.output();

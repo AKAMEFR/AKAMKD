@@ -3,8 +3,8 @@
 # Everything here is commented out, so copying it changes nothing. Remove the leading # from the keys you
 # want, together with the [section] line above them. The values shown are suggestions, not the defaults;
 # each line's comment gives the default.
-# Every other setting has a working default. `pengvin run --dry-run` prints every key, its resolved value and
-# where it came from; the definitions are in apps/pengvin/src/settings.rs.
+# Every other setting has a working default. `akamkd run --dry-run` prints every key, its resolved value and
+# where it came from; the definitions are in apps/akamkd/src/settings.rs.
 
 # The folder with the title's files: it must hold game_scarlett_master.exe and shaders.rpf.
 # Also given per run with --game.
@@ -16,7 +16,7 @@
 # frame_start = "present_timed"  # what holds a frame's beginning: "off", "present_timed" or "anti_lag" (AMD Anti-Lag 2); default: "anti_lag"
 # frame_latency = 2              # frames the card may still be drawing: 2 records the next frame while the card draws the one before, at one frame more latency, and runs with frame_start "off" or "present_timed" ("anti_lag" steps aside); default: 1
 # refresh_slots = true           # frame generation presents one frame per refresh, mid-slot, so a compositor that keeps only the newest frame (niri) shows them all; default: false
-# upscaler = "fsr4"              # "title" (the title's own), "fsr4", "fsr3" or "off"; default: "title"; FSR needs AMD's DLLs: pengvin setup fsr4
+# upscaler = "fsr4"              # "title" (the title's own), "fsr4", "fsr3" or "off"; default: "title"; FSR needs AMD's DLLs: akamkd setup fsr4
 # upscaler_quality = "quality"   # "native", "ultra_quality", "quality", "balanced", "performance" or "ultra_performance"; default: "quality"
 # neural_rendering = false      # DLSSNR-AMD on RDNA 4 with SDR or HDR10. See README for model setup.
 # vignette = false               # false removes both the vignette and the screen colour gradient; default: true
@@ -38,4 +38,4 @@
 # warm_objects = false           # Prepare previously used shader objects from cached binaries during startup. Default: true.
 #
 # [title]
-# mods = "/path/to/mods"                  # loads native Linux mods from this folder (see mods/mods.md); default: ~/.local/share/PengVIn/mods (under $XDG_DATA_HOME when that is set)
+# mods = "/path/to/mods"                  # loads native Linux mods from this folder (see mods/mods.md); default: ~/.local/share/AKAMKD/mods (under $XDG_DATA_HOME when that is set)

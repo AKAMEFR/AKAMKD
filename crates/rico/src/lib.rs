@@ -2,7 +2,7 @@
 //! a runtime reaches it through `keyboard_events::start(image_base)` and the flags it exports.
 //!
 //! Credits: the key-cap art follows a prompt sheet by PRBC; the retail build's prompt offsets come
-//! from PengVIn-AMD.
+//! from AKAMKD-AMD.
 
 #![warn(clippy::undocumented_unsafe_blocks)]
 

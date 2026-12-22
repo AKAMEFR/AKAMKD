@@ -1,5 +1,5 @@
 //! Generic C-ABI (`version = 1`) host bridge for external Villain Wear extension mods loaded
-//! from `/mods` by `pengvin-loader` (symbol `villain_wear_addon_v1`).
+//! from `/mods` by `akamkd-loader` (symbol `villain_wear_addon_v1`).
 //!
 //! Ships with zero extensions built in; when no extension mod is present, all queries return
 //! safe SFW no-op defaults.
@@ -490,11 +490,11 @@ pub(crate) fn parse_addon_event_payload(payload: &str) -> Option<(usize, PathBuf
 ///
 /// Recommended JSON payload for `"villain_wear:register_addon"`:
 /// `{"init":"0x<hex_init_fn_ptr>","dir":"<addon_dir>"}`
-pub fn subscribe_events(host: pengvin_mod::Host) {
+pub fn subscribe_events(host: akamkd_mod::Host) {
     unsafe extern "C" fn on_addon_event(
         _user: usize,
-        _name: pengvin_mod::Utf8,
-        payload: pengvin_mod::Utf8,
+        _name: akamkd_mod::Utf8,
+        payload: akamkd_mod::Utf8,
     ) {
         let _ = std::panic::catch_unwind(|| {
             let Some(text) = (unsafe { payload.text(8192) }) else {
@@ -512,8 +512,8 @@ pub fn subscribe_events(host: pengvin_mod::Host) {
     }
     unsafe extern "C" fn on_startup_barrier(
         _user: usize,
-        _name: pengvin_mod::Utf8,
-        payload: pengvin_mod::Utf8,
+        _name: akamkd_mod::Utf8,
+        payload: akamkd_mod::Utf8,
     ) {
         let _ = std::panic::catch_unwind(|| {
             let Some(text) = (unsafe { payload.text(32) }) else {
@@ -543,7 +543,7 @@ pub fn subscribe_events(host: pengvin_mod::Host) {
     let _ = host.events().emit(
         "villain_wear:ready",
         "",
-        pengvin_mod::events::EVENT_EXCLUDE_SELF,
+        akamkd_mod::events::EVENT_EXCLUDE_SELF,
     );
     let _ = host.events().emit("villain_wear:startup_barrier", "1", 0);
 }
@@ -621,7 +621,7 @@ extern "C" fn host_register_bc7(
     user_data: usize,
 ) {
     if let Some(host) = crate::host() {
-        let cb: pengvin_mod::gpu::CustomBc7PatchFn = unsafe { std::mem::transmute(patch) };
+        let cb: akamkd_mod::gpu::CustomBc7PatchFn = unsafe { std::mem::transmute(patch) };
         unsafe {
             host.gpu_ext()
                 .tex_register_custom_bc7(name_hash, v_min, v_max, cb, user_data);

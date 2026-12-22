@@ -1,4 +1,4 @@
-//! PengVIn ABI v1.1 fault guard: delegates hardware fault catching (SIGSEGV, SIGBUS, SIGILL,
+//! AKAMKD ABI v1.1 fault guard: delegates hardware fault catching (SIGSEGV, SIGBUS, SIGILL,
 //! SIGFPE) and panic catching to `host.memory_ext().run_guarded(...)`.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,7 +8,7 @@ pub struct Fault {
     pub data: usize,
 }
 
-pub const PANIC: u32 = pengvin_mod::hooks::GUARD_PANIC;
+pub const PANIC: u32 = akamkd_mod::hooks::GUARD_PANIC;
 
 pub fn guarded<F: FnOnce() -> R, R>(f: F) -> Result<R, Fault> {
     if let Some(h) = crate::host() {

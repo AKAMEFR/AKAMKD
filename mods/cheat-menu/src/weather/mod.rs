@@ -4,7 +4,7 @@
 pub(crate) mod hail;
 pub(crate) mod random;
 
-use pengvin_mod::Host;
+use akamkd_mod::Host;
 
 /// Stages the title's weather hook; call during the mod's entry, before the title runs.
 pub(crate) fn install(host: Host) {

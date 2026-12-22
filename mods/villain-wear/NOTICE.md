@@ -4,7 +4,7 @@
 
 **Villain Wear** — Copyright (c) 2026 **Villain** (`Villain-GH`, <https://github.com/Villain-GH>).
 
-Licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**, matching PengVIn's workspace license.
+Licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**, matching AKAMKD's workspace license.
 
 ---
 

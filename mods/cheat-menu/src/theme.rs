@@ -1,4 +1,4 @@
-//! PengVIn launcher/overlay palette: near-black surfaces, grey ink and dividers,
+//! AKAMKD launcher/overlay palette: near-black surfaces, grey ink and dividers,
 //! and crimson as the sole accent.
 
 use crate::paint::Colour;
@@ -17,7 +17,7 @@ pub(crate) const MUTED: Colour = Colour(0xb4, 0xab, 0xae, 255);
 pub(crate) const DISABLED: Colour = Colour(0x7c, 0x74, 0x77, 255);
 /// Dividers, panel borders, and empty tracks.
 pub(crate) const LINE: Colour = Colour(0x32, 0x2b, 0x2e, 255);
-/// The PengVIn accent.
+/// The AKAMKD accent.
 pub(crate) const ACCENT: Colour = Colour(0xdc, 0x1a, 0x43, 255);
 /// Text and glyphs on the accent.
 pub(crate) const ON_ACCENT: Colour = Colour(0xff, 0xff, 0xff, 255);

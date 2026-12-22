@@ -1,9 +1,9 @@
-//! PengVIn ABI v1.1 Vulkan external overlay bridge for Villain Wear.
+//! AKAMKD ABI v1.1 Vulkan external overlay bridge for Villain Wear.
 
 use std::sync::{Arc, Mutex};
 
 use cac_render::Reader;
-use pengvin_mod::gpu::ExternalOverlayFrame;
+use akamkd_mod::gpu::ExternalOverlayFrame;
 
 use super::d3d12::Mode;
 

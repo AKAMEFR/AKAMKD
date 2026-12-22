@@ -1,5 +1,5 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: PengVIn <noreply@example.invalid>
+From: AKAMKD <noreply@example.invalid>
 Date: Wed, 9 Dec 2026 12:00:00 +0000
 Subject: [PATCH] aco/optimizer: don't fold a precise f32 result into its f16
  conversion

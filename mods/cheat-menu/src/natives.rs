@@ -1,6 +1,6 @@
-//! Title script native hashes, `World` abstraction, and typed native wrappers over `pengvin_mod::hooks::Natives`.
+//! Title script native hashes, `World` abstraction, and typed native wrappers over `akamkd_mod::hooks::Natives`.
 
-use pengvin_mod::hooks::Natives;
+use akamkd_mod::hooks::Natives;
 
 use crate::state::WEATHERS;
 use crate::vehicles::Vehicle;

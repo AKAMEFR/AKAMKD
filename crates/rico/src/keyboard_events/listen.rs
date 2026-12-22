@@ -17,8 +17,8 @@ pub(super) fn start(base: usize) {
     unsafe { icons::hook(base) };
     // SAFETY: as above.
     unsafe { readers::install(base) };
-    let spawned = pengvin_linux::thread::spawn(
-        pengvin_linux::thread::Class::Background,
+    let spawned = akamkd_linux::thread::spawn(
+        akamkd_linux::thread::Class::Background,
         "rico listen",
         0,
         move || run(base),
@@ -32,7 +32,7 @@ pub(super) fn start(base: usize) {
 }
 
 fn down(vk: u16) -> bool {
-    u8::try_from(vk).is_ok_and(|k| pengvin_win32::window::keys_down().contains(&k))
+    u8::try_from(vk).is_ok_and(|k| akamkd_win32::window::keys_down().contains(&k))
 }
 
 const VK_PAUSE: u16 = 0x13;
@@ -214,7 +214,7 @@ mod icons {
         };
         let minigame = super::super::capture().minigame();
         let key = format!("{ids:?} {bytes:?} {wrapper} {b2d:#x} {b2f:#x} {minigame}");
-        static SEEN: pengvin_probe::Mutex<Vec<String>> = pengvin_probe::Mutex::new(Vec::new());
+        static SEEN: akamkd_probe::Mutex<Vec<String>> = akamkd_probe::Mutex::new(Vec::new());
         let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
         if seen.contains(&key) || seen.len() >= 2000 {
             return;

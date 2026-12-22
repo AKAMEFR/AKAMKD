@@ -6,8 +6,8 @@
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use pengvin_mod::hooks::Memory;
-use pengvin_mod::{Host, LogLevel};
+use akamkd_mod::hooks::Memory;
+use akamkd_mod::{Host, LogLevel};
 
 use crate::state::NoclipShared;
 
@@ -39,7 +39,7 @@ struct Settings {
 pub(crate) fn update(mem: Option<&Memory>, base: usize, active: bool, speed: f32, jump: f32) {
     let source = match mem {
         Some(mem) if active && base != 0 && (speed != 1.0 || jump != 1.0) => {
-            pengvin_mod::title::Scene {
+            akamkd_mod::title::Scene {
                 base,
                 read: &|at, bytes| mem.read(at, bytes),
                 write: &|_, _| false,
@@ -68,7 +68,7 @@ pub(crate) fn install(host: Host, noclip: Arc<NoclipShared>) {
     if base == 0
         || !matches(INTEGRATE, &ENTRY)
         || !matches(INTEGRATE + 0x9c, &OWNER_AND_VELOCITY)
-        || pengvin_mod::title::PLAYER_SLOT + 8 > size
+        || akamkd_mod::title::PLAYER_SLOT + 8 > size
     {
         host.log(
             LogLevel::Warn,

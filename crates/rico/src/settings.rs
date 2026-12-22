@@ -1,7 +1,7 @@
 use std::fmt;
 
-use pengvin_core::config::Installed;
-use pengvin_core::paths::Place;
+use akamkd_core::config::Installed;
+use akamkd_core::paths::Place;
 use serde::de::{self, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -22,7 +22,7 @@ pub enum Style {
     Gta,
 }
 
-pengvin_core::choices!(Style {
+akamkd_core::choices!(Style {
     Style::Rdr2 => "RDR2",
     Style::Gta => "GTA",
 });
@@ -36,7 +36,7 @@ pub enum KeyBinds {
 
 const BUILT_IN: &str = "built-in";
 
-pengvin_core::choices!(open KeyBinds {
+akamkd_core::choices!(open KeyBinds {
     KeyBinds::BuiltIn => "Built-in",
 });
 
@@ -126,13 +126,13 @@ impl DeepBinds {
     }
 }
 
-pengvin_core::bounded!(
+akamkd_core::bounded!(
     pub struct SteerRamp(f32) = 0.0,
     ms if ms.is_finite() && ms >= 0.0,
     "milliseconds from 0"
 );
 
-pengvin_core::section! {
+akamkd_core::section! {
     pub struct Rico / RicoLayer {
         #[help = "Logs the input actions each screen reads. Pause lists them, Scroll Lock watches them, Insert watches the camera for 3 s."]
         pub listen: bool = false,
