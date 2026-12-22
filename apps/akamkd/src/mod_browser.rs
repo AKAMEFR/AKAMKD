@@ -32,9 +32,20 @@ const RADICLE_DELEGATE: &str = "z6MkkqggdCL9gzKmDcrEYVjT4NW5TbB8E6jmkrnW34sj9oih
 const RADICLE_SEED: &str = "https://seed.radicle.garden";
 pub const MODS_BRANCH: &str = "mods";
 const CATALOG_FILE: &str = "catalog.json";
-const RECORD_FILE: &str = ".pengvin-browser.json";
+const RECORD_FILE: &str = ".akamkd-browser.json";
 /// Ownership marker written by `crate::mod_builds` for AKAMKD's built-in mods.
-const BUILTIN_MARK: &str = ".pengvin-build";
+#[cfg(test)]
+const BUILTIN_MARK: &str = crate::mod_builds::MARK;
+
+fn record_path(folder: &Path) -> PathBuf {
+    let path = folder.join(RECORD_FILE);
+    if path.symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+        let legacy = folder.join(".pengvin-browser.json");
+        if legacy.is_file() { return legacy; }
+    }
+    path
+}
+
 const BUILD_PROFILE: &str = "quick";
 const MAX_ARCHIVE_BYTES: u64 = 256 << 20;
 const MAX_ASSET_BYTES: u64 = 2 << 30;
@@ -71,7 +82,7 @@ pub enum InstallMode {
     SourceOnly,
 }
 
-/// Recorded installation method in `.pengvin-browser.json`.
+/// Recorded installation method in `.akamkd-browser.json`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InstallMethod {
@@ -538,7 +549,7 @@ fn builtin_label(source: SourceKind) -> String {
     }
 }
 
-/// Written into `<mods_root>/<id>/.pengvin-browser.json` so the browser can detect updates.
+/// Written into `<mods_root>/<id>/.akamkd-browser.json` so the browser can detect updates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledRecord {
     pub id: String,
@@ -727,7 +738,7 @@ pub fn read_record(mods_root: &Path, id: &str) -> Option<InstalledRecord> {
     if !is_safe_segment(id) {
         return None;
     }
-    let text = fs::read_to_string(mods_root.join(id).join(RECORD_FILE)).ok()?;
+    let text = fs::read_to_string(record_path(&mods_root.join(id))).ok()?;
     serde_json::from_str(&text).ok()
 }
 
@@ -1556,7 +1567,7 @@ fn build_mod_artifact(
     Ok(artifact)
 }
 
-/// Ensures `mods_root/<id>` is not owned by `mod_builds` (`.pengvin-build`), was neither put there
+/// Ensures `mods_root/<id>` is not owned by `mod_builds` (`.akamkd-build`), was neither put there
 /// by hand (no install record) nor installed from a different source than the one listing `item`,
 /// and no loose `.so` file in `mods_root` would collide and load the same mod twice.
 fn check_install_ownership(mods_root: &Path, item: &CatalogMod) -> Result<()> {
@@ -1567,14 +1578,14 @@ fn check_install_ownership(mods_root: &Path, item: &CatalogMod) -> Result<()> {
             "{} is a symlink and will not be overwritten by the Mod Browser.",
             dest.display()
         );
-        if dest.join(BUILTIN_MARK).is_file() {
+        if crate::mod_builds::has_marker(&dest) {
             bail!(
                 "{} is managed by AKAMKD's built-in mods and cannot be overwritten by the Mod Browser.",
                 item.name
             );
         }
         ensure!(
-            dest.join(RECORD_FILE).is_file(),
+            record_path(&dest).is_file(),
             "{} is already in the mods folder, not installed from Browse: remove its folder to install it here.",
             item.name
         );
@@ -2212,7 +2223,7 @@ pub(crate) fn stage_package(
     swap_staged_dir(&staging, mods_root, &item.id)
 }
 
-/// Where an installed mod came from, as written to its `.pengvin-browser.json`.
+/// Where an installed mod came from, as written to its `.akamkd-browser.json`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Provenance<'a> {
     pub commit: &'a str,
@@ -2602,7 +2613,7 @@ fn kept_off(catalog: &Catalog, target: &str, mods_root: &Path) -> Result<Vec<Str
 
 /// Removes a mod package the browser installed from `mods_root` while keeping its
 /// `.akamkd/data/<id>` saves. Refuses to follow symlinks, or to remove built-in mods owned by
-/// `mod_builds` (`.pengvin-build`) or a folder without an install record, which was put there by hand.
+/// `mod_builds` (`.akamkd-build`) or a folder without an install record, which was put there by hand.
 pub fn remove_mod(mods_root: &Path, id: &str) -> Result<()> {
     ensure!(is_safe_segment(id), "invalid mod id {id:?}");
     let folder = mods_root.join(id);
@@ -2614,11 +2625,11 @@ pub fn remove_mod(mods_root: &Path, id: &str) -> Result<()> {
                 folder.display()
             );
             ensure!(
-                !folder.join(BUILTIN_MARK).is_file(),
+                !crate::mod_builds::has_marker(&folder),
                 "{id} is managed by AKAMKD's built-in mods and cannot be removed from the browser."
             );
             ensure!(
-                !meta.is_dir() || folder.join(RECORD_FILE).is_file(),
+                !meta.is_dir() || record_path(&folder).is_file(),
                 "{id} was not installed from Browse, so Browse leaves its folder alone."
             );
             if meta.is_dir() {
@@ -3244,7 +3255,7 @@ mod tests {
         let mods_root = tmp.path().join("mods");
         fs::create_dir_all(mods_root.join("vise")).unwrap();
 
-        // Built-in ownership marker `.pengvin-build` blocks install & remove.
+        // Built-in ownership marker `.akamkd-build` blocks install & remove.
         fs::write(mods_root.join("vise").join(BUILTIN_MARK), "").unwrap();
         assert!(check_install_ownership(&mods_root, vise).unwrap_err().to_string().contains("built-in"));
         assert!(remove_mod(&mods_root, "vise").unwrap_err().to_string().contains("built-in"));
@@ -3465,7 +3476,7 @@ mod tests {
             ("escape", r#"{"from": "a", "to": "../outside"}"#),
             ("library", r#"{"from": "a", "to": "libvise.so"}"#),
             ("manifest", r#"{"from": "a", "to": "mod.toml"}"#),
-            ("hidden", r#"{"from": "a", "to": ".pengvin-browser.json"}"#),
+            ("hidden", r#"{"from": "a", "to": ".akamkd-browser.json"}"#),
             ("same source moved twice", r#"{"from": "a", "to": "x"}, {"from": "a", "to": "y"}"#),
             ("same destination", r#"{"from": "a", "to": "x"}, {"from": "b", "to": "x"}"#),
         ];

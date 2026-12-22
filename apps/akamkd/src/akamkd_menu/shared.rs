@@ -358,7 +358,9 @@ pub fn from_old_ini(text: &str) -> Vec<(&'static str, toml::Value)> {
     let mut upscaler = None;
     // The first pause menus saved every row, gamma, anti-aliasing and motion blur at their defaults too: those mean
     // the title's own.
-    let every_row = text.starts_with("// AKAMKD native pause-menu options.") && text.contains("log_forwarders = ");
+    let every_row = (text.starts_with("// AKAMKD native pause-menu options.")
+        || text.starts_with("// PengVIn native pause-menu options."))
+        && text.contains("log_forwarders = ");
     let mut old_fov_scale = None;
     let mut fov_rows = false;
     for (key, value) in super::config::entries(text) {

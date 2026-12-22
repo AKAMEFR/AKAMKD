@@ -142,7 +142,12 @@ pub static SPECS: [Spec; 5] = [
 ];
 
 /// The file in a package folder that marks the package as AKAMKD's build of the mod.
-const MARK: &str = ".pengvin-build";
+pub(crate) const MARK: &str = ".akamkd-build";
+const LEGACY_MARK: &str = ".pengvin-build";
+
+pub(crate) fn has_marker(folder: &Path) -> bool {
+    folder.join(MARK).is_file() || folder.join(LEGACY_MARK).is_file()
+}
 
 pub fn spec(id: &str) -> Option<&'static Spec> {
     SPECS.iter().find(|spec| spec.id == id)
@@ -188,7 +193,7 @@ impl Spec {
         let folder = mods.join(self.id);
         match folder.symlink_metadata() {
             Err(why) => why.kind() == io::ErrorKind::NotFound && !self.loose(mods),
-            Ok(meta) => meta.is_dir() && (folder.join(MARK).is_file()
+            Ok(meta) => meta.is_dir() && (has_marker(&folder)
                 || self.legacy_package.is_some_and(|owns| owns(&folder))),
         }
     }
@@ -210,9 +215,15 @@ impl Spec {
             }
         }
         // Left there, still marked as AKAMKD's, if something else is in it.
-        let only_mark = fs::read_dir(&folder).into_iter().flatten().all(|entry| entry.is_ok_and(|entry| entry.file_name() == MARK));
+        let only_mark = fs::read_dir(&folder).is_ok_and(|mut entries| {
+            entries.all(|entry| entry.is_ok_and(|entry| {
+                let name = entry.file_name();
+                name == MARK || name == LEGACY_MARK
+            }))
+        });
         if only_mark {
             let _ = fs::remove_file(folder.join(MARK));
+            let _ = fs::remove_file(folder.join(LEGACY_MARK));
             let _ = fs::remove_dir(&folder);
         }
         Ok(())

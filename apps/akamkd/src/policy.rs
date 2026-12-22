@@ -1,6 +1,8 @@
 use std::path::{Component, Path, PathBuf};
 
-const ROOT_MARKER: &str = ".pengvin-root";
+fn is_workspace(root: &Path) -> bool {
+    root.join(".akamkd-root").is_file() || root.join(".pengvin-root").is_file()
+}
 
 const LOCAL_DIR: &str = "local";
 
@@ -29,7 +31,7 @@ pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
     let resolved = resolve(path)?;
 
     if let Ok(root) = std::fs::canonicalize(compiled_workspace_root())
-        && root.join(ROOT_MARKER).is_file()
+        && is_workspace(&root)
         && resolved.starts_with(&root)
         && !resolved.starts_with(root.join(LOCAL_DIR))
     {
@@ -40,7 +42,7 @@ pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
     }
 
     for ancestor in resolved.ancestors() {
-        if ancestor.join(ROOT_MARKER).is_file() && !resolved.starts_with(ancestor.join(LOCAL_DIR)) {
+        if is_workspace(ancestor) && !resolved.starts_with(ancestor.join(LOCAL_DIR)) {
             return Err(PolicyError::InsideRepo {
                 path: path.to_path_buf(),
                 root: ancestor.to_path_buf(),

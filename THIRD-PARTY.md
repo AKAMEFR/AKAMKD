@@ -533,7 +533,7 @@ Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 (<https://github.com/JetBrains/JetBrainsMono>, release 2.304), both under the SIL Open Font License 1.1. Their
 licence texts are next to the fonts, in `crates/akamkd-gui/assets/fonts/inter/OFL.txt` and
 `crates/akamkd-gui/assets/fonts/jetbrains-mono/OFL.txt`.
-`pengvin-win32` reuses `crates/akamkd-gui/assets/fonts/inter/Inter-SemiBold.ttf` and
+`akamkd-win32` reuses `crates/akamkd-gui/assets/fonts/inter/Inter-SemiBold.ttf` and
 `crates/akamkd-gui/assets/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf` for its
 DirectWrite slice.
 
