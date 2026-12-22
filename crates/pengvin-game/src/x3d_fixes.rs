@@ -135,11 +135,25 @@ pub mod fw_pool_guard {
         0x48,
     ];
 
-    struct RecursiveMutex(UnsafeCell<std::mem::MaybeUninit<libc::pthread_mutex_t>>);
+    #[cfg(unix)]
+    type RawRecursiveMutex = libc::pthread_mutex_t;
+    #[cfg(windows)]
+    #[repr(C)]
+    pub(super) struct WinCriticalSection([usize; 6]);
+    #[cfg(windows)]
+    type RawRecursiveMutex = WinCriticalSection;
 
-    // SAFETY: `pthread_mutex_t` is initialized exactly once in-place under `Once` before its
-    // pointer is exposed, and `pthread_mutex_t` is designed for concurrent access at a fixed
-    // static address.
+    #[cfg(windows)]
+    unsafe extern "system" {
+        fn InitializeCriticalSection(cs: *mut WinCriticalSection);
+        fn TryEnterCriticalSection(cs: *mut WinCriticalSection) -> i32;
+        fn EnterCriticalSection(cs: *mut WinCriticalSection);
+        fn LeaveCriticalSection(cs: *mut WinCriticalSection);
+    }
+
+    struct RecursiveMutex(UnsafeCell<std::mem::MaybeUninit<RawRecursiveMutex>>);
+
+    // SAFETY: initialized exactly once in-place under `Once` before its pointer is exposed.
     unsafe impl Send for RecursiveMutex {}
     unsafe impl Sync for RecursiveMutex {}
 
@@ -149,35 +163,43 @@ pub mod fw_pool_guard {
     static FWPOOL_CALLS: AtomicU64 = AtomicU64::new(0);
     static FWPOOL_WAITS: AtomicU64 = AtomicU64::new(0);
 
-    pub(super) fn mutex() -> *mut libc::pthread_mutex_t {
+    pub(super) fn mutex() -> *mut RawRecursiveMutex {
         FWPOOL_MUTEX_INIT.call_once(|| {
             // SAFETY: uninitialized static storage initialized exactly once before any pointer is
             // exposed; never moved or destroyed.
             unsafe {
-                let mut attr = std::mem::MaybeUninit::<libc::pthread_mutexattr_t>::uninit();
-                assert_eq!(libc::pthread_mutexattr_init(attr.as_mut_ptr()), 0);
-                let mut attr = attr.assume_init();
-                assert_eq!(
-                    libc::pthread_mutexattr_settype(&mut attr, libc::PTHREAD_MUTEX_RECURSIVE),
-                    0
-                );
                 let slot = (*FWPOOL_MUTEX.0.get()).as_mut_ptr();
-                assert_eq!(libc::pthread_mutex_init(slot, &attr), 0);
-                let _ = libc::pthread_mutexattr_destroy(&mut attr);
+                #[cfg(unix)]
+                {
+                    let mut attr = std::mem::MaybeUninit::<libc::pthread_mutexattr_t>::uninit();
+                    assert_eq!(libc::pthread_mutexattr_init(attr.as_mut_ptr()), 0);
+                    let mut attr = attr.assume_init();
+                    assert_eq!(
+                        libc::pthread_mutexattr_settype(&mut attr, libc::PTHREAD_MUTEX_RECURSIVE),
+                        0
+                    );
+                    assert_eq!(libc::pthread_mutex_init(slot, &attr), 0);
+                    let _ = libc::pthread_mutexattr_destroy(&mut attr);
+                }
+                #[cfg(windows)]
+                {
+                    InitializeCriticalSection(slot);
+                }
             }
         });
-        // `call_once` above completed initialization before returning. No reference to the cell's
-        // contents is formed here, so concurrent callers never hold overlapping exclusive borrows.
-        FWPOOL_MUTEX.0.get().cast::<libc::pthread_mutex_t>()
+        FWPOOL_MUTEX.0.get().cast::<RawRecursiveMutex>()
     }
 
-    struct MutexLeaveGuard(*mut libc::pthread_mutex_t);
+    struct MutexLeaveGuard(*mut RawRecursiveMutex);
 
     impl Drop for MutexLeaveGuard {
         fn drop(&mut self) {
             // SAFETY: acquired by the owning thread before constructing the guard.
             unsafe {
+                #[cfg(unix)]
                 let _ = libc::pthread_mutex_unlock(self.0);
+                #[cfg(windows)]
+                LeaveCriticalSection(self.0);
             }
         }
     }
@@ -193,9 +215,15 @@ pub mod fw_pool_guard {
         let lock = mutex();
         // SAFETY: initialized before the detour is placed; recursive on the owning thread.
         unsafe {
+            #[cfg(unix)]
             if libc::pthread_mutex_trylock(lock) != 0 {
                 FWPOOL_WAITS.fetch_add(1, Ordering::Relaxed);
                 let _ = libc::pthread_mutex_lock(lock);
+            }
+            #[cfg(windows)]
+            if TryEnterCriticalSection(lock) == 0 {
+                FWPOOL_WAITS.fetch_add(1, Ordering::Relaxed);
+                EnterCriticalSection(lock);
             }
         }
         let _leave = MutexLeaveGuard(lock);

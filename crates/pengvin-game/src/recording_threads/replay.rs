@@ -280,6 +280,7 @@ pub unsafe fn replay_install(functions: &[(usize, usize, u32)]) -> Vec<(usize, D
     let bytes = (functions.len() * STUB)
         .max(1)
         .next_multiple_of(pengvin_linux::mem::PAGE);
+    #[cfg(unix)]
     let stubs_ptr = unsafe {
         libc::mmap(
             std::ptr::null_mut(),
@@ -290,8 +291,24 @@ pub unsafe fn replay_install(functions: &[(usize, usize, u32)]) -> Vec<(usize, D
             0,
         )
     };
+    #[cfg(windows)]
+    let stubs_ptr = {
+        unsafe extern "system" {
+            fn VirtualAlloc(
+                lp_address: *mut libc::c_void,
+                dw_size: usize,
+                fl_allocation_type: u32,
+                fl_protect: u32,
+            ) -> *mut libc::c_void;
+        }
+        unsafe { VirtualAlloc(std::ptr::null_mut(), bytes, 0x3000, 0x04) }
+    };
     let mut failed = Vec::new();
-    if stubs_ptr == libc::MAP_FAILED {
+    #[cfg(unix)]
+    let alloc_failed = stubs_ptr == libc::MAP_FAILED;
+    #[cfg(windows)]
+    let alloc_failed = stubs_ptr.is_null();
+    if alloc_failed {
         return functions
             .iter()
             .map(|&(target, ..)| (target, DetourError::NoRoom(target, target)))
@@ -309,8 +326,40 @@ pub unsafe fn replay_install(functions: &[(usize, usize, u32)]) -> Vec<(usize, D
             std::ptr::copy_nonoverlapping(code.as_ptr(), (stubs + i * STUB) as *mut u8, STUB)
         };
     }
-    if unsafe { libc::mprotect(stubs_ptr, bytes, libc::PROT_READ | libc::PROT_EXEC) } != 0 {
-        unsafe { libc::munmap(stubs_ptr, bytes) };
+    #[cfg(unix)]
+    let protect_failed =
+        unsafe { libc::mprotect(stubs_ptr, bytes, libc::PROT_READ | libc::PROT_EXEC) } != 0;
+    #[cfg(windows)]
+    let protect_failed = {
+        unsafe extern "system" {
+            fn VirtualProtect(
+                lp_address: *mut libc::c_void,
+                dw_size: usize,
+                fl_new_protect: u32,
+                lpfl_old_protect: *mut u32,
+            ) -> i32;
+        }
+        let mut old_prot = 0u32;
+        unsafe { VirtualProtect(stubs_ptr, bytes, 0x20, &raw mut old_prot) } == 0
+    };
+    if protect_failed {
+        #[cfg(unix)]
+        unsafe {
+            libc::munmap(stubs_ptr, bytes);
+        }
+        #[cfg(windows)]
+        {
+            unsafe extern "system" {
+                fn VirtualFree(
+                    lp_address: *mut libc::c_void,
+                    dw_size: usize,
+                    dw_free_type: u32,
+                ) -> i32;
+            }
+            unsafe {
+                VirtualFree(stubs_ptr, 0, 0x8000);
+            }
+        }
         return functions
             .iter()
             .map(|&(target, ..)| (target, DetourError::NoRoom(target, target)))

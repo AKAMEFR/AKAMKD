@@ -387,16 +387,46 @@ fn lane_offset(index: usize) -> usize {
 }
 
 fn map_lane(index: usize) -> Option<usize> {
-    let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE;
-    let at = unsafe {
-        libc::mmap(std::ptr::null_mut(), LANE_BYTES, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0)
-    };
-    (at != libc::MAP_FAILED).then(|| at as usize + lane_offset(index))
+    #[cfg(unix)]
+    {
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE;
+        let at = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                LANE_BYTES,
+                libc::PROT_READ | libc::PROT_WRITE,
+                flags,
+                -1,
+                0,
+            )
+        };
+        (at != libc::MAP_FAILED).then(|| at as usize + lane_offset(index))
+    }
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn VirtualAlloc(
+                lp_address: *mut libc::c_void,
+                dw_size: usize,
+                fl_allocation_type: u32,
+                fl_protect: u32,
+            ) -> *mut libc::c_void;
+        }
+        let at = unsafe { VirtualAlloc(std::ptr::null_mut(), LANE_BYTES, 0x3000, 0x04) };
+        (!at.is_null()).then(|| at as usize + lane_offset(index))
+    }
 }
 
 fn this_thread() -> u64 {
     let at: u64;
-    unsafe { std::arch::asm!("mov {}, fs:[0]", out(reg) at, options(nostack, readonly, preserves_flags)) };
+    #[cfg(unix)]
+    unsafe {
+        std::arch::asm!("mov {}, fs:[0]", out(reg) at, options(nostack, readonly, preserves_flags))
+    };
+    #[cfg(windows)]
+    unsafe {
+        std::arch::asm!("mov {}, gs:[0x30]", out(reg) at, options(nostack, readonly, preserves_flags))
+    };
     at
 }
 
@@ -485,7 +515,23 @@ impl Drop for Lanes {
     fn drop(&mut self) {
         for l in 0..self.made() {
             let base = self.lane(l) - lane_offset(l);
-            unsafe { libc::munmap(base as *mut libc::c_void, LANE_BYTES) };
+            #[cfg(unix)]
+            unsafe {
+                libc::munmap(base as *mut libc::c_void, LANE_BYTES);
+            }
+            #[cfg(windows)]
+            {
+                unsafe extern "system" {
+                    fn VirtualFree(
+                        lp_address: *mut libc::c_void,
+                        dw_size: usize,
+                        dw_free_type: u32,
+                    ) -> i32;
+                }
+                unsafe {
+                    VirtualFree(base as *mut libc::c_void, 0, 0x8000);
+                }
+            }
         }
     }
 }
