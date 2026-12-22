@@ -2,7 +2,7 @@
 //! launcher's Mods page. The title writes the record; the launcher reads it, and writes the values
 //! the title then starts with.
 //!
-//! `<folder>/.pengvin/settings/<mod-id>.toml` holds one `[[setting]]` per setting but the buttons,
+//! `<folder>/.akamkd/settings/<mod-id>.toml` holds one `[[setting]]` per setting but the buttons,
 //! in the order the mod registered them:
 //!
 //! ```toml
@@ -18,7 +18,7 @@
 //! ```
 //!
 //! `kind` is `bool`, `int`, `float` or `choice`; a choice has `options` instead of the range. The
-//! values are in `.pengvin/config/<mod-id>.toml`, as the title keeps them: a setting never changed
+//! values are in `.akamkd/config/<mod-id>.toml`, as the title keeps them: a setting never changed
 //! is not there, and one the file has wrong is at its default, or inside its range.
 //!
 //! A setting whose key is `<switch>.<name>` belongs to the bool setting `<switch>` of the same
@@ -58,15 +58,13 @@ pub enum SavedValue {
 }
 
 fn record_path(folder: &Path, mod_id: &str) -> PathBuf {
-    folder
-        .join(".pengvin")
+    super::packages::state_dir(folder)
         .join("settings")
         .join(format!("{mod_id}.toml"))
 }
 
 fn values_path(folder: &Path, mod_id: &str) -> PathBuf {
-    folder
-        .join(".pengvin")
+    super::packages::state_dir(folder)
         .join("config")
         .join(format!("{mod_id}.toml"))
 }
@@ -448,7 +446,7 @@ mod tests {
         // It would land beside the records' folder, not in it.
         write(folder.path(), "../demo", &items);
 
-        assert!(!folder.path().join(".pengvin").join("demo.toml").exists());
+        assert!(!folder.path().join(".akamkd").join("demo.toml").exists());
         write(folder.path(), "demo", &items);
         assert!(record_path(folder.path(), "demo").exists());
     }

@@ -1,5 +1,5 @@
 //! Host-managed hotkey action registry, chord formatting/parsing, cross-mod conflict
-//! detection, input-edge arbitration, and `.pengvin/hotkeys.toml` persistence.
+//! detection, input-edge arbitration, and `.akamkd/hotkeys.toml` persistence.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -115,9 +115,9 @@ pub(crate) struct ActionRegistry {
 }
 
 impl ActionRegistry {
-    /// Creates a registry backed by `<root>/.pengvin/hotkeys.toml`.
+    /// Creates a registry backed by `<root>/.akamkd/hotkeys.toml`.
     pub(crate) fn new(root: &Path) -> Self {
-        let hotkeys_path = root.join(".pengvin").join("hotkeys.toml");
+        let hotkeys_path = super::packages::state_dir(root).join("hotkeys.toml");
         let loaded = load_hotkeys_file(&hotkeys_path);
 
         Self {
@@ -1334,7 +1334,7 @@ mod tests {
         );
 
         // Legacy `[menu]` section in hotkeys.toml is ignored gracefully, and corrupt TOML falls back.
-        let path = tmp.path().join(".pengvin/hotkeys.toml");
+        let path = tmp.path().join(".akamkd/hotkeys.toml");
         fs::write(&path, "[menu]\nkey = \"F8\"\n[actions.\"mod-a:act_a\"]\nkey = \"F6\"\n").unwrap();
         let legacy = ActionRegistry::new(tmp.path());
         let id_leg = unsafe { legacy.register("mod-a", &da) };

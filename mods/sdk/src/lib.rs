@@ -8,7 +8,7 @@
 //! - `build/<name>.so`: the library. `build/include/` holds the headers it was built with.
 //!
 //! The host loads `<name>.so` placed loose in the mods folder as the mod `<name>`, with
-//! `<name>.ini` beside it, its log in `.pengvin/logs/<name>.log` and `.pengvin/data/<name>/` as
+//! `<name>.ini` beside it, its log in `.akamkd/logs/<name>.log` and `.akamkd/data/<name>/` as
 //! its data folder, so the folder name is the mod's name.
 
 use std::ffi::OsString;

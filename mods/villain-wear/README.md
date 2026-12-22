@@ -10,7 +10,7 @@ Switch Villain Wear on or off on the launcher's **Mods** page. It loads from the
 
 Villain Wear is **self-contained** — no external files are required to use it:
 
-- **Data folder & config:** Villain Wear keeps its files in the mods folder's `.pengvin/data/villain-wear/`, created on first load. A `villain-wear-render.txt` there overrides the render settings, which otherwise come from [`release-render.txt`](release-render.txt). `frame_work` is intentionally off (legacy `vicky-swap.ini` path only).
+- **Data folder & config:** Villain Wear keeps its files in the mods folder's `.akamkd/data/villain-wear/`, created on first load. A `villain-wear-render.txt` there overrides the render settings, which otherwise come from [`release-render.txt`](release-render.txt). `frame_work` is intentionally off (legacy `vicky-swap.ini` path only).
 - **Native script host:** Uses AKAMKD's built-in 1.0.2.1 native table automatically (an optional `<data-folder>/profiles/natives.1.0.2.1.json` overrides it if present).
 - **Catalogs & metadata:** Core wardrobe, model, people, story-cast, fur, tattoo-zone, animation, and pack-owner TSVs are embedded and used automatically. Placing any matching `.tsv` file in `<data-folder>/` overrides the built-in copy.
 

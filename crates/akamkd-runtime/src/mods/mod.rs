@@ -309,7 +309,7 @@ struct LogWorkerState {
     thread: Option<JoinHandle<()>>,
 }
 
-/// Asynchronous per-mod log writer backed by `<root>/.pengvin/logs/<mod-id>.log`.
+/// Asynchronous per-mod log writer backed by `<root>/.akamkd/logs/<mod-id>.log`.
 ///
 /// Spawns its background writer thread lazily on the first log line so silent sessions and
 /// tests incur zero thread overhead.
@@ -3645,7 +3645,7 @@ mod tests {
         runtime.process_keys(&[], t0);
         runtime.run_tick(3, true);
         assert!(runtime.session.toasts.has_active());
-        let saved = std::fs::read_to_string(dir.path().join(".pengvin/config/sdk-mod.toml")).unwrap();
+        let saved = std::fs::read_to_string(dir.path().join(".akamkd/config/sdk-mod.toml")).unwrap();
         assert!(saved.contains("enabled = false"), "got:\n{saved}");
 
         let sections = runtime.settings_sections();
@@ -3659,7 +3659,7 @@ mod tests {
 
         runtime.shutdown(false);
         assert_eq!(counters.shutdowns.load(Ordering::Relaxed), 1);
-        let log_text = std::fs::read_to_string(dir.path().join(".pengvin/logs/sdk-mod.log")).unwrap();
+        let log_text = std::fs::read_to_string(dir.path().join(".akamkd/logs/sdk-mod.log")).unwrap();
         assert!(log_text.contains("sdk-mod init"));
         assert!(log_text.contains("sdk-mod shutdown"));
     }

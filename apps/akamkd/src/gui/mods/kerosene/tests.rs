@@ -114,7 +114,7 @@ fn a_pad_pick_writes_a_pair_the_menu_can_take() {
 fn only_kerosene_gets_settings_and_they_offer_its_languages_with_a_locale_file() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
-    let folder = root.join(".pengvin/data/Kerosene");
+    let folder = root.join(".akamkd/data/Kerosene");
     fs::create_dir_all(folder.join("locales")).unwrap();
     for name in ["de-DE.ini", "es-MX.ini", "it-IT.ini", "fr-FR.txt"] {
         fs::write(folder.join("locales").join(name), "").unwrap();
@@ -232,7 +232,7 @@ fn the_page_shows_kerosenes_banner_when_it_decodes_and_edits_its_settings_once_t
     for (case, banner, shown) in cases {
         let home = tempfile::tempdir().unwrap();
         let root = home.path().join("mods");
-        let folder = root.join(".pengvin/data/Kerosene");
+        let folder = root.join(".akamkd/data/Kerosene");
         fs::create_dir_all(folder.join("locales")).unwrap();
         fs::write(folder.join("locales/de-DE.ini"), "").unwrap();
         fs::write(root.join("Kerosene.so.disabled"), library(NAME, AUTHOR)).unwrap();
@@ -275,6 +275,6 @@ fn the_page_shows_kerosenes_banner_when_it_decodes_and_edits_its_settings_once_t
 
         let want: &[u8] = b"\xEF\xBB\xBF# Kerosene\r\nlanguage=en-US\r\nclean_key=F1\r\nmenu_key=Page Up\r\nmenu_pad=LB+Y\r\n";
         assert_eq!(fs::read(folder.join(SETTINGS)).unwrap(), want, "{case}");
-        assert!(!root.join(".pengvin/data/Menu").exists(), "{case}: another mod's folder was written");
+        assert!(!root.join(".akamkd/data/Menu").exists(), "{case}: another mod's folder was written");
     }
 }

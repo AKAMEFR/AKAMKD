@@ -239,7 +239,7 @@ fn a_mod_akamkd_builds_is_offered_in_the_listed_folder_until_it_is_there_then_sw
         assert!(row("/villain-wear").is_some(), "{case}");
         let menu = row(&built).unwrap_or_else(|| panic!("{case}: no package row"));
         assert!(!menu.offered && !menu.enabled && menu.switchable, "{case}: {menu:?}");
-        assert_eq!(menu.folder.as_str(), root.join(".pengvin/data/cheat-menu").to_str().unwrap(), "{case}");
+        assert_eq!(menu.folder.as_str(), root.join(".akamkd/data/cheat-menu").to_str().unwrap(), "{case}");
 
         app.toggle_mod(&built, true);
         assert_eq!(loads(root), ["cheat-menu"], "{case}");
@@ -640,7 +640,7 @@ fn villain_wears_package_row_reports_its_optional_assets_in_its_data_folder() {
 
     app.fill_mods_now();
     let wear = row(&wear_file);
-    let data = root.join(".pengvin/data/villain-wear");
+    let data = root.join(".akamkd/data/villain-wear");
     assert_eq!(wear.styles, akamkd_gui::StylePack::Missing);
     assert_eq!(wear.folder.as_str(), data.to_str().unwrap());
     assert_eq!(row(&menu_file).styles, akamkd_gui::StylePack::Unavailable);
@@ -1015,7 +1015,7 @@ fn spotify_uses_the_shared_offer_and_switches_the_selected_package_with_its_cont
     assert!(app.mods_ui().get_items().iter().all(|row| row.file != "/spotify-radio"));
     let installed = row("spotify-radio/spotify-radio.so");
     assert!(!installed.offered && !installed.enabled && installed.switchable);
-    assert_eq!(installed.folder.as_str(), root.join(".pengvin/data/spotify-radio").to_str().unwrap());
+    assert_eq!(installed.folder.as_str(), root.join(".akamkd/data/spotify-radio").to_str().unwrap());
     assert!(installed.byline.starts_with("Dot"));
     app.mods_ui().set_chosen(installed);
     app.show_readme(true);

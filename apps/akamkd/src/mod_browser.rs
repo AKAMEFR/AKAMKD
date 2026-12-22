@@ -2532,7 +2532,7 @@ pub const OLD_KEROSENE: [&str; 2] = ["Kerosene.so", "Kerosene.so.disabled"];
 
 /// Moves `mods_root` from AKAMKD's old build of Kerosene to the catalog entry `target`: installs
 /// it, switched on or off as the old build was, then removes the old build. Both keep Kerosene's
-/// settings in `.pengvin/data/Kerosene/`, so they stay. One that fails to install leaves the old
+/// settings in `.akamkd/data/Kerosene/`, so they stay. One that fails to install leaves the old
 /// build as it was.
 pub fn migrate_old_kerosene(
     snapshot: &CatalogSnapshot,
@@ -2559,7 +2559,7 @@ fn move_off_old_kerosene(
 }
 
 /// Whether the title loads AKAMKD's old build of Kerosene from `mods_root`, as discovery sees it:
-/// `Kerosene.so` there and `Kerosene = true` in `.pengvin/state.toml`. The Mods page seeds that
+/// `Kerosene.so` there and `Kerosene = true` in `.akamkd/state.toml`. The Mods page seeds that
 /// file before it lists the old build, so one the title loads has its switch there.
 fn old_kerosene_on(mods_root: &Path) -> bool {
     let old = mods_root.join(OLD_KEROSENE[0]);
@@ -2601,7 +2601,7 @@ fn kept_off(catalog: &Catalog, target: &str, mods_root: &Path) -> Result<Vec<Str
 }
 
 /// Removes a mod package the browser installed from `mods_root` while keeping its
-/// `.pengvin/data/<id>` saves. Refuses to follow symlinks, or to remove built-in mods owned by
+/// `.akamkd/data/<id>` saves. Refuses to follow symlinks, or to remove built-in mods owned by
 /// `mod_builds` (`.pengvin-build`) or a folder without an install record, which was put there by hand.
 pub fn remove_mod(mods_root: &Path, id: &str) -> Result<()> {
     ensure!(is_safe_segment(id), "invalid mod id {id:?}");
@@ -2913,7 +2913,7 @@ mod tests {
             let mods = tmp.path();
             let [switched_on, switched_off] = OLD_KEROSENE;
             fs::write(mods.join(if on { switched_on } else { switched_off }), b"old build").unwrap();
-            let settings = mods.join(".pengvin/data/Kerosene/settings.ini");
+            let settings = mods.join(".akamkd/data/Kerosene/settings.ini");
             fs::create_dir_all(settings.parent().unwrap()).unwrap();
             fs::write(&settings, "language=fr-FR\n").unwrap();
             // The install switched the package on.
@@ -3391,7 +3391,7 @@ mod tests {
         assert!(!installed.join("CHANGELOG.md").exists());
 
         // User data survives removal.
-        let data_dir = mods_root.join(".pengvin/data/vise");
+        let data_dir = mods_root.join(".akamkd/data/vise");
         fs::create_dir_all(&data_dir).unwrap();
         fs::write(data_dir.join("save.json"), b"{}").unwrap();
 

@@ -110,7 +110,7 @@ fn host(
         (&raw mut (*h).size).write(size_of::<HostApi>() as u32);
         (&raw mut (*h).mod_id).write(Utf8::new(mod_id));
         (&raw mut (*h).mod_dir).write(Utf8::new("/mods"));
-        (&raw mut (*h).data_dir).write(Utf8::new("/mods/.pengvin/data/mod"));
+        (&raw mut (*h).data_dir).write(Utf8::new("/mods/.akamkd/data/mod"));
         (&raw mut (*h).ctx).write(std::ptr::from_ref(calls) as usize);
         (&raw mut (*h).log).write(log);
         (&raw mut (*h).toast).write(toast);

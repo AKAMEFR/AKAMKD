@@ -20,7 +20,7 @@ use crate::script_hook::{Cells, Native, Natives};
 /// Discord's detectable application for the title (from discord.com/api/v9/applications/detectable).
 const CLIENT_ID: &str = "1445160676522856458";
 /// The images Discord shows, from the default branch on a public Radicle seed: Discord loads images by link only.
-const ASSETS: &str = "https://raw.githubusercontent.com/AKAMEFR/AKAMKD/chore/akamkd-workspace/assets/discord";
+const ASSETS: &str = "https://raw.githubusercontent.com/AKAMEFR/AKAMKD/8a3c45c730a52307645fa2d9c8528c30d8f9d1b8/assets/discord";
 /// Discord takes about five activity updates in 20 s; one every 15 s stays well under.
 const SEND_EVERY: Duration = Duration::from_secs(15);
 /// Frames between reads of the player's state (about 3 s at 60 fps).

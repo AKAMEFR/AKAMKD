@@ -43,8 +43,8 @@ Copy `build/MyMod.so` into your mods folder (**AKAMKD Launcher → Mods**, `titl
 file name (see [`mods.md`](../mods.md) for the folder layout):
 
 - `MyMod.ini` beside the library is the path `akamkd::ini_path` holds; read your settings there.
-- `.pengvin/logs/MyMod.log` receives `akamkd::log` lines.
-- `.pengvin/data/MyMod/` is the mod's own folder, `akamkd::host->data_dir`.
+- `.akamkd/logs/MyMod.log` receives `akamkd::log` lines.
+- `.akamkd/data/MyMod/` is the mod's own folder, `akamkd::host->data_dir`.
 
 To ship a name, version and author, put the library in a `MyMod/` folder with a `mod.toml` whose
 `library = "MyMod.so"`; `akamkd::ini_path` then points into that folder. Beside the `mod.toml`, an
@@ -130,5 +130,5 @@ It refuses a library that is not a Linux x86-64 shared object, exports no entry 
 exports one that is not a function, exports only an entry the host no longer starts
 (`pengvin_mod_load_v1`), or has GNU unique symbols. It cannot tell whether a
 mod works with your build of the title: test it with a copy of your save, then read
-`.pengvin/logs/MyMod.log` and the run log, which names a library the host could not load or that
+`.akamkd/logs/MyMod.log` and the run log, which names a library the host could not load or that
 refused to start.

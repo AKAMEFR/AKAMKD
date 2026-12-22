@@ -1,11 +1,13 @@
 # Third-party notices
 
+AKAMKD is derived from [PengVIn](https://iris.radicle.network/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b). Historical modification notices below identify the project that made the original changes. Current package and source paths use the AKAMKD names.
+
 ## ViceHook
 
 Parts of `crates/akamkd-loader/src/route/downtown.rs` follow ViceHook's
 script-thread election and vehicle spawn implementation
 (<https://github.com/0x000NULL/vicehook>, MIT). ViceHook's core is not
-shipped or redistributed by PengVIn: users supply their own core and
+shipped or redistributed by AKAMKD: users supply their own core and
 plugins. The entry below covers the downtown route code adapted here.
 
 MIT License

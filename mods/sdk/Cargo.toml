@@ -1,5 +1,5 @@
 # The akamkd-mod tool: C++ projects that build into native mods for the mod host
-# (pengvin_mod_entry, ABI v1). It embeds the C header of crates/akamkd-mod, the C++ helpers in include/
+# (native ABI v1). It embeds the C header of crates/akamkd-mod, the C++ helpers in include/
 # and the templates in templates/. Run it with `cargo run --release -p akamkd-mod-sdk -- ...`.
 [package]
 name = "akamkd-mod-sdk"

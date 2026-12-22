@@ -26,7 +26,7 @@ use akamkd_core::paths;
 pub enum Form {
     /// A package folder `<mods>/<id>/` holding the library and `extras` from the mod's source
     /// folder. The loader takes the package's id from the folder's name, so the folder's switch
-    /// (`.pengvin/state.toml`) and data (`.pengvin/data/<id>/`) are keyed by it.
+    /// (`.akamkd/state.toml`) and data (`.akamkd/data/<id>/`) are keyed by it.
     Package { extras: &'static [&'static str] },
 }
 
@@ -816,14 +816,14 @@ mod tests {
         write(&adopt.join("libvillain_wear.so"), "built by the old installer");
         // Cheat Menu was switched on in the second folder only, Villain Wear nowhere.
         save_enabled_override(&checkout.other, "cheat-menu", true).unwrap();
-        write(&checkout.other.join(".pengvin/data/cheat-menu/settings.ini"), "kept\n");
+        write(&checkout.other.join(".akamkd/data/cheat-menu/settings.ini"), "kept\n");
 
         checkout.install(Some(&adopt));
 
         let package = checkout.other.join("cheat-menu");
         assert_eq!(read(&package.join("libcheat_menu.so")).as_deref(), Some("built by the old installer"));
         assert_eq!(read(&package.join("mod.toml")).as_deref(), Some("id\n"), "with its manifest from the checkout");
-        assert_eq!(read(&checkout.other.join(".pengvin/data/cheat-menu/settings.ini")).as_deref(), Some("kept\n"));
+        assert_eq!(read(&checkout.other.join(".akamkd/data/cheat-menu/settings.ini")).as_deref(), Some("kept\n"));
         assert!(!checkout.mods.join("cheat-menu").exists(), "switched off there");
         assert!(!checkout.other.join("villain-wear").exists(), "switched on nowhere");
         assert_eq!(checkout.kept("villain-wear").len(), 1, "kept for when it is switched on");
@@ -845,14 +845,14 @@ mod tests {
         checkout.install(Some(&adopt));
         assert!(checkout.mods.join("villain-wear/libvillain_wear.so").is_file());
         save_enabled_override(&checkout.mods, "villain-wear", false).unwrap();
-        write(&checkout.mods.join(".pengvin/data/villain-wear/looks.txt"), "mine\n");
+        write(&checkout.mods.join(".akamkd/data/villain-wear/looks.txt"), "mine\n");
         checkout.change("villain-wear");
 
         checkout.install(None);
 
         assert!(!checkout.mods.join("villain-wear").exists(), "built from other source");
         assert!(!spec("villain-wear").unwrap().present(&checkout.mods), "so the Mods page offers a new build");
-        assert_eq!(read(&checkout.mods.join(".pengvin/data/villain-wear/looks.txt")).as_deref(), Some("mine\n"));
+        assert_eq!(read(&checkout.mods.join(".akamkd/data/villain-wear/looks.txt")).as_deref(), Some("mine\n"));
         assert!(!akamkd_runtime::mods::switched_on(&checkout.mods, "villain-wear"));
         assert!(checkout.kept("villain-wear").is_empty(), "{:?}", checkout.kept("villain-wear"));
     }
@@ -962,7 +962,7 @@ mod tests {
         let old_package = checkout.mods.join(SPOTIFY);
         write(&old_package.join("mod.toml"), "name = 'Spotify Radio'\nauthor = 'Dot'\nlibrary = 'spotify-radio.so'\nenabled = false\n");
         write(&old_package.join("spotify-radio.so"), "previous build");
-        write(&checkout.mods.join(".pengvin/data/spotify-radio/settings.ini"), "keep");
+        write(&checkout.mods.join(".akamkd/data/spotify-radio/settings.ini"), "keep");
         save_enabled_override(&checkout.mods, SPOTIFY, false).unwrap();
         fs::remove_file(package.join("spotify-radio.so")).unwrap();
         checkout.install(None);
@@ -979,7 +979,7 @@ mod tests {
         checkout.install(None);
         assert!(!radio.present(&checkout.mods));
         assert!(!radio.present(&checkout.other));
-        assert_eq!(read(&checkout.mods.join(".pengvin/data/spotify-radio/settings.ini")).as_deref(), Some("keep"));
+        assert_eq!(read(&checkout.mods.join(".akamkd/data/spotify-radio/settings.ini")).as_deref(), Some("keep"));
         assert!(!radio.switched_on(&checkout.mods) && !radio.switched_on(&checkout.other));
 
         // A player-supplied manifest still overrides Spotify's offered build.
@@ -1198,8 +1198,8 @@ mod tests {
     fn building_a_mod_again_replaces_its_build_and_keeps_its_switch_and_data_unless_it_fails() {
         // (mod, switched on, the library a build replaces, a file of the player's in its data)
         let cases = [
-            ("cheat-menu", true, "cheat-menu/libcheat_menu.so", ".pengvin/data/cheat-menu/config.toml"),
-            ("cheat-menu", false, "cheat-menu/libcheat_menu.so", ".pengvin/data/cheat-menu/config.toml"),
+            ("cheat-menu", true, "cheat-menu/libcheat_menu.so", ".akamkd/data/cheat-menu/config.toml"),
+            ("cheat-menu", false, "cheat-menu/libcheat_menu.so", ".akamkd/data/cheat-menu/config.toml"),
         ];
         for (id, on, library, data) in cases {
             let checkout = Checkout::new(&[id]);

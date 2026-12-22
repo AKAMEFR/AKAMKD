@@ -45,7 +45,7 @@ inline akamkd_utf8_t utf8(const char *text) {
     return {reinterpret_cast<const uint8_t *>(text), strlen(text)};
 }
 
-// One line in the mod's log (.pengvin/logs/<mod id>.log). Any thread.
+// One line in the mod's log (.akamkd/logs/<mod id>.log). Any thread.
 inline void log(const char *line) {
     host->log(host->ctx, AKAMKD_LOG_INFO, utf8(line));
 }

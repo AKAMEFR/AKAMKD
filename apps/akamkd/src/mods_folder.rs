@@ -18,13 +18,13 @@ const MAX_MIGRATE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const VW_MIGRATED_MARKER: &str = ".migrated";
 
 /// One-time migration from pre-native-loader `main`:
-/// 0. Moves each mod's data from `<mods>/.data/<id>/` into `<mods>/.pengvin/data/<id>/`, leaving
+/// 0. Moves each mod's data from `<mods>/.data/<id>/` into `<mods>/.akamkd/data/<id>/`, leaving
 ///    behind what the new folder already has.
 /// 1. Copies user-written Villain Wear files (saved looks, settings, eye colours, `vicky-swap.ini`,
 ///    material overrides, character exports) once from a custom `title.villain_wear_dir` and/or
-///    `<saves>/villain-wear/` into `<mods>/.pengvin/data/villain-wear/` without overwriting
+///    `<saves>/villain-wear/` into `<mods>/.akamkd/data/villain-wear/` without overwriting
 ///    anything already present, recording `.migrated` so later deletions stay deleted.
-/// 2. When `<mods>/.pengvin/state.toml` does not exist yet and legacy signals are present,
+/// 2. When `<mods>/.akamkd/state.toml` does not exist yet and legacy signals are present,
 ///    seeds it once with every library/package `main` would have loaded switched on plus
 ///    `villain-wear` / `cheat-menu` from the retired settings.
 /// 3. With more than one Kerosene switched on, keeps one and switches the others off: the
@@ -47,8 +47,8 @@ pub fn migrate_legacy_setup(
     let has_legacy_saves = game_configured && legacy_saves_vw.is_dir();
     let custom_vw = prefs.villain_wear_dir.as_deref().filter(|p| p.is_dir());
 
-    // 1. Copy missing Villain Wear user-written files once into `.pengvin/data/villain-wear/`.
-    let target_vw = mods_root.join(".pengvin/data/villain-wear");
+    // 1. Copy missing Villain Wear user-written files once into `.akamkd/data/villain-wear/`.
+    let target_vw = akamkd_runtime::mods::packages::state_dir(mods_root).join("data/villain-wear");
     let vw_marker = target_vw.join(VW_MIGRATED_MARKER);
     if (custom_vw.is_some() || has_legacy_saves) && vw_marker.symlink_metadata().is_err() {
         // Both run, so one that fails still lets the other copy what it can; the marker waits
@@ -81,7 +81,7 @@ fn seed_state(
     game_configured: bool,
     prefs: &crate::settings::LegacyModPrefs,
 ) {
-    // 2. Seed `.pengvin/state.toml` once if upgrading from main.
+    // 2. Seed `.akamkd/state.toml` once if upgrading from main.
     let vw_on = match prefs.villain_wear {
         Some(explicit) => explicit,
         None => has_legacy_saves || (game_configured && prefs.config_found),
@@ -102,8 +102,9 @@ fn move_old_data(mods_root: &Path) {
     if !is_folder(&old) {
         return;
     }
-    let new = mods_root.join(".pengvin/data");
-    if std::fs::create_dir_all(&new).is_err() || !is_folder(&mods_root.join(".pengvin")) || !is_folder(&new) {
+    let state_dir = akamkd_runtime::mods::packages::state_dir(mods_root);
+    let new = state_dir.join("data");
+    if std::fs::create_dir_all(&new).is_err() || !is_folder(&state_dir) || !is_folder(&new) {
         return;
     }
     for entry in std::fs::read_dir(&old).into_iter().flatten().flatten() {
@@ -260,7 +261,7 @@ mod tests {
         fs::write(custom_vw.join("vicky-swap.ini"), "slot=1").unwrap();
 
         // Pre-existing file in new data dir must never be overwritten
-        let new_vw = mods.join(".pengvin/data/villain-wear");
+        let new_vw = mods.join(".akamkd/data/villain-wear");
         fs::create_dir_all(&new_vw).unwrap();
         fs::write(new_vw.join("villain-wear-mat-colours.txt"), "already-migrated").unwrap();
 
@@ -293,13 +294,13 @@ mod tests {
             fs::read_to_string(new_vw.join("villain-wear-characters/hero.txt")).unwrap(),
             "char"
         );
-        // Asset pack and logs are NOT duplicated into .pengvin/data/villain-wear.
+        // Asset pack and logs are NOT duplicated into .akamkd/data/villain-wear.
         assert!(!new_vw.join("villain-wear-styles.tsv").exists());
         assert!(!new_vw.join("villain-wear-meshpatch").exists());
         assert!(!new_vw.join("villain-wear.log").exists());
 
         // state.toml seeded with all active mods + the retired settings' switches
-        let state = fs::read_to_string(mods.join(".pengvin/state.toml")).unwrap();
+        let state = fs::read_to_string(mods.join(".akamkd/state.toml")).unwrap();
         assert!(state.contains("Kerosene = true"), "{state}");
         assert!(state.contains("villain_fps = true"), "{state}");
         assert!(state.contains("NSFWear = true"), "{state}");
@@ -325,7 +326,7 @@ mod tests {
         fs::create_dir_all(legacy_vw.join("villain-wear-characters")).unwrap();
         fs::write(legacy_vw.join("villain-wear-looks-lucia.txt"), "looks").unwrap();
         fs::write(legacy_vw.join("villain-wear-characters/hero.txt"), "char").unwrap();
-        let new_vw = mods.join(".pengvin/data/villain-wear");
+        let new_vw = mods.join(".akamkd/data/villain-wear");
         // A file where the characters' folder goes: that copy fails.
         fs::create_dir_all(&new_vw).unwrap();
         fs::write(new_vw.join("villain-wear-characters"), "in the way").unwrap();
@@ -356,6 +357,6 @@ mod tests {
             false,
             &crate::settings::LegacyModPrefs::default(),
         );
-        assert!(!mods.join(".pengvin/state.toml").exists());
+        assert!(!mods.join(".akamkd/state.toml").exists());
     }
 }

@@ -26,7 +26,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
-const STATE_DIR: &str = ".pengvin";
+/// Fresh roots use AKAMKD. Do not copy, move or split an existing settings directory.
+pub fn state_dir(root: &Path) -> PathBuf {
+    let current = root.join(".akamkd");
+    if current.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        let legacy = root.join(".pengvin");
+        if legacy.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+            return legacy;
+        }
+    }
+    current
+}
 const STATE_FILE: &str = "state.toml";
 
 static ATOMIC_TMP_NONCE: AtomicU64 = AtomicU64::new(0);
@@ -155,7 +165,7 @@ struct StateFile {
     enabled: BTreeMap<String, bool>,
 }
 
-/// Returns whether `mod_id` is safe to use as a single path segment under `.pengvin/`.
+/// Returns whether `mod_id` is safe to use as a single path segment under `.akamkd/`.
 pub(crate) fn is_valid_mod_id(mod_id: &str) -> bool {
     if mod_id.is_empty() || mod_id.starts_with('.') || mod_id == ".." {
         return false;
@@ -221,7 +231,7 @@ pub(crate) fn write_file_atomic(path: &Path, contents: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Scans `<root>` (one level deep, skipping `.`-prefixed entries), applies `.pengvin/state.toml`
+/// Scans `<root>` (one level deep, skipping `.`-prefixed entries), applies `.akamkd/state.toml`
 /// overrides, validates manifests/symlinks/duplicates, and resolves dependencies topologically
 /// while isolating faults to affected mods.
 pub fn discover(root: &Path) -> PackagePlan {
@@ -284,7 +294,7 @@ fn scan(root: &Path, entries: &[fs::DirEntry], state: &StateFile) -> PackagePlan
     PackagePlan { all, load_order }
 }
 
-/// Persists an enabled/disabled override for `mod_id` into `<root>/.pengvin/state.toml` atomically.
+/// Persists an enabled/disabled override for `mod_id` into `<root>/.akamkd/state.toml` atomically.
 pub fn save_enabled_override(root: &Path, mod_id: &str, enabled: bool) -> Result<()> {
     ensure!(is_valid_mod_id(mod_id), "invalid mod id '{mod_id}'");
     let _lock = StateFile::lock(root)?;
@@ -293,14 +303,14 @@ pub fn save_enabled_override(root: &Path, mod_id: &str, enabled: bool) -> Result
     state.save(root)
 }
 
-/// Whether `<root>/.pengvin/state.toml` switches `mod_id` on, whether or not the mod is in `<root>`.
+/// Whether `<root>/.akamkd/state.toml` switches `mod_id` on, whether or not the mod is in `<root>`.
 pub fn switched_on(root: &Path, mod_id: &str) -> bool {
     load_state(root).enabled.get(mod_id).copied().unwrap_or(false)
 }
 
 impl StateFile {
     fn lock(root: &Path) -> Result<fs::File> {
-        let dir = root.join(STATE_DIR);
+        let dir = state_dir(root);
         fs::create_dir_all(&dir)?;
         let lock = fs::File::open(dir)?;
         lock.lock()?;
@@ -308,7 +318,7 @@ impl StateFile {
     }
 
     fn save(&self, root: &Path) -> Result<()> {
-        let text = toml::to_string_pretty(self).context("serializing .pengvin/state.toml")?;
+        let text = toml::to_string_pretty(self).context("serializing .akamkd/state.toml")?;
         write_file_atomic(&state_file_path(root), text.as_bytes())
     }
 }
@@ -389,7 +399,7 @@ fn manifest_table_name(table: &toml::Table) -> Option<String> {
 }
 
 /// Scans `root` for the launcher's Mods page: packaged native mods (`<id>/mod.toml`), loose `.so`
-/// libraries (controlled via `.pengvin/state.toml`), disabled loose `.so.disabled` files, and mods
+/// libraries (controlled via `.akamkd/state.toml`), disabled loose `.so.disabled` files, and mods
 /// made for Windows (`.asi`/`.dll`, loose or in a folder), which never load. Never loads any library.
 pub fn inventory(root: &Path) -> Result<Vec<ModFile>> {
     let entries = fs::read_dir(root).and_then(|rd| rd.collect::<std::io::Result<Vec<_>>>())
@@ -458,7 +468,7 @@ fn holds_windows_library(dir: &Path, depth: usize) -> bool {
     })
 }
 
-/// Returns the non-creating data directory path `<root>/.pengvin/data/<mod-id>` for `library`
+/// Returns the non-creating data directory path `<root>/.akamkd/data/<mod-id>` for `library`
 /// inside `root` (handling both `<id>/<lib.so>` packages and loose `<name>.so[.disabled]` files).
 pub fn data_dir(root: &Path, library: &Path) -> Option<PathBuf> {
     let rel = library.strip_prefix(root).ok()?;
@@ -475,29 +485,29 @@ pub fn data_dir(root: &Path, library: &Path) -> Option<PathBuf> {
             .or_else(|| first.strip_suffix(NATIVE_LIB_SUFFIX))
             .unwrap_or(first)
     };
-    is_valid_mod_id(mod_id).then(|| root.join(STATE_DIR).join("data").join(mod_id))
+    is_valid_mod_id(mod_id).then(|| state_dir(root).join("data").join(mod_id))
 }
 
-/// Returns `<root>/.pengvin/data/<mod-id>/`, creating the directory if needed.
+/// Returns `<root>/.akamkd/data/<mod-id>/`, creating the directory if needed.
 pub(crate) fn mod_data_dir(root: &Path, mod_id: &str) -> Result<PathBuf> {
     ensure!(is_valid_mod_id(mod_id), "invalid mod id '{mod_id}'");
-    let dir = root.join(STATE_DIR).join("data").join(mod_id);
+    let dir = state_dir(root).join("data").join(mod_id);
     fs::create_dir_all(&dir)
         .with_context(|| format!("creating mod data directory {}", dir.display()))?;
     Ok(dir)
 }
 
-/// Returns `<root>/.pengvin/logs/<mod-id>.log`, creating the logs parent directory if needed.
+/// Returns `<root>/.akamkd/logs/<mod-id>.log`, creating the logs parent directory if needed.
 pub(crate) fn mod_log_path(root: &Path, mod_id: &str) -> Result<PathBuf> {
     ensure!(is_valid_mod_id(mod_id), "invalid mod id '{mod_id}'");
-    let logs_dir = root.join(STATE_DIR).join("logs");
+    let logs_dir = state_dir(root).join("logs");
     fs::create_dir_all(&logs_dir)
         .with_context(|| format!("creating mod logs directory {}", logs_dir.display()))?;
     Ok(logs_dir.join(format!("{mod_id}.log")))
 }
 
 fn state_file_path(root: &Path) -> PathBuf {
-    root.join(STATE_DIR).join(STATE_FILE)
+    state_dir(root).join(STATE_FILE)
 }
 
 fn load_state(root: &Path) -> StateFile {
@@ -984,7 +994,7 @@ mod tests {
         assert!(find_mod(&overridden, "default-off").enabled);
 
         // Corrupted state.toml falls back to manifest defaults without crashing or overwriting.
-        let state_path = root.join(".pengvin").join("state.toml");
+        let state_path = root.join(".akamkd").join("state.toml");
         let corrupt = "[[[ not valid toml";
         fs::write(&state_path, corrupt).unwrap();
 
@@ -1092,11 +1102,11 @@ mod tests {
         let root = tmp.path();
 
         let data = mod_data_dir(root, "example-mod").unwrap();
-        assert_eq!(data, root.join(".pengvin/data/example-mod"));
+        assert_eq!(data, root.join(".akamkd/data/example-mod"));
         assert!(data.is_dir());
 
         let log = mod_log_path(root, "example-mod").unwrap();
-        assert_eq!(log, root.join(".pengvin/logs/example-mod.log"));
+        assert_eq!(log, root.join(".akamkd/logs/example-mod.log"));
         assert!(log.parent().unwrap().is_dir());
 
         for bad_id in ["", ".", "..", ".hidden", "../escape", "a/b", "a\\b", "a\0b"] {
@@ -1141,7 +1151,7 @@ mod tests {
         assert_eq!(found.library, Some(dir.join("libcheat_menu.so")));
         assert_eq!(
             data_dir(&root, &dir.join("libcheat_menu.so")),
-            Some(root.join(".pengvin/data/cheat-menu"))
+            Some(root.join(".akamkd/data/cheat-menu"))
         );
 
         save_enabled_override(&root, "cheat-menu", false).unwrap();

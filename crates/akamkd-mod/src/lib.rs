@@ -171,7 +171,7 @@ pub struct HostApi {
     pub title_timestamp: u32,
     /// Stable mod identifier (directory name or loose `.so` stem).
     pub mod_id: Utf8,
-    /// Persistent mod-owned data directory under `<title.mods>/.pengvin/data/<mod-id>/`.
+    /// Persistent mod-owned data directory under `<title.mods>/.akamkd/data/<mod-id>/`.
     pub data_dir: Utf8,
     /// Opaque host context for `log` and `toast`.
     pub ctx: usize,

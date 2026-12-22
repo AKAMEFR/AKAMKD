@@ -39,7 +39,7 @@ Each mod is either a package folder containing `mod.toml` + its `.so`, or a loos
 │   ├── README.md                  # optional: shown on the Mods page
 │   └── images/                    # optional: PNG or JPEG pictures shown beside the README
 ├── quick-test.so                  # optional loose .so (mod id = "quick-test")
-└── .pengvin/                      # created and managed automatically by AKAMKD
+└── .akamkd/                      # created and managed automatically by AKAMKD
     ├── state.toml                 # enabled/disabled overrides per mod
     ├── hotkeys.toml               # per-action hotkey rebinds
     ├── config/
@@ -50,16 +50,16 @@ Each mod is either a package folder containing `mod.toml` + its `.so`, or a loos
         └── <mod-id>.log           # asynchronous per-mod log output
 ```
 
-A package's `README.md` is shown under its settings on the Mods page, with the pictures in its `images/` folder (up to six, in file-name order) beside it. A loose `.so` keeps both in its data folder, `.pengvin/data/<mod-id>/`, or its README beside itself as `<mod-id>.md`, which shows no pictures. See [Icon, README and pictures](#icon-readme-and-pictures).
+A package's `README.md` is shown under its settings on the Mods page, with the pictures in its `images/` folder (up to six, in file-name order) beside it. A loose `.so` keeps both in its data folder, `.akamkd/data/<mod-id>/`, or its README beside itself as `<mod-id>.md`, which shows no pictures. See [Icon, README and pictures](#icon-readme-and-pictures).
 
-Dot-prefixed entries (such as `.pengvin/`) are skipped during discovery. Symlinked package directories and libraries resolving outside their package folder are rejected. A failing manifest, missing dependency, failed `dlopen`, or refused init is isolated to that mod (and its dependents) and shown in the Launcher's **Mods** tab (and logs) without stopping other mods.
+Dot-prefixed entries (such as `.akamkd/`) are skipped during discovery. Symlinked package directories and libraries resolving outside their package folder are rejected. A failing manifest, missing dependency, failed `dlopen`, or refused init is isolated to that mod (and its dependents) and shown in the Launcher's **Mods** tab (and logs) without stopping other mods.
 
 ### 3. Managing Mods, Settings, and Hotkeys
 
-- **Enable / disable mods (AKAMKD Launcher → Mods):** Pick the mods folder, inspect every discovered mod (name, version, author, description, dependencies, and status), and toggle mods on or off. Newly discovered mods start disabled by default; toggles save to `.pengvin/state.toml` and take effect on the next launch.
+- **Enable / disable mods (AKAMKD Launcher → Mods):** Pick the mods folder, inspect every discovered mod (name, version, author, description, dependencies, and status), and toggle mods on or off. Newly discovered mods start disabled by default; toggles save to `.akamkd/state.toml` and take effect on the next launch.
 - **Live settings and hotkeys (Pause → Settings → AKAMKD → Mods):** When `title.mods` is configured and mods are discovered, AKAMKD adds a native **Mods** tab inside the title's **Settings → AKAMKD** menu, grouping each mod's hotkeys and typed settings (`bool`, `int`, `float`, `choice`, `button`) under its own section:
-  - **Hotkeys:** Shows each registered action with its current keyboard and gamepad bindings. Any binding shared by two or more actions is flagged with `[Conflict]`; all conflicting actions still fire until rebound. Select a hotkey row to capture a new key combo or gamepad chord (`Esc` cancels, `Backspace` clears), persisted to `.pengvin/hotkeys.toml`.
-  - **Settings:** Edit typed settings live, persisted immediately to `.pengvin/config/<mod-id>.toml`. Use the native restore-default actions to reset the focused setting/hotkey or the whole **Mods** tab.
+  - **Hotkeys:** Shows each registered action with its current keyboard and gamepad bindings. Any binding shared by two or more actions is flagged with `[Conflict]`; all conflicting actions still fire until rebound. Select a hotkey row to capture a new key combo or gamepad chord (`Esc` cancels, `Backspace` clears), persisted to `.akamkd/hotkeys.toml`.
+  - **Settings:** Edit typed settings live, persisted immediately to `.akamkd/config/<mod-id>.toml`. Use the native restore-default actions to reset the focused setting/hotkey or the whole **Mods** tab.
 
 ---
 
@@ -80,7 +80,7 @@ author = "Author"                # optional
 description = "One-line summary."# optional
 library = "libexample_mod.so"    # required: plain filename ending in .so in this folder
 requires = ["other-mod"]         # optional: dependency mod-ids loaded first
-enabled = false                  # optional; default false (overridden by .pengvin/state.toml)
+enabled = false                  # optional; default false (overridden by .akamkd/state.toml)
 abi = "1.4"                      # optional: the mod interface it needs (ABI_MINOR in akamkd-mod)
 ```
 

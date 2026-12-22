@@ -181,14 +181,14 @@ pub(crate) fn stopping() -> bool {
 }
 
 /// Derives `<mods_root>` when `data_dir` follows the native loader layout
-/// `<mods_root>/.pengvin/data/<mod-id>`.
+/// `<mods_root>/.akamkd/data/<mod-id>`.
 pub(crate) fn mods_root_from_data_dir(data_dir: &Path) -> Option<&Path> {
     let data_parent = data_dir.parent()?;
     if data_parent.file_name().and_then(|n| n.to_str()) != Some("data") {
         return None;
     }
     let state_parent = data_parent.parent()?;
-    if state_parent.file_name().and_then(|n| n.to_str()) != Some(".pengvin") {
+    if !matches!(state_parent.file_name().and_then(|n| n.to_str()), Some(".akamkd" | ".pengvin")) {
         return None;
     }
     state_parent.parent().filter(|p| !p.as_os_str().is_empty())
@@ -201,7 +201,7 @@ fn legacy_saves_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
-    Some(base.join("AKAMKD/saves/villain-wear"))
+    Some(base.join("PengVIn/saves/villain-wear"))
 }
 
 /// Resolves where the optional two-part asset pack (`villain-wear-styles.tsv` and
@@ -904,7 +904,7 @@ mod builtin_swap_tests {
             crate::mem::tick_ms()
         ));
         let mods_root = base.join("mods");
-        let data_dir = mods_root.join(".pengvin/data/villain-wear");
+        let data_dir = mods_root.join(".akamkd/data/villain-wear");
         let mod_dir = base.join("installed/mods/villain-wear");
         let assets_dir = mods_root.join("villain-wear-assets");
         let legacy_dir = base.join("legacy-saves/villain-wear");

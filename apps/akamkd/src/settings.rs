@@ -1771,7 +1771,7 @@ pub fn written() -> Option<&'static Written> {
 }
 
 /// Retired pre-native-loader mod preferences read from the raw config file/profile for
-/// one-time migration into `.pengvin/state.toml` and Villain Wear's data folder.
+/// one-time migration into `.akamkd/state.toml` and Villain Wear's data folder.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct LegacyModPrefs {
     pub villain_wear: Option<bool>,

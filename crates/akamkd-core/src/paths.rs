@@ -20,11 +20,15 @@ fn xdg(variable: &str, fallback: &str) -> PathBuf {
     let override_dir = std::env::var_os(variable)
         .map(PathBuf::from)
         .filter(|base| base.is_absolute());
+    let legacy_root = override_dir.clone().unwrap_or_else(|| home().join(fallback));
+    let legacy = legacy_root.join("PengVIn");
     #[cfg(not(windows))]
-    return override_dir.unwrap_or_else(|| home().join(fallback)).join(NAME);
+    {
+        let current = legacy_root.join(NAME);
+        if !current.exists() && legacy.is_dir() { legacy } else { current }
+    }
     #[cfg(windows)]
     {
-        let legacy = override_dir.clone().unwrap_or_else(|| home().join(fallback)).join("PengVIn");
         let current = if let Some(dir) = override_dir {
             dir.join(NAME)
         } else {

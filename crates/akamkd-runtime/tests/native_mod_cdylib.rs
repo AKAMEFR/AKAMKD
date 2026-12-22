@@ -62,7 +62,7 @@ fn loads_real_example_mod_cdylib_end_to_end() {
     std::fs::copy(example_src.join("mod.toml"), ex_pkg.join("mod.toml")).unwrap();
     std::fs::copy(&example_so, ex_pkg.join("libexample_mod.so")).unwrap();
 
-    // Mods start disabled by default until enabled in `.pengvin/state.toml`.
+    // Mods start disabled by default until enabled in `.akamkd/state.toml`.
     // SAFETY: `mods_dir` contains only the freshly built `example-mod` ABI v1 cdylib.
     let disabled_runtime = unsafe { load_offline(mods_dir.path(), HostServices::noop()) }.unwrap();
     assert!(
@@ -114,7 +114,7 @@ fn loads_real_example_mod_cdylib_end_to_end() {
     let saved = std::fs::read_to_string(
         mods_dir
             .path()
-            .join(".pengvin/config/example-mod.toml"),
+            .join(".akamkd/config/example-mod.toml"),
     )
     .unwrap();
     assert!(
@@ -182,7 +182,7 @@ fn loads_real_example_mod_cdylib_end_to_end() {
     let ex_log = std::fs::read_to_string(
         mods_dir
             .path()
-            .join(".pengvin/logs/example-mod.log"),
+            .join(".akamkd/logs/example-mod.log"),
     )
     .unwrap();
     assert!(ex_log.contains("example-mod initialized"), "log:\n{ex_log}");
@@ -213,7 +213,7 @@ fn loads_cheat_menu_and_villain_wear_cdylibs_end_to_end() {
         std::fs::copy(so, pkg.join(lib_name)).unwrap();
     }
 
-    // Both mods must start disabled by default until enabled via `.pengvin/state.toml`.
+    // Both mods must start disabled by default until enabled via `.akamkd/state.toml`.
     // SAFETY: `mods_dir` contains only the freshly built ABI v1.1 cdylibs.
     let disabled_runtime = unsafe { load_offline(mods_dir.path(), HostServices::noop()) }.unwrap();
     assert!(

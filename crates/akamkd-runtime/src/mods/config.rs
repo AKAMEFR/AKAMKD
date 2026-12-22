@@ -1,4 +1,4 @@
-//! Host-managed typed mod configuration registry with atomic `.pengvin/config/<mod-id>.toml`
+//! Host-managed typed mod configuration registry with atomic `.akamkd/config/<mod-id>.toml`
 //! persistence and script-thread callback dispatch.
 
 use std::collections::{BTreeSet, HashMap};
@@ -241,11 +241,11 @@ pub(crate) struct ConfigRegistry {
 }
 
 impl ConfigRegistry {
-    /// Creates a registry backed by `<root>/.pengvin/config/<mod-id>.toml`.
+    /// Creates a registry backed by `<root>/.akamkd/config/<mod-id>.toml`.
     pub(crate) fn new(root: &Path) -> Self {
         Self {
             state: Mutex::new(ConfigState {
-                config_dir: root.join(".pengvin").join("config"),
+                config_dir: super::packages::state_dir(root).join("config"),
                 sealed: false,
                 next_id: 1,
                 entries: Vec::new(),
@@ -769,7 +769,7 @@ mod tests {
     #[test]
     fn persisted_values_clamp_ranges_reset_oob_choice_and_handle_corrupt_toml() {
         let tmp = tempfile::tempdir().unwrap();
-        let cfg_dir = tmp.path().join(".pengvin/config");
+        let cfg_dir = tmp.path().join(".akamkd/config");
         fs::create_dir_all(&cfg_dir).unwrap();
 
         fs::write(
@@ -893,7 +893,7 @@ valid_choice = 2
     }
 
     fn load_settings(root: &Path, id: &str) -> toml::Table {
-        let path = root.join(".pengvin/config").join(format!("{id}.toml"));
+        let path = root.join(".akamkd/config").join(format!("{id}.toml"));
         toml::from_str(&fs::read_to_string(path).unwrap()).unwrap()
     }
 

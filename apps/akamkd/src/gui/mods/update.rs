@@ -196,7 +196,7 @@ mod tests {
         // Kerosene 0.12.0 as AKAMKD built it before Kerosene moved to the community mods, with the
         // player's settings: nothing updates it now.
         write(&root.join("Kerosene.so"), library_at("Kerosene", "ACDevkit", "0.12.0-alpha"));
-        write(&root.join(".pengvin/data/Kerosene/settings.ini"), "language=fr-FR\n");
+        write(&root.join(".akamkd/data/Kerosene/settings.ini"), "language=fr-FR\n");
         // Cheat Menu 0.1.0 as AKAMKD built it, and a Villain Wear 0.1.0 a player built.
         for (id, library, ours) in [("cheat-menu", "libcheat_menu.so", true), ("villain-wear", "libvillain_wear.so", false)] {
             write(&root.join(id).join("mod.toml"), format!("name = '{id}'\nversion = '0.1.0'\nlibrary = '{library}'\n"));
@@ -241,7 +241,7 @@ mod tests {
                 assert!(!app.mods_ui().get_chosen().update.is_empty(), "the chosen {first} says so too");
             }
         }
-        assert_eq!(fs::read_to_string(root.join(".pengvin/data/Kerosene/settings.ini")).unwrap(), "language=fr-FR\n");
+        assert_eq!(fs::read_to_string(root.join(".akamkd/data/Kerosene/settings.ini")).unwrap(), "language=fr-FR\n");
     }
 
     #[test]

@@ -49,7 +49,7 @@ pub(super) struct Entry {
     pub kerosene: Option<super::kerosene::Settings>,
     /// Where its README is, when it has one.
     pub readme: Option<PathBuf>,
-    /// The folder a package keeps its files in, `.pengvin/data/<id>`.
+    /// The folder a package keeps its files in, `.akamkd/data/<id>`.
     pub data: Option<PathBuf>,
     /// Its programs may use the network.
     pub network: bool,
@@ -148,7 +148,7 @@ fn inspect(file: File, path: &Path) -> Result<(&'static str, Metadata)> {
 }
 
 // The loader ignores a .disabled suffix for loose native files. Packaged libraries
-// stay at their manifest paths and toggle via `.pengvin/state.toml`.
+// stay at their manifest paths and toggle via `.akamkd/state.toml`.
 pub(super) fn other_name(path: &Path, enabled: bool) -> Result<PathBuf> {
     let _file = path.file_name().and_then(|s| s.to_str()).context("Invalid file name.")?;
     ensure!(native(path), "Expected a native mod library (.dll or .so).");
@@ -463,7 +463,7 @@ mod tests {
         let names: Vec<_> = std::fs::read_dir(root)
             .unwrap()
             .map(|e| e.unwrap().file_name())
-            .filter(|n| n != ".pengvin")
+            .filter(|n| n != ".akamkd")
             .collect();
         assert_eq!(names, ["Tool.so.disabled"]);
     }
