@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod imp {
 use anyhow::{Context, Result, ensure};
 use linux_raw_sys::landlock::*;
 use std::{
@@ -95,5 +97,15 @@ pub fn restrict(root: &Path) -> Result<()> {
     }
     checked(unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } as libc::c_long)?;
     checked(unsafe { libc::syscall(libc::SYS_landlock_restrict_self, rules.as_raw_fd(), 0) })?;
+    Ok(())
+}
+
+}
+
+#[cfg(unix)]
+pub use imp::restrict;
+
+#[cfg(not(unix))]
+pub fn restrict(_root: &std::path::Path) -> anyhow::Result<()> {
     Ok(())
 }

@@ -1,8 +1,9 @@
 use crate::{evidence::route_reason, executor::supervised};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
 use std::{
-    os::unix::process::ExitStatusExt,
     path::Path,
     process::{ExitStatus, Stdio},
     time::Duration,
@@ -196,7 +197,10 @@ pub async fn run(
         .await
         .map_err(|error| {
             let status = error.downcast_ref::<ExitStatus>();
+            #[cfg(unix)]
             let signal = status.and_then(ExitStatusExt::signal);
+            #[cfg(not(unix))]
+            let signal: Option<i32> = None;
             let reason = if status.is_none() || signal.is_some() {
                 error.to_string()
             } else {

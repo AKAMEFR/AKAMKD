@@ -13,10 +13,11 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use pengvin_core::measurement::{Event, Progress as Shaders, Readings};
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     fs::{self, File, OpenOptions},
     io::Read,
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -250,13 +251,18 @@ fn check_pass(result: &mut Execution, exp: &Experiment, pass: usize) -> Result<(
 }
 
 pub(crate) fn regular(path: &Path, limit: u64) -> Result<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let file = opts.open(path)?;
     let m = file.metadata()?;
+    #[cfg(unix)]
+    let single_link = m.nlink() == 1;
+    #[cfg(not(unix))]
+    let single_link = true;
     ensure!(
-        m.is_file() && m.nlink() == 1 && m.len() <= limit,
+        m.is_file() && single_link && m.len() <= limit,
         "invalid output file"
     );
     Ok(file)
@@ -285,6 +291,7 @@ async fn cancellable<T>(
     }
 }
 
+#[cfg(unix)]
 fn build_size(root: &Path) -> Result<()> {
     fn scan(dir: File, budget: &mut u64, entries: &mut usize, depth: usize) -> Result<()> {
         ensure!(depth < 96, "build directory too deep");
@@ -315,6 +322,30 @@ fn build_size(root: &Path) -> Result<()> {
         Ok(())
     }
     scan(File::open(root)?, &mut (16 << 30), &mut 500_000, 0)
+}
+
+#[cfg(not(unix))]
+fn build_size(root: &Path) -> Result<()> {
+    fn scan(dir: &Path, budget: &mut u64, entries: &mut usize, depth: usize) -> Result<()> {
+        ensure!(depth < 96, "build directory too deep");
+        for item in fs::read_dir(dir)? {
+            let item = item?;
+            let md = match item.metadata() {
+                Ok(m) => m,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+            };
+            *entries = entries.checked_sub(1).context("too many build files")?;
+            *budget = budget
+                .checked_sub(md.len())
+                .context("build exceeded 16 GiB")?;
+            if md.is_dir() {
+                scan(&item.path(), budget, entries, depth + 1)?;
+            }
+        }
+        Ok(())
+    }
+    scan(root, &mut (16 << 30), &mut 500_000, 0)
 }
 
 async fn disk_limit(root: Option<&Path>) -> Result<()> {
@@ -552,6 +583,7 @@ impl Executor {
         ensure!(build.revision == *content, "snapshot identity mismatch");
         let staged = tempfile::tempdir_in(&folder)?;
         fs::copy(&build.binary, staged.path().join("pengvin"))?;
+        #[cfg(unix)]
         fs::set_permissions(
             staged.path().join("pengvin"),
             fs::Permissions::from_mode(0o500),
@@ -1310,6 +1342,7 @@ impl<'a> Runner<'a> {
         };
         let result = supervised(&mut child, cancel, Duration::from_secs(seconds), None, capture).await;
         let scratch = work.join("scratch/work");
+        #[cfg(unix)]
         if scratch.is_dir() {
             fs::set_permissions(scratch, fs::Permissions::from_mode(0o700))?;
         }

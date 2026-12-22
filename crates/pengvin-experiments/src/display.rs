@@ -1,4 +1,9 @@
+#[cfg(unix)]
 mod relay;
+
+#[cfg(unix)]
+mod imp {
+    use super::relay;
 use anyhow::{Context, Result};
 use std::{
     os::{
@@ -96,5 +101,22 @@ impl Display {
 impl Drop for Display {
     fn drop(&mut self) {
         self.relay.abort();
+    }
+}
+
+}
+
+#[cfg(unix)]
+pub use imp::Display;
+
+#[cfg(not(unix))]
+pub struct Display {
+    pub relay_socket: std::path::PathBuf,
+}
+
+#[cfg(not(unix))]
+impl Display {
+    pub fn open() -> anyhow::Result<Self> {
+        anyhow::bail!("Experiments display isolation requires Wayland on Linux.")
     }
 }

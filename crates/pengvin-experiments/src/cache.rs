@@ -33,13 +33,18 @@ fn directory(path: &Path) -> bool {
 }
 
 fn bytes(path: &Path) -> u64 {
+    #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
     let mut pending = vec![path.to_path_buf()];
     let mut size = 0u64;
     while let Some(dir) = pending.pop() {
         for item in fs::read_dir(dir).into_iter().flatten().flatten() {
             let Ok(m) = item.metadata() else { continue };
-            size = size.saturating_add(m.blocks().saturating_mul(512));
+            #[cfg(unix)]
+            let entry_bytes = m.blocks().saturating_mul(512);
+            #[cfg(not(unix))]
+            let entry_bytes = m.len();
+            size = size.saturating_add(entry_bytes);
             if m.is_dir() {
                 pending.push(item.path());
             }
@@ -147,6 +152,7 @@ fn import(
     cancel: &tokio::sync::watch::Receiver<bool>,
 ) -> Result<()> {
     use std::io::Read;
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
     let title = destination.join("PengVIn");
     let markers = stamps(source);
@@ -223,11 +229,11 @@ fn import(
             if !wanted {
                 continue;
             }
-            let Ok(file) = File::options()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-                .open(entry.path())
-            else {
+            let mut opts = File::options();
+            opts.read(true);
+            #[cfg(unix)]
+            opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            let Ok(file) = opts.open(entry.path()) else {
                 complete = false;
                 continue;
             };

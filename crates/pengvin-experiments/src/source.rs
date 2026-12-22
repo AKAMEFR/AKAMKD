@@ -3,11 +3,12 @@ use crate::{
     storage,
 };
 use anyhow::{Context, Result, ensure};
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use std::{
     collections::HashMap,
     fs,
     io::Write,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -93,9 +94,11 @@ async fn releases(refresh: bool) -> Vec<(PathBuf, String)> {
         return Vec::new();
     };
     let mut fields = output.stdout.split(|&byte| byte == 0);
-    let repo = Path::new(std::ffi::OsStr::from_bytes(
-        fields.next().unwrap_or_default(),
-    ));
+    let raw_repo = fields.next().unwrap_or_default();
+    #[cfg(unix)]
+    let repo = Path::new(std::ffi::OsStr::from_bytes(raw_repo));
+    #[cfg(not(unix))]
+    let repo = Path::new(std::str::from_utf8(raw_repo).unwrap_or_default());
     if !output.status.success() || !repo.is_absolute() {
         return Vec::new();
     }
@@ -447,6 +450,7 @@ pub fn preview(delta: &Delta, bytes: &[u8]) -> Result<String> {
 
 pub fn verify(folder: &Path, expected: &str) -> Result<()> {
     use sha1::{Digest, Sha1};
+    #[cfg(unix)]
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let mut dirs = vec![folder.to_owned()];
     let mut files = std::collections::BTreeMap::new();
@@ -467,12 +471,16 @@ pub fn verify(folder: &Path, expected: &str) -> Result<()> {
             }
             ensure!(kind.is_file(), "invalid snapshot entry");
             let meta = entry.metadata()?;
+            #[cfg(unix)]
             ensure!(meta.nlink() == 1, "invalid source file");
+            #[cfg(unix)]
             let mode = if meta.permissions().mode() & 0o100 != 0 {
                 "100755"
             } else {
                 "100644"
             };
+            #[cfg(not(unix))]
+            let mode = "100644";
             let mut blob = Sha1::new();
             blob.update(format!("blob {}\0", meta.len()));
             std::io::copy(&mut fs::File::open(&path)?, &mut blob)?;

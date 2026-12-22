@@ -1270,14 +1270,17 @@ async fn run(
     mut input: mpsc::UnboundedReceiver<Command>,
     emit: Emit,
 ) -> Result<()> {
-    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
-    let changes = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
-    inotify::add_watch(
-        &changes,
-        pengvin_link::Access::experiments()?,
-        WatchFlags::DELETE_SELF | WatchFlags::MOVE_SELF | WatchFlags::MODIFY,
-    )?;
-    let access = unsafe { tokio::io::unix::AsyncFd::register(changes) }?;
+    #[cfg(unix)]
+    let access = {
+        use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+        let changes = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
+        inotify::add_watch(
+            &changes,
+            pengvin_link::Access::experiments()?,
+            WatchFlags::DELETE_SELF | WatchFlags::MOVE_SELF | WatchFlags::MODIFY,
+        )?;
+        unsafe { tokio::io::unix::AsyncFd::register(changes) }?
+    };
     pengvin_link::Access::experiments()?;
     let history = History::open()?;
     history.claim(&host.to_string())?;
@@ -1323,7 +1326,12 @@ async fn run(
             if deadline == Some(Duration::ZERO) { session.interrupt(false,false)?; }
             session.refresh().await?;
             tokio::select! { biased;
-                _ = access.readable(), if !session.exiting => session.disconnect().await?,
+                _ = async {
+                    #[cfg(unix)]
+                    { let _ = access.readable().await; }
+                    #[cfg(not(unix))]
+                    { std::future::pending::<()>().await; }
+                }, if !session.exiting => session.disconnect().await?,
                 _ = async {tokio::time::interval_at(tokio::time::Instant::now()+deadline.unwrap(),period).tick().await}, if deadline.is_some() && session.automatic.is_some()=>session.interrupt(false,false)?,
                 c = input.recv(), if !session.exiting => {
                     let command = c.unwrap_or(Command::Exit);

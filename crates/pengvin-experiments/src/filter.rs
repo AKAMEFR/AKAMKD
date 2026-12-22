@@ -1,3 +1,5 @@
+#[cfg(unix)]
+mod imp {
 use anyhow::Result;
 use std::{
     io::{Seek, Write},
@@ -63,5 +65,15 @@ pub fn install(cmd: &mut Command, benchmark: bool) -> Result<()> {
             Ok(())
         });
     }
+    Ok(())
+}
+
+}
+
+#[cfg(unix)]
+pub use imp::install;
+
+#[cfg(not(unix))]
+pub fn install(_cmd: &mut tokio::process::Command, _benchmark: bool) -> anyhow::Result<()> {
     Ok(())
 }
