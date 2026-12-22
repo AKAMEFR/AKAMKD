@@ -58,6 +58,7 @@ pub(super) fn ordered(
             (tier, score, job)
         })
         .collect();
+    drop(priority);
     ranked.sort_by_key(|&(tier, score, _)| (tier, Reverse(score)));
     ranked.into_iter().map(|(tier, _, job)| (tier, job)).collect()
 }
@@ -69,15 +70,20 @@ pub(in crate::d3d12x) fn continue_when_idle(game: &Path) -> Result<(), String> {
     let Some(catalog) = vk.object_store.catalog.as_ref() else {
         return Ok(());
     };
+    warm::yield_to_title();
     let (mut uses, _, _) = first_use::uses();
-    let history = catalog.history();
     first_use::to_host(&mut uses);
     warm::yield_to_title();
     let db = Shipped::open(game)?;
     let (programs, _) = Programs::open(db, uses)?;
     let (jobs, use_jobs, first) = plan_jobs(&programs, false);
-    let costs = catalog.costs();
-    let jobs = ordered(jobs, first, &programs.uses, &use_jobs, &history, &costs);
+    let jobs = {
+        let history = catalog.history();
+        let costs = catalog.costs();
+        ordered(jobs, first, &programs.uses, &use_jobs, &history, &costs)
+    };
+    // These maps can be large and subsequent jobs may wait minutes for headroom.
+    drop(use_jobs);
     let blocked = catalog.blocked();
     let mut built = HashSet::new();
     let mut total = 0;

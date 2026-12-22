@@ -1036,8 +1036,21 @@ mod read_ahead {
     fn read_keys(root: &Path, keys: impl Iterator<Item = [u8; 32]>, cap: u64) -> (u64, u64) {
         let (mut read, mut bytes) = (0u64, 0u64);
         let mut buf = vec![0; 64 * 1024];
+        #[cfg(windows)]
+        let mut next_sample = 0u64;
         for key in keys {
             if bytes >= cap { break; }
+            // Read-ahead is speculative. Stop issuing disk reads once a frame
+            // falls behind, an urgent compile arrives, or available RAM shrinks.
+            #[cfg(windows)]
+            {
+                if warm::backing_off() { break; }
+                if bytes >= next_sample {
+                    let free = warm::available();
+                    if free < (1 << 30) || bytes >= free / 16 { break; }
+                    next_sample = bytes.saturating_add(4 << 20);
+                }
+            }
             let path = super::ObjectStore::entry_path_in(root, &key);
             let Ok(mut file) = std::fs::File::open(path) else { continue; };
             // Finish the last object even when it crosses the soft read-ahead budget.

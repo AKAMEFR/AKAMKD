@@ -431,10 +431,12 @@ fn driver_memory(
 pub fn heap_usage() -> Option<(u64, u64)> {
     let ctx = crate::console_side::context()?;
     let props = &ctx.memory_properties;
-    let (mut host_card, mut host_ram) = (0, 0);
-    for heap in 0..props.memoryHeapCount {
-        let (_, used) = ctx.heap_budget(heap)?;
-        if props.memoryHeaps[heap as usize].flags & HEAP_DEVICE_LOCAL != 0 {
+    // A single Vulkan query covers every heap and gives a consistent sample.
+    let (_, usages) = ctx.heap_budgets()?;
+    let (mut host_card, mut host_ram) = (0u64, 0u64);
+    for heap in 0..props.memoryHeapCount as usize {
+        let used = *usages.get(heap)?;
+        if props.memoryHeaps[heap].flags & HEAP_DEVICE_LOCAL != 0 {
             host_card += used;
         } else {
             host_ram += used;

@@ -6,6 +6,8 @@
 
 mod pacing;
 pub use pacing::frontend;
+#[cfg(windows)]
+pub(in crate::d3d12x) use pacing::backing_off;
 pub(in crate::d3d12x) use pacing::{back_off, background, keep_binary, present, yield_to_title};
 
 use std::collections::{HashMap, HashSet};
@@ -26,7 +28,7 @@ pub(crate) const MAX_INPUTS: usize = 65_536;
 const MAX_WARMED: usize = 4_096;
 
 #[cfg(windows)]
-pub(in crate::d3d12x) fn available() -> u64 {
+fn windows_memory() -> Option<(u64, u32)> {
     #[repr(C)]
     struct MemoryStatusEx {
         length: u32,
@@ -45,11 +47,32 @@ pub(in crate::d3d12x) fn available() -> u64 {
     }
     let mut status: MemoryStatusEx = unsafe { std::mem::zeroed() };
     status.length = std::mem::size_of::<MemoryStatusEx>() as u32;
-    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 && status.avail_phys > 0 {
-        status.avail_phys
+    // SAFETY: the initialized structure has the size and ABI expected by kernel32.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        Some((status.avail_phys, status.memory_load))
     } else {
-        4 << 30
+        None
     }
+}
+
+#[cfg(windows)]
+pub(in crate::d3d12x) fn available() -> u64 {
+    windows_memory().map_or(4 << 30, |(free, _)| free)
+}
+
+/// Sample only from the listing thread. Trim spare host allocations and device-local
+/// scratch independently, without changing live resources or texture resolution.
+#[cfg(windows)]
+fn maintain_caches() {
+    const MIB: u64 = 1 << 20;
+    let free = available();
+    let room = super::super::accounts::device_budget()
+        .map(|(used, budget)| budget.saturating_sub(used));
+    pacing::update_headroom(room);
+    let host = (free / 128).clamp(8 * MIB, 64 * MIB);
+    let device = room.map_or(64 * MIB, |bytes| (bytes / 8).clamp(8 * MIB, 64 * MIB));
+    super::super::buffer_pool::trim_idle(host, device);
+    super::super::streamed_textures::spare::trim_idle((host * 4) as usize);
 }
 
 #[cfg(not(windows))]
@@ -73,6 +96,8 @@ pub(in crate::d3d12x) fn memory_budget() -> usize {
 }
 
 fn object_limit() -> usize {
+    #[cfg(windows)]
+    if pacing::card_tight() { return 256; }
     ((available() as usize / 64) / (64 << 10)).clamp(256, MAX_WARMED)
 }
 
@@ -207,6 +232,7 @@ struct Held(Mutex<Option<HeldState>>);
 struct HeldState {
     objects: HashMap<[u8; 32], Arc<StageObject>>,
     asked: HashSet<[u8; 32]>,
+    finished: bool,
 }
 
 impl Held {
@@ -231,9 +257,20 @@ impl Held {
 
     fn hand_over(&self, key: &[u8; 32]) -> Option<Arc<StageObject>> {
         self.with(|held| {
-            held.asked.insert(*key);
+            if !held.finished { held.asked.insert(*key); }
             held.objects.remove(key)
         })
+    }
+
+    // Once the last producer has stopped, only the remaining object holds
+    // are needed. Do not retain every shader key seen for the rest of the run.
+    fn finish(&self) {
+        let (asked, empty) = self.with(|held| {
+            held.finished = true;
+            (std::mem::take(&mut held.asked), held.objects.is_empty())
+        });
+        drop(asked);
+        if empty { WARMING.store(false, Ordering::Relaxed); }
     }
 
     fn asked(&self, key: &[u8; 32]) -> bool {
@@ -360,6 +397,12 @@ fn make(
                     if held.asked(&input.key()) {
                         continue;
                     }
+                    // There is no registry lock held here. Even the initial batch can
+                    // yield between driver calls once presentation has begun.
+                    #[cfg(windows)]
+                    if WARMING.load(Ordering::Relaxed) && pacing::presenting() {
+                        yield_to_title();
+                    }
                     let none = |_: &[u8; 32]| None;
                     let untranslated = || super::Spirv::plain(Err(String::new()));
                     match stage_in(registry, maker, input, stored, &none, &untranslated, Asker::WarmUp) {
@@ -388,7 +431,12 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
         "pengvin-objects-list",
         0,
         move || {
-            let Some(vk) = backend::await_backend() else { return };
+            let Some(vk) = backend::await_backend() else {
+                if warm { HELD.finish(); }
+                return;
+            };
+            #[cfg(windows)]
+            maintain_caches();
             let path = vk.object_store_root().join(FILE);
             let mut listed = compact(&path, warm.then_some(&vk.object_store));
             if let Some(game) = smart {
@@ -464,23 +512,27 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
                             yield_to_title();
                             warm_up(batch, 1);
                         }
+                        HELD.finish();
                     },
                 );
                 if let Err(why) = spawned {
+                    HELD.finish();
                     tracing::warn!(%why, "shader objects: no thread to make the listed ones with");
                 }
             } else {
                 // The listing thread lives until exit, even with object warming disabled.
                 drop(listed);
+                if warm { HELD.finish(); }
             }
             vk.warm_families(warm);
             loop {
+                #[cfg(windows)]
+                maintain_caches();
                 if warm && HELD.len() > 256 {
                     let cap = object_limit();
-                    if HELD.len() > cap
-                        && let Some(catalog) = &vk.object_store.catalog
-                    {
-                        HELD.trim(cap, &catalog.history());
+                    if HELD.len() > cap {
+                        let history = vk.object_store.catalog.as_ref().map(|catalog| catalog.history()).unwrap_or_default();
+                        HELD.trim(cap, &history);
                     }
                 }
                 write_noted(&path, &NOTED);
@@ -489,6 +541,7 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
         },
     );
     if let Err(why) = spawned {
+        if warm { HELD.finish(); }
         tracing::warn!(%why, "shader objects: no thread to list the made ones with");
     }
 }

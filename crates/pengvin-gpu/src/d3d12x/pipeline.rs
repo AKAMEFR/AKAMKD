@@ -2102,24 +2102,29 @@ fn keep_after_title(stages: &[MadeStage], variant: [u8; 32]) {
     let Some((phase, position)) = super::objects::warm::observe(variant) else {
         return;
     };
-    let objects: Vec<_> = stages.iter().map(|s| *s.object.key()).collect();
-    let mut waits: Vec<_> = stages
-        .iter()
-        .map(|s| (*s.object.key(), s.took.as_micros() as u64))
-        .collect();
-    waits.push((variant, waits.iter().map(|(_, us)| us).sum()));
+    let mut waits = Vec::with_capacity(stages.len() + 1);
+    let mut total = 0u64;
+    for stage in stages {
+        let us = stage.took.as_micros() as u64;
+        waits.push((*stage.object.key(), us));
+        total = total.saturating_add(us);
+    }
+    waits.push((variant, total));
     let keep: Vec<MadeStage> = stages
         .iter()
         .filter(|stage| stage.object.unstored() && kept_after_title(stage.made))
         .cloned()
         .collect();
-    super::objects::warm::keep_binary(move || {
+    super::objects::warm::keep_binary(!keep.is_empty(), move || {
         let Some(vk) = backend::get().filter(|vk| vk.keeps_objects()) else {
             return;
         };
         if let Err(why) = store_objects(vk, &keep) {
             tracing::warn!(%why, "a stage the title's thread made was not stored: the next start makes it again");
         } else if let Some(catalog) = &vk.object_store.catalog {
+            // The final sample is the variant itself. Build the list of stage
+            // keys on the writer only when the catalog actually needs it.
+            let objects: Vec<_> = waits[..waits.len() - 1].iter().map(|(key, _)| *key).collect();
             catalog.job(&variant, &objects, 0, super::object_store::catalog::Outcome::Ready);
             catalog.learn(phase, position, &waits);
         }

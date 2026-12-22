@@ -14,6 +14,7 @@ const CLASSES: usize = (LARGEST / SMALLEST).trailing_zeros() as usize + 1;
 struct Classes {
     free: [VecDeque<usize>; CLASSES],
     bytes: usize,
+    limit: usize,
 }
 
 struct Store {
@@ -22,7 +23,6 @@ struct Store {
     taken: AtomicU64,
     kept_n: AtomicU64,
     freed: AtomicU64,
-    limit: usize,
 }
 
 static STORE: Store = Store::new(KEPT_BYTES);
@@ -65,18 +65,44 @@ pub(super) fn give(at: *mut u8, cap: usize) {
     STORE.give(at, cap)
 }
 
+/// Return only idle allocations. In-flight reads and the separate retirement
+/// queue keep all their existing lifetime guarantees.
+#[cfg(windows)]
+pub(in crate::d3d12x) fn trim_idle(limit: usize) {
+    let mut retired = Vec::new();
+    {
+        let Ok(mut k) = STORE.kept.try_lock() else { return };
+        k.limit = limit.min(KEPT_BYTES);
+        for c in (0..CLASSES).rev() {
+            let cap = SMALLEST << c;
+            while k.bytes > k.limit && retired.len() < 256 {
+                let Some(at) = k.free[c].pop_front() else { break };
+                k.bytes -= cap;
+                retired.push((at, cap));
+            }
+            if k.bytes <= k.limit || retired.len() == 256 { break; }
+        }
+    }
+    STORE.freed.fetch_add(retired.len() as u64, Relaxed);
+    for (at, cap) in retired {
+        // SAFETY: this block was removed under the same lock as take(), and the
+        // class determines the original allocation layout.
+        unsafe { std::alloc::dealloc(at as *mut u8, layout(cap)) };
+    }
+}
+
 impl Store {
     const fn new(limit: usize) -> Self {
         Self {
             kept: Mutex::new(Classes {
                 free: [const { VecDeque::new() }; CLASSES],
                 bytes: 0,
+                limit,
             }),
             made: AtomicU64::new(0),
             taken: AtomicU64::new(0),
             kept_n: AtomicU64::new(0),
             freed: AtomicU64::new(0),
-            limit,
         }
     }
 
@@ -122,7 +148,7 @@ impl Store {
     fn give(&self, at: *mut u8, cap: usize) {
         if let Some(c) = class(cap) {
             let mut k = self.lock();
-            if k.bytes + cap <= self.limit {
+            if k.bytes + cap <= k.limit {
                 k.free[c].push_back(at as usize);
                 k.bytes += cap;
                 self.kept_n.fetch_add(1, Relaxed);

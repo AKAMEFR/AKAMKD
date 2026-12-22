@@ -78,30 +78,35 @@ fn pressure(path: &str) -> f32 {
 }
 
 #[cfg(windows)]
+static CARD_TIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(windows)]
+pub(super) fn update_headroom(room: Option<u64>) {
+    // Separate pause/resume levels avoid toggling at the boundary. An unavailable
+    // budget extension must not suspend optional work indefinitely.
+    let threshold: u64 = if card_tight() { 384 } else { 192 };
+    CARD_TIGHT.store(room.is_some_and(|bytes| bytes < threshold << 20), Ordering::Relaxed);
+}
+
+#[cfg(windows)]
+pub(super) fn card_tight() -> bool {
+    CARD_TIGHT.load(Ordering::Relaxed)
+}
+
+#[cfg(windows)]
+pub(super) fn presenting() -> bool {
+    FRAMES.load(Ordering::Relaxed) != 0
+}
+
+#[cfg(windows)]
+pub(in crate::d3d12x) fn backing_off() -> bool {
+    PAUSE.load(Ordering::Relaxed) > now() || card_tight()
+}
+
+#[cfg(windows)]
 fn system_headroom_ok() -> bool {
-    #[repr(C)]
-    struct MemoryStatusEx {
-        length: u32,
-        memory_load: u32,
-        total_phys: u64,
-        avail_phys: u64,
-        total_page_file: u64,
-        avail_page_file: u64,
-        total_virtual: u64,
-        avail_virtual: u64,
-        avail_extended_virtual: u64,
-    }
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GlobalMemoryStatusEx(lpBuffer: *mut MemoryStatusEx) -> i32;
-    }
-    let mut status: MemoryStatusEx = unsafe { std::mem::zeroed() };
-    status.length = std::mem::size_of::<MemoryStatusEx>() as u32;
-    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
-        status.avail_phys >= (3 << 30) && status.memory_load < 90
-    } else {
-        true
-    }
+    !card_tight()
+        && super::windows_memory().is_none_or(|(free, load)| free >= 3 << 30 && load < 90)
 }
 
 #[cfg(not(windows))]
@@ -138,9 +143,28 @@ pub(in crate::d3d12x) fn yield_to_title() {
 
 type Save = Box<dyn FnOnce() + Send>;
 
-pub(in crate::d3d12x) fn keep_binary(save: impl FnOnce() + Send + 'static) {
+const SAVE_SLOTS: usize = 64;
+
+#[cfg(windows)]
+static STATISTICS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Reserve at least half the queue for binaries. Statistics alone never justify
+/// a synchronous disk write on a thread preparing a frame.
+#[cfg(windows)]
+struct StatisticsSlot;
+
+#[cfg(windows)]
+impl Drop for StatisticsSlot {
+    fn drop(&mut self) {
+        STATISTICS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// False means no save was accepted. The caller must leave the object eligible
+/// for later persistence. No object used by a draw depends on the disk cache.
+pub(in crate::d3d12x) fn keep_binary(has_binary: bool, save: impl FnOnce() + Send + 'static) -> bool {
     static WRITER: LazyLock<mpsc::SyncSender<Save>> = LazyLock::new(|| {
-        let (tx, rx) = mpsc::sync_channel::<Save>(64);
+        let (tx, rx) = mpsc::sync_channel::<Save>(SAVE_SLOTS);
         let _ = pengvin_linux::thread::spawn(pengvin_linux::thread::Class::Background, "shader-save", 0, move || {
             for work in rx {
                 work();
@@ -148,9 +172,34 @@ pub(in crate::d3d12x) fn keep_binary(save: impl FnOnce() + Send + 'static) {
         });
         tx
     });
-    if let Err(mpsc::TrySendError::Full(save) | mpsc::TrySendError::Disconnected(save)) =
-        WRITER.try_send(Box::new(save))
+    #[cfg(windows)]
     {
-        save();
+        let slot = if has_binary {
+            None
+        } else {
+            if STATISTICS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                (n < SAVE_SLOTS / 2).then_some(n + 1)
+            }).is_err() { return false; }
+            Some(StatisticsSlot)
+        };
+        let queued = WRITER.try_send(Box::new(move || {
+            let _slot = slot;
+            save();
+        })).is_ok();
+        if !queued && has_binary {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| tracing::warn!("shader cache writer unavailable or busy, optional saves may be skipped"));
+        }
+        queued
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = has_binary;
+        if let Err(mpsc::TrySendError::Full(save) | mpsc::TrySendError::Disconnected(save)) =
+            WRITER.try_send(Box::new(save))
+        {
+            save();
+        }
+        true
     }
 }

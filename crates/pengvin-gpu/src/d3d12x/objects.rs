@@ -571,13 +571,12 @@ fn stage_in(
                 };
                 if warm::listing() && !warm::background() {
                     let hold = compiled.clone();
-                    warm::keep_binary(move || {
+                    *unstored = !warm::keep_binary(true, move || {
                         if backend::initialized().and_then(save).is_none() {
                             tracing::warn!("shader object not retained");
                         }
                         drop(hold);
                     });
-                    *unstored = false;
                 } else {
                     *unstored = save(vk).is_none();
                 }
