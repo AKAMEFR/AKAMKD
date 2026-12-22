@@ -2,8 +2,18 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, Write};
+#[cfg(unix)]
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use std::os::windows::io::{FromRawHandle, RawHandle};
+#[cfg(windows)]
+type RawFd = i32;
+#[cfg(unix)]
+type AckStream = UnixStream;
+#[cfg(windows)]
+type AckStream = File;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -126,8 +136,14 @@ pub enum Message {
 pub struct Channel(Mutex<File>);
 
 impl Channel {
+    #[cfg(unix)]
     pub fn adopt(fd: RawFd) -> Self {
         Self(Mutex::new(File::from(unsafe { OwnedFd::from_raw_fd(fd) })))
+    }
+
+    #[cfg(windows)]
+    pub fn adopt(fd: RawFd) -> Self {
+        Self(Mutex::new(unsafe { File::from_raw_handle(fd as isize as RawHandle) }))
     }
 
     pub fn flush_instruments(&self) {
@@ -210,7 +226,10 @@ pub fn listen(from: impl Read, mut heard: impl FnMut(Message, u64)) -> u64 {
 
 pub fn handoff<T: DeserializeOwned>(fd: RawFd) -> Result<T, String> {
     let mut text = String::new();
+    #[cfg(unix)]
     let mut file = File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    #[cfg(windows)]
+    let mut file = unsafe { File::from_raw_handle(fd as isize as RawHandle) };
     file.rewind()
         .and_then(|()| file.read_to_string(&mut text))
         .map_err(|error| format!("reading what the run handed over: {error}"))?;
@@ -225,7 +244,7 @@ static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
 
 struct BenchmarkSink {
     channel: &'static Channel,
-    ack: Mutex<BufReader<UnixStream>>,
+    ack: Mutex<BufReader<AckStream>>,
     origin_ns: u64,
     silent: bool,
     interactive: bool,
@@ -283,10 +302,16 @@ pub(crate) fn install_benchmark(
     channel: &'static Channel,
 ) -> anyhow::Result<()> {
     let super::session::TitleBenchmark { origin_ns, ack_fd, presentation, interactive, boot_limit } = *benchmark;
-    let ack = UnixStream::from(unsafe { OwnedFd::from_raw_fd(ack_fd) });
-    if unsafe { libc::fcntl(ack_fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    #[cfg(unix)]
+    let ack = {
+        let ack = UnixStream::from(unsafe { OwnedFd::from_raw_fd(ack_fd) });
+        if unsafe { libc::fcntl(ack_fd, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        ack
+    };
+    #[cfg(windows)]
+    let ack = unsafe { File::from_raw_handle(ack_fd as isize as RawHandle) };
     let silent = presentation == ResultsPresentation::Silent;
     pengvin_runtime::script_hook::set_benchmark_results_silent(silent);
     SINK.set(BenchmarkSink {
@@ -896,7 +921,7 @@ fn frozen_results(
     }
 }
 
-fn read_ack(ack: &mut BufReader<UnixStream>, key: &str, timeout: Duration) -> io::Result<String> {
+fn read_ack(ack: &mut BufReader<AckStream>, key: &str, timeout: Duration) -> io::Result<String> {
     let deadline = Instant::now() + timeout;
     let mut line = Vec::new();
     loop {
@@ -904,6 +929,7 @@ fn read_ack(ack: &mut BufReader<UnixStream>, key: &str, timeout: Duration) -> io
         if remaining.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
+        #[cfg(unix)]
         ack.get_ref().set_read_timeout(Some(remaining))?;
         let bytes = ack.fill_buf()?;
         if bytes.is_empty() {
@@ -1337,7 +1363,7 @@ fn chosen_card<'a>(
     (cards.len() == 1).then(|| cards.into_iter().next().unwrap().to_owned())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::benchmark::{PresentOutcome, stats};

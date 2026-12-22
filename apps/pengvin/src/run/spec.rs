@@ -1,8 +1,16 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{PipeReader, PipeWriter, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
+#[cfg(windows)]
+type RawFd = i32;
+#[cfg(windows)]
+pub type OwnedFd = File;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -64,6 +72,7 @@ pub struct Prepared {
     pub channel: Option<(PipeReader, PipeWriter)>,
 }
 
+#[cfg(unix)]
 fn memfd(bytes: &[u8]) -> Result<OwnedFd, Failure> {
     let fd = unsafe { libc::memfd_create(c"pengvin-handoff".as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
@@ -74,7 +83,44 @@ fn memfd(bytes: &[u8]) -> Result<OwnedFd, Failure> {
     Ok(file.into())
 }
 
+#[cfg(windows)]
+fn set_inheritable(handle: RawFd) -> Result<(), Failure> {
+    use std::ffi::c_void;
+    const HANDLE_FLAG_INHERIT: u32 = 0x0000_0001;
+    unsafe extern "system" {
+        fn SetHandleInformation(h_object: *mut c_void, dw_mask: u32, dw_flags: u32) -> i32;
+    }
+    let ok = unsafe {
+        SetHandleInformation(handle as isize as *mut c_void, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error()).at("SetHandleInformation");
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn memfd(bytes: &[u8]) -> Result<OwnedFd, Failure> {
+    use std::io::Seek;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let id = SEQ.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("akamkd-handoff-{}-{id}.json", std::process::id()));
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .at("the handoff")?;
+    file.write_all(bytes).at("the handoff")?;
+    file.rewind().at("the handoff")?;
+    set_inheritable(file.as_raw_handle() as isize as RawFd)?;
+    Ok(file)
+}
+
 impl<H: Serialize> Spec<H> {
+    #[cfg(unix)]
     pub fn prepare(&self) -> Result<Prepared, Failure> {
         let bytes = serde_json::to_vec(&self.handoff).map_err(|error| Failure::Tool(format!("the handoff: {error}")))?;
         let handoff = memfd(&bytes)?;
@@ -139,6 +185,32 @@ impl<H: Serialize> Spec<H> {
         }
         Ok(Prepared { command, files, note, channel })
     }
+
+    #[cfg(windows)]
+    pub fn prepare(&self) -> Result<Prepared, Failure> {
+        let bytes = serde_json::to_vec(&self.handoff)
+            .map_err(|error| Failure::Tool(format!("the handoff: {error}")))?;
+        let handoff = memfd(&bytes)?;
+        let channel = if self.channel { Some(std::io::pipe().at("a pipe")?) } else { None };
+        let mut command = Command::new(&self.exe);
+        let handoff_fd = handoff.as_raw_handle() as isize as RawFd;
+        command.arg(self.command).arg("--handoff-fd").arg(handoff_fd.to_string());
+        for &fd in &self.inherit {
+            let _ = set_inheritable(fd);
+        }
+        if let Some((_, writer)) = &channel {
+            let writer_fd = writer.as_raw_handle() as isize as RawFd;
+            set_inheritable(writer_fd)?;
+            command.arg("--channel-fd").arg(writer_fd.to_string());
+        }
+        if !self.tail.is_empty() {
+            command.arg("--").args(&self.tail);
+        }
+        clear_driver_env(&mut command);
+        command.envs(&self.env).stdin(Stdio::null());
+        let files = vec![handoff];
+        Ok(Prepared { command, files, note: None, channel })
+    }
 }
 
 pub fn shown(command: &Command) -> String {
@@ -149,7 +221,7 @@ pub fn shown(command: &Command) -> String {
         .join(" ")
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

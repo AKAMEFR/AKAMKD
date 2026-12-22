@@ -1,7 +1,13 @@
 //! Restart at the launcher: only it has the original config layers and can prepare a fresh title.
 use std::fs::File;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
+#[cfg(windows)]
+type RawFd = i32;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -40,6 +46,8 @@ pub(super) enum After {
 #[derive(Default)]
 pub(super) struct Launcher {
     instance: Option<File>,
+    #[cfg(windows)]
+    instance_path: Option<std::path::PathBuf>,
     last_start: Option<libc::time_t>,
     same_second: usize,
 }
@@ -68,18 +76,35 @@ impl Launcher {
         let path = dir.join("instance.lock");
         // A changed config can point at a different save directory. Lock it before
         // releasing the old one, and recognize another path to the same file.
-        if let Some(file) = &self.instance
-            && let Ok(current) = path.metadata()
+        #[cfg(unix)]
         {
-            let held = file.metadata().at(path.display())?;
-            if (current.dev(), current.ino()) == (held.dev(), held.ino()) {
-                return Ok(file.as_raw_fd());
+            if let Some(file) = &self.instance
+                && let Ok(current) = path.metadata()
+            {
+                let held = file.metadata().at(path.display())?;
+                if (current.dev(), current.ino()) == (held.dev(), held.ino()) {
+                    return Ok(file.as_raw_fd());
+                }
             }
+            let file = psm::reserve_instance(&path).map_err(Failure::Locked)?;
+            let fd = file.as_raw_fd();
+            self.instance = Some(file);
+            Ok(fd)
         }
-        let file = psm::reserve_instance(&path).map_err(Failure::Locked)?;
-        let fd = file.as_raw_fd();
-        self.instance = Some(file);
-        Ok(fd)
+        #[cfg(windows)]
+        {
+            let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            if let Some(file) = &self.instance
+                && self.instance_path.as_deref() == Some(canonical.as_path())
+            {
+                return Ok(file.as_raw_handle() as isize as RawFd);
+            }
+            let file = psm::reserve_instance(&path).map_err(Failure::Locked)?;
+            let fd = file.as_raw_handle() as isize as RawFd;
+            self.instance = Some(file);
+            self.instance_path = Some(canonical);
+            Ok(fd)
+        }
     }
 
     pub(super) fn after(
@@ -140,6 +165,7 @@ mod tests {
         assert_ne!(first, launcher.run_id(0));
     }
 
+    #[cfg(unix)]
     #[test]
     fn restart_notifies_the_launcher_once_after_the_reply_deferral() {
         use std::io::{self, Read};
