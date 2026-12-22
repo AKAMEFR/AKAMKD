@@ -3,7 +3,9 @@
 //! before the card opens.
 
 use std::ffi::{CStr, OsStr};
+#[cfg(unix)]
 use std::os::fd::{BorrowedFd, IntoRawFd};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -68,29 +70,37 @@ pub(super) unsafe extern "C" fn run(ctx: usize, run: *const ProgramRun, started:
     if pointers.iter().any(|p| p.is_null()) {
         return libc::EINVAL;
     }
-    // SAFETY: as above.
-    let argv: Vec<&OsStr> = pointers
-        .iter()
-        .map(|&p| OsStr::from_bytes(unsafe { CStr::from_ptr(p) }.to_bytes()))
-        .collect();
-    // SAFETY: the mod lends its input descriptor, open, for this call.
-    let input = (r.input >= 0).then(|| unsafe { BorrowedFd::borrow_raw(r.input) });
-    let network = r.flags == ProgramRun::NETWORK;
-    let program = match helper.run(&argv, input, r.extra as usize, network) {
-        Ok(program) => program,
-        Err(e) => return e.raw_os_error().unwrap_or(libc::EIO),
-    };
-    let mut extra = [-1; 8];
-    for (slot, file) in extra.iter_mut().zip(program.extra) {
-        *slot = file.into_raw_fd();
+    #[cfg(not(unix))]
+    {
+        let _ = (helper, pointers, r, started);
+        return libc::ENOSYS;
     }
-    // SAFETY: `started` holds at least the v1.4 fields; the descriptors become the mod's.
-    unsafe {
-        let started = &mut *started;
-        started.pid = program.pid;
-        started.output = program.output.into_raw_fd();
-        started.errors = program.errors.into_raw_fd();
-        started.extra = extra;
+    #[cfg(unix)]
+    {
+        // SAFETY: as above.
+        let argv: Vec<&OsStr> = pointers
+            .iter()
+            .map(|&p| OsStr::from_bytes(unsafe { CStr::from_ptr(p) }.to_bytes()))
+            .collect();
+        // SAFETY: the mod lends its input descriptor, open, for this call.
+        let input = (r.input >= 0).then(|| unsafe { BorrowedFd::borrow_raw(r.input) });
+        let network = r.flags == ProgramRun::NETWORK;
+        let program = match helper.run(&argv, input, r.extra as usize, network) {
+            Ok(program) => program,
+            Err(e) => return e.raw_os_error().unwrap_or(libc::EIO),
+        };
+        let mut extra = [-1; 8];
+        for (slot, file) in extra.iter_mut().zip(program.extra) {
+            *slot = file.into_raw_fd();
+        }
+        // SAFETY: `started` holds at least the v1.4 fields; the descriptors become the mod's.
+        unsafe {
+            let started = &mut *started;
+            started.pid = program.pid;
+            started.output = program.output.into_raw_fd();
+            started.errors = program.errors.into_raw_fd();
+            started.extra = extra;
+        }
+        0
     }
-    0
 }

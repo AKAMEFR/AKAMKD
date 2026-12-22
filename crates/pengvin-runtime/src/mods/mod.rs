@@ -53,7 +53,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, ensure};
+#[cfg(unix)]
 use libloading::os::unix::{Library, RTLD_LOCAL, RTLD_NOW};
+#[cfg(not(unix))]
+use libloading::Library;
 
 use callbacks::{Callbacks, HookKind};
 pub use callbacks::Callback;
@@ -2354,7 +2357,11 @@ impl InitEnv<'_> {
         let failure = |why: &dyn std::fmt::Display| format!("failed to open {}: {why}", path.display());
         let copy = library_copy(path).map_err(|why| failure(&why))?;
         let image = copy.as_ref().map_or(path, |file| file.path());
-        let library = unsafe { Library::open(Some(image), RTLD_NOW | RTLD_LOCAL) }
+        #[cfg(unix)]
+        let library = unsafe { Library::open(Some(image), RTLD_NOW | RTLD_LOCAL) };
+        #[cfg(not(unix))]
+        let library = unsafe { Library::new(image) };
+        let library = library
             .map(ManuallyDrop::new)
             .map_err(|why| failure(&why))?;
         if let Some(copy) = copy {

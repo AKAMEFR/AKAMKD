@@ -2,7 +2,10 @@
 //! [`pengvin_linux::host_sockets`]'s helper, which [`start`] starts before the title cuts its
 //! network, and only when a mod to load says `network = true` in its `mod.toml`.
 
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, IntoRawFd, RawFd};
+#[cfg(not(unix))]
+type RawFd = i32;
 use std::sync::{Mutex, OnceLock};
 
 use pengvin_linux::host_sockets::HostSockets;
@@ -39,11 +42,17 @@ struct Identity {
     ino: u64,
 }
 
+#[cfg(unix)]
 fn identity(fd: RawFd) -> Option<Identity> {
     // SAFETY: zeroed `stat` is valid; `fstat` fills it.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: `fstat` only reads the descriptor table.
     (unsafe { libc::fstat(fd, &mut st) } == 0).then_some(Identity { dev: st.st_dev, ino: st.st_ino })
+}
+
+#[cfg(not(unix))]
+fn identity(_fd: RawFd) -> Option<Identity> {
+    None
 }
 
 impl Listeners {
@@ -62,20 +71,28 @@ impl Listeners {
         let Some(helper) = helper else {
             return -libc::ENOSYS;
         };
-        let (fd, bound) = match helper.listen(port, backlog) {
-            Ok(made) => made,
-            Err(e) => return -e.raw_os_error().unwrap_or(libc::EIO),
-        };
-        let Some(id) = identity(fd.as_raw_fd()) else {
-            return -libc::EIO;
-        };
-        let raw = fd.into_raw_fd();
-        self.open.lock().unwrap_or_else(|e| e.into_inner()).push((raw, id));
-        if !out_port.is_null() {
-            // SAFETY: the mod lends an aligned `u16` for the call.
-            unsafe { out_port.write(bound) };
+        #[cfg(not(unix))]
+        {
+            let _ = (helper, port, backlog, out_port);
+            return -libc::ENOSYS;
         }
-        raw
+        #[cfg(unix)]
+        {
+            let (fd, bound) = match helper.listen(port, backlog) {
+                Ok(made) => made,
+                Err(e) => return -e.raw_os_error().unwrap_or(libc::EIO),
+            };
+            let Some(id) = identity(fd.as_raw_fd()) else {
+                return -libc::EIO;
+            };
+            let raw = fd.into_raw_fd();
+            self.open.lock().unwrap_or_else(|e| e.into_inner()).push((raw, id));
+            if !out_port.is_null() {
+                // SAFETY: the mod lends an aligned `u16` for the call.
+                unsafe { out_port.write(bound) };
+            }
+            raw
+        }
     }
 
     /// Closes every listener the mod still holds.
@@ -83,6 +100,7 @@ impl Listeners {
         let open = std::mem::take(&mut *self.open.lock().unwrap_or_else(|e| e.into_inner()));
         for (fd, id) in open {
             if identity(fd) == Some(id) {
+                #[cfg(unix)]
                 // SAFETY: the descriptor is still the socket PengVIn gave the mod.
                 unsafe { libc::close(fd) };
             }
@@ -103,7 +121,7 @@ pub(super) unsafe extern "C" fn listen_host_loopback_ffi(
     c.host_net.listen(helper(), port, backlog, out_port)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::net::{Ipv4Addr, TcpListener, TcpStream};

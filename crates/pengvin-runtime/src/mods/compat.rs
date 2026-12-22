@@ -63,7 +63,7 @@ pub(super) struct Legacy {
 
 impl Legacy {
     /// `pengvin_mod_v2` wins over `pengvin_mod_v1`, as on the ABI 2.x host.
-    pub(super) fn find(library: &libloading::os::unix::Library, lib: &Path) -> Option<Self> {
+    pub(super) fn find(library: &super::Library, lib: &Path) -> Option<Self> {
         // SAFETY: each versioned export fixes its signature.
         let (init, wear_addon) = unsafe {
             (

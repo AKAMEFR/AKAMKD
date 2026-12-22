@@ -2,6 +2,7 @@
 //! made outside the title's network by [`super::host_net`]'s helper with curl.
 
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -29,6 +30,7 @@ enum Phase {
 /// One GET the helper is making.
 struct Live {
     /// The title's end: shutting it cancels the GET.
+    #[cfg(unix)]
     socket: OwnedFd,
     phase: Mutex<Phase>,
     changed: Condvar,
@@ -79,11 +81,19 @@ impl Requests {
         if gets.live.len() >= HTTP_MOST_WAITING as usize {
             return -i64::from(libc::EAGAIN);
         }
+        #[cfg(not(unix))]
+        {
+            let _ = (helper, get, done, &mut gets);
+            return -i64::from(libc::ENOSYS);
+        }
+        #[cfg(unix)]
         let socket = match helper.get(&get) {
             Ok(socket) => socket,
             Err(e) => return -i64::from(e.raw_os_error().unwrap_or(libc::EIO)),
         };
+        #[cfg(unix)]
         let handle = NEXT.fetch_add(1, Ordering::Relaxed);
+        #[cfg(unix)]
         let request = Arc::new(Live { socket, phase: Mutex::new(Phase::Waiting), changed: Condvar::new() });
         gets.live.insert(handle, request.clone());
         let table = self.live.clone();
@@ -113,6 +123,7 @@ impl Requests {
                 // `done` will never run: the slot frees at once.
                 gets.live.remove(&handle);
                 // SAFETY: a plain call on a socket `request` owns.
+                #[cfg(unix)]
                 unsafe { libc::shutdown(request.socket.as_raw_fd(), libc::SHUT_RDWR) };
             }
             Phase::Calling(on) if on != std::thread::current().id() => {
