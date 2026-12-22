@@ -755,7 +755,7 @@ pub unsafe extern "win64" fn CreateWindowExA(
     };
     let fullscreen = crate::settings::settings().fullscreen;
     let (w, h) = fit(width, height, display.screen_size().unwrap_or((1920, 1080)));
-    let handle = match display.create_window(w, h, "PengVIn Title", fullscreen) {
+    let handle = match display.create_window(w, h, "AKAMKD", fullscreen) {
         Ok(handle) => handle,
         Err(e) => {
             tracing::error!(e, "CreateWindowExA: native window not created");
@@ -765,6 +765,7 @@ pub unsafe extern "win64" fn CreateWindowExA(
     let (backend, id) = match handle {
         WindowHandle::Wayland(surface) => ("wayland", surface),
         WindowHandle::X11(xid) => ("x11", xid as usize),
+        WindowHandle::Win32 { hwnd, .. } => ("win32", hwnd),
     };
     // The title's size is its outer size on Windows; here it is the client size.
     tracing::info!(
