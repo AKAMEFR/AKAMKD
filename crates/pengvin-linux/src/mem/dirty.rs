@@ -584,12 +584,26 @@ pub(super) fn protect(
         return faults::protected(at, end, access);
     }
     let signalled = method == Method::Kernel && watch == Some(Faults::Every);
-    let writes = access.bits() & libc::PROT_WRITE != 0;
+    let writes = matches!(access, Access::ReadWrite | Access::ReadWriteExecute);
     if signalled && writes {
         faults::reaccessed(at, end, access);
     }
+    #[cfg(unix)]
     // SAFETY: a committed run of the table; changing its protection makes no reference invalid.
     let done = unsafe { libc::mprotect(at as *mut libc::c_void, end - at, access.bits()) == 0 };
+    #[cfg(windows)]
+    let done = {
+        let mut old = 0u32;
+        // SAFETY: a committed run of the table; changing its protection makes no reference invalid.
+        unsafe {
+            windows_sys::Win32::System::Memory::VirtualProtect(
+                at as *const core::ffi::c_void,
+                end - at,
+                access.win_protect(),
+                &mut old,
+            ) != 0
+        }
+    };
     if signalled && !writes && done {
         faults::reaccessed(at, end, access);
     }

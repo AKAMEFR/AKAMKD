@@ -49,6 +49,7 @@ pub fn available() -> usize {
         return 0;
     }
     #[cfg(not(windows))]
+    {
     let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
     let mut free = counter(&info, "MemAvailable:")
         .unwrap_or_default()
@@ -85,6 +86,7 @@ pub fn available() -> usize {
         }
     }
     free
+    }
 }
 
 /// One mapping as the kernel lists it in `/proc/self/maps`.
@@ -107,6 +109,7 @@ impl KernelMapping {
 }
 
 /// `struct procmap_query` of `linux/fs.h`.
+#[cfg(unix)]
 #[repr(C)]
 #[derive(Default)]
 struct ProcmapQuery {
@@ -126,12 +129,15 @@ struct ProcmapQuery {
     vma_name_addr: u64,
     build_id_addr: u64,
 }
+#[cfg(unix)]
 const _: () = assert!(size_of::<ProcmapQuery>() == 104);
 
-/// `PROCMAP_QUERY`: `_IOWR('f', 17, struct procmap_query)`.
+#[cfg(unix)]
 const PROCMAP_QUERY: libc::c_ulong = 0xC068_6611;
 /// Answers the mapping after the address when none holds it.
+#[cfg(unix)]
 const PROCMAP_QUERY_COVERING_OR_NEXT_VMA: u64 = 0x10;
+#[cfg(unix)]
 const PROCMAP_VMA_SHARED: u64 = 1 << 3;
 
 /// The mapping holding `at`, else the first one after it, from a kernel that answers for one
@@ -234,6 +240,7 @@ fn queried_from(at: usize) -> io::Result<Option<KernelMapping>> {
 }
 
 /// One line of `/proc/self/maps`.
+#[cfg(unix)]
 fn listed(line: &str) -> Option<KernelMapping> {
     let mut fields = line.split_whitespace();
     let (lo, hi) = fields.next()?.split_once('-')?;
@@ -257,6 +264,7 @@ fn listed(line: &str) -> Option<KernelMapping> {
 }
 
 /// As [`queried_from`], read from the whole list.
+#[cfg(unix)]
 fn listed_from(at: usize) -> io::Result<Option<KernelMapping>> {
     let maps = std::fs::read_to_string("/proc/self/maps")?;
     Ok(maps
@@ -269,9 +277,16 @@ fn listed_from(at: usize) -> io::Result<Option<KernelMapping>> {
 /// thousands of lines long in a running title, so it is read only where the kernel answers no
 /// single one.
 fn mapping_from(at: usize) -> Option<KernelMapping> {
-    match queried_from(at) {
-        Ok(found) => found,
-        Err(_) => listed_from(at).ok().flatten(),
+    #[cfg(unix)]
+    {
+        match queried_from(at) {
+            Ok(found) => found,
+            Err(_) => listed_from(at).ok().flatten(),
+        }
+    }
+    #[cfg(windows)]
+    {
+        queried_from(at).ok().flatten()
     }
 }
 
@@ -294,6 +309,31 @@ pub fn next_mapping(at: usize) -> Option<KernelMapping> {
     }
 }
 
+#[cfg(windows)]
+fn protections(pages: &Range<usize>) -> io::Result<Vec<(Range<usize>, i32)>> {
+    let mut out = Vec::new();
+    let mut at = pages.start;
+    while at < pages.end {
+        let Some(m) = mapping_at(at) else {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{at:#x} is not mapped"),
+            ));
+        };
+        let end = m.range.end.min(pages.end);
+        if end <= at {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("{at:#x} is not mapped"),
+            ));
+        }
+        out.push((at..end, m.prot));
+        at = end;
+    }
+    Ok(out)
+}
+
+#[cfg(unix)]
 fn protections(pages: &Range<usize>) -> io::Result<Vec<(Range<usize>, i32)>> {
     let maps = std::fs::read_to_string("/proc/self/maps")?;
     let mut out = Vec::new();
@@ -346,12 +386,27 @@ pub fn kernel_protections(pages: &Range<usize>) -> io::Result<Vec<(Range<usize>,
 }
 
 fn set_protection(range: &Range<usize>, prot: i32) -> io::Result<()> {
-    // SAFETY: `range` is page-aligned and mapped (from `/proc/self/maps`); changing protection
-    // makes no reference invalid.
-    if unsafe { libc::mprotect(range.start as *mut libc::c_void, range.len(), prot) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
+    #[cfg(unix)]
+    {
+        // SAFETY: `range` is page-aligned and mapped (from `/proc/self/maps`); changing protection
+        // makes no reference invalid.
+        if unsafe { libc::mprotect(range.start as *mut libc::c_void, range.len(), prot) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Memory::VirtualProtect;
+        let mut old = 0u32;
+        let win_prot = host::access_of(prot).win_protect();
+        // SAFETY: `range` is page-aligned and mapped; changing protection makes no reference invalid.
+        if unsafe { VirtualProtect(range.start as *const core::ffi::c_void, range.len(), win_prot, &mut old) } != 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 }
 
@@ -427,9 +482,13 @@ pub unsafe fn patch_reporting<R>(
         .ok_or_else(|| refused(io::Error::from(io::ErrorKind::InvalidInput)))?;
     let pages = (at & !(page - 1))..end.div_ceil(page) * page;
     let before = protections(&pages).map_err(refused)?;
+    #[cfg(unix)]
+    const PROT_RW: i32 = libc::PROT_READ | libc::PROT_WRITE;
+    #[cfg(windows)]
+    const PROT_RW: i32 = 1 | 2;
     let writable = before
         .iter()
-        .map(|(_, p)| p | libc::PROT_READ | libc::PROT_WRITE)
+        .map(|(_, p)| p | PROT_RW)
         .fold(0, |a, p| a | p);
     if let Err(source) = set_protection(&pages, writable) {
         let left = reprotect(&before)

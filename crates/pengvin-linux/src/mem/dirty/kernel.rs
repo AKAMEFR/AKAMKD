@@ -596,9 +596,8 @@ pub use unix_imp::*;
 #[cfg(windows)]
 mod win_imp {
     use std::io;
-    use windows_sys::Win32::System::Memory::{
-        GetWriteWatch, ResetWriteWatch, WRITE_WATCH_FLAG_RESET,
-    };
+    use windows_sys::Win32::System::Memory::{GetWriteWatch, ResetWriteWatch};
+    const WRITE_WATCH_FLAG_RESET: u32 = 1;
 
     use crate::mem::PAGE;
 

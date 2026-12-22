@@ -102,6 +102,7 @@ fn get(regs: &Registers, register: Register) -> Result<u64, Fail> {
     }
 }
 
+#[cfg(unix)]
 unsafe extern "C" fn each_object(
     info: *mut libc::dl_phdr_info,
     _: usize,
@@ -149,6 +150,7 @@ unsafe extern "C" fn each_object(
 
 /// # Safety
 /// `at..at + len` is a mapped `.eh_frame_hdr` and `loads` its object's mapped segments.
+#[cfg(unix)]
 unsafe fn cfi(at: u64, len: u64, loads: &[(u64, u64)]) -> Option<Cfi> {
     // SAFETY: the caller's contract.
     let bytes = unsafe { std::slice::from_raw_parts(at as *const u8, len as usize) };
@@ -169,10 +171,17 @@ unsafe fn cfi(at: u64, len: u64, loads: &[(u64, u64)]) -> Option<Cfi> {
 
 impl Objects {
     pub fn load() -> Self {
-        let mut out: Vec<Object> = Vec::new();
-        // SAFETY: `each_object` pushes into `out`, which outlives the call.
-        unsafe { libc::dl_iterate_phdr(Some(each_object), (&mut out as *mut Vec<Object>).cast()) };
-        Self(out)
+        #[cfg(unix)]
+        {
+            let mut out: Vec<Object> = Vec::new();
+            // SAFETY: `each_object` pushes into `out`, which outlives the call.
+            unsafe { libc::dl_iterate_phdr(Some(each_object), (&mut out as *mut Vec<Object>).cast()) };
+            Self(out)
+        }
+        #[cfg(not(unix))]
+        {
+            Self(Vec::new())
+        }
     }
 
     fn at(&self, pc: u64) -> Option<&Object> {
@@ -188,7 +197,12 @@ impl Objects {
         let Some(object) = self.at(lookup) else {
             return format!("{pc:#x}");
         };
+        #[cfg(unix)]
         let mut name = format!("{}+{:#x}", object.name, pc - object.bias);
+        #[cfg(not(unix))]
+        let name = format!("{}+{:#x}", object.name, pc - object.bias);
+        #[cfg(unix)]
+        {
         let mut info = libc::Dl_info {
             dli_fname: std::ptr::null(),
             dli_fbase: std::ptr::null_mut(),
@@ -202,6 +216,7 @@ impl Objects {
             // SAFETY: a C string `dladdr` answered.
             let symbol = unsafe { CStr::from_ptr(info.dli_sname) }.to_string_lossy();
             name += &format!(" ({symbol})");
+        }
         }
         name
     }

@@ -10,6 +10,9 @@
 //! an attached descriptor if it has one. The answer is one message: 0 or an errno, then the
 //! program's pid, with the read ends of its output, its errors and its extra outputs attached.
 
+
+#[cfg(unix)]
+mod imp {
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
@@ -433,3 +436,101 @@ mod tests {
         assert_eq!(parse(b"\0\x02sh\0"), None, "a flag it does not know");
     }
 }
+
+}
+
+#[cfg(unix)]
+pub use imp::*;
+
+#[cfg(not(unix))]
+mod imp {
+    use std::ffi::OsStr;
+    use std::fs::File;
+    use std::io;
+    use std::path::Path;
+
+    pub const HELPER: &str = "programs-helper";
+    pub const OFFLINE: &str = "offline";
+    pub const MOST_EXTRA: usize = 8;
+    pub const MOST_ARGUMENTS: usize = 64 << 10;
+
+    pub type RawFd = i32;
+
+    #[derive(Debug)]
+    pub struct OwnedFd(pub RawFd);
+
+    impl OwnedFd {
+        pub fn as_raw_fd(&self) -> RawFd {
+            self.0
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct BorrowedFd<'a>(pub RawFd, pub std::marker::PhantomData<&'a ()>);
+
+    impl BorrowedFd<'_> {
+        pub fn as_raw_fd(&self) -> RawFd {
+            self.0
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct Started {
+        pub pid: u32,
+        pub output: File,
+        pub errors: File,
+        pub extra: Vec<File>,
+    }
+
+    pub struct Helper;
+
+    impl Helper {
+        pub fn start(_exe: &Path, _args: &[&str]) -> io::Result<Helper> {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "programs helper is Linux-only",
+            ))
+        }
+
+        pub fn run(
+            &self,
+            _argv: &[&OsStr],
+            _input: Option<BorrowedFd<'_>>,
+            _extra: usize,
+            _network: bool,
+        ) -> io::Result<Started> {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "programs helper is Linux-only",
+            ))
+        }
+    }
+
+    pub fn serve(_offline: bool) -> ! {
+        std::process::exit(0)
+    }
+
+    pub fn socket_pair() -> io::Result<[OwnedFd; 2]> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Unix socket_pair is Linux-only",
+        ))
+    }
+
+    pub fn send(_socket: RawFd, _bytes: &[u8], _fd: Option<RawFd>) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Unix SCM_RIGHTS send is Linux-only",
+        ))
+    }
+
+    pub fn receive(_socket: RawFd, _bytes: &mut [u8], _most: usize) -> io::Result<(usize, Vec<OwnedFd>)> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Unix SCM_RIGHTS receive is Linux-only",
+        ))
+    }
+}
+
+#[cfg(not(unix))]
+pub use imp::*;

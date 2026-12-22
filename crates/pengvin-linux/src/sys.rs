@@ -190,9 +190,9 @@ pub fn priority(tid: u32) -> io::Result<i32> {
     {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{
-            GetCurrentThread, GetThreadPriority, OpenThread, THREAD_PRIORITY_ERROR_RETURN,
-            THREAD_QUERY_LIMITED_INFORMATION,
+            GetCurrentThread, GetThreadPriority, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
         };
+        const THREAD_PRIORITY_ERROR_RETURN: i32 = i32::MAX;
         // SAFETY: handle lifecycle is scoped to this call.
         let prio = unsafe {
             let (handle, owned) = if tid == 0 || tid == self::tid() {

@@ -493,6 +493,7 @@ fn wait_on<const N: usize>(
     };
     let deadline = timeout.map(|t| clock::monotonic().saturating_add(t));
     let until = deadline.map_or(clock::Deadline::Never, clock::Deadline::Monotonic);
+    #[cfg(unix)]
     let until_spec = deadline.map(clock::timespec);
     let mut seen = [0u32; N];
     let mut on = [0usize; N];
@@ -553,11 +554,14 @@ fn wait_on<const N: usize>(
         if sleeping == 1 {
             futex::wait(word(on[0]), seen[on[0]], until);
         } else {
+            #[cfg(unix)]
             futex::wait_any(
                 sleeping,
                 |k| (word(on[k]), seen[on[k]]),
                 until_spec.as_ref(),
             );
+            #[cfg(windows)]
+            futex::wait_any(sleeping, |k| (word(on[k]), seen[on[k]]), until);
         }
         slept = true;
     }

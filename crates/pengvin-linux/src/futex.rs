@@ -191,6 +191,50 @@ pub(crate) fn wait_any<'a>(
     })
 }
 
+#[cfg(windows)]
+pub(crate) fn wait_any<'a>(
+    count: usize,
+    word: impl Fn(usize) -> (&'a AtomicU32, u32),
+    deadline: Deadline,
+) -> Woke {
+    use std::sync::atomic::Ordering;
+    use windows_sys::Win32::System::Threading::WaitOnAddress;
+
+    let count = count.min(MAX_WORDS);
+    if count == 0 {
+        return Woke::Again;
+    }
+    loop {
+        for i in 0..count {
+            let (at, seen) = word(i);
+            if at.load(Ordering::Acquire) != seen {
+                return Woke::Again;
+            }
+        }
+        let Some(rem_ms) = deadline_ms(deadline) else {
+            return Woke::TimedOut;
+        };
+        if rem_ms == 0 {
+            return Woke::TimedOut;
+        }
+        let (first, expected) = word(0);
+        let slice_ms = rem_ms.min(1);
+        let compare = expected;
+        // SAFETY: `first` and `compare` are valid aligned 4-byte addresses for the duration of the wait.
+        let ok = unsafe {
+            WaitOnAddress(
+                first.as_ptr() as *const core::ffi::c_void,
+                (&compare as *const u32) as *const core::ffi::c_void,
+                core::mem::size_of::<u32>(),
+                slice_ms,
+            )
+        };
+        if ok != 0 {
+            return Woke::Woken;
+        }
+    }
+}
+
 /// Wakes at most `n` waiters on `word`; how many it woke.
 pub fn wake(word: &AtomicU32, n: u32) -> u32 {
     wake_at(word.as_ptr(), n)

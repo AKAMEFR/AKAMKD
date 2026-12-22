@@ -1,13 +1,16 @@
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ops::Range;
+#[cfg(unix)]
 use std::os::fd::{IntoRawFd, RawFd};
+#[cfg(windows)]
+pub type RawFd = i32;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::dirty::{self, Faults, Method};
 use super::{
-    Access, PAGE, RESERVED, Refused, Row, Run, Source, State, Table, anywhere, hold_at, munmap,
-    pages, transact,
+    Access, FLAG_FIXED, PAGE, RESERVED, Refused, Row, Run, Source, State, Table, anywhere,
+    hold_at, munmap, pages, transact,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -123,34 +126,53 @@ impl Stored {
     }
 
     fn reach(&self, piece: &Piece, access: Access) -> Result<(), Refused> {
-        let (fd, prot) = (self.pages.fd, access.bits());
-        let to = piece.at as *mut c_void;
-        if !self.pages.whole || piece.within == 0 {
-            let from = (piece.page + piece.within as u64) as libc::off_t;
-            let flags = libc::MAP_SHARED | libc::MAP_FIXED;
-            // SAFETY: MAP_FIXED over `piece`, guest pages this table holds (a reservation or the
-            // store's window), from the store's own `fd` at an offset `pieces` took from it.
-            let got = unsafe { libc::mmap(to, piece.len, prot, flags, fd, from) };
-            return (got == to).then_some(()).ok_or_else(Refused::kernel);
+        #[cfg(unix)]
+        {
+            let (fd, prot) = (self.pages.fd, access.bits());
+            let to = piece.at as *mut c_void;
+            if !self.pages.whole || piece.within == 0 {
+                let from = (piece.page + piece.within as u64) as libc::off_t;
+                let flags = libc::MAP_SHARED | libc::MAP_FIXED;
+                // SAFETY: MAP_FIXED over `piece`, guest pages this table holds (a reservation or the
+                // store's window), from the store's own `fd` at an offset `pieces` took from it.
+                let got = unsafe { libc::mmap(to, piece.len, prot, flags, fd, from) };
+                return (got == to).then_some(()).ok_or_else(Refused::kernel);
+            }
+            let span = piece.within + piece.len;
+            let from = piece.page as libc::off_t;
+            // SAFETY: a fresh mapping anywhere of the store's own `fd`; it replaces nothing.
+            let aside =
+                unsafe { libc::mmap(std::ptr::null_mut(), span, prot, libc::MAP_SHARED, fd, from) };
+            if aside == libc::MAP_FAILED {
+                return Err(Refused::kernel());
+            }
+            let part = aside.wrapping_byte_add(piece.within);
+            let flags = libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED;
+            // SAFETY: moves the last `len` bytes of our `aside` mapping onto `to`, guest pages this
+            // table holds, as the MAP_FIXED path above maps them.
+            let moved = unsafe { libc::mremap(part, piece.len, piece.len, flags, to) } == to;
+            let refused = (!moved).then(Refused::kernel);
+            let left = if moved { piece.within } else { span };
+            // SAFETY: `aside..aside + left` is what is left of our own mapping after the move.
+            unsafe { libc::munmap(aside, left) };
+            refused.map_or(Ok(()), Err)
         }
-        let span = piece.within + piece.len;
-        let from = piece.page as libc::off_t;
-        // SAFETY: a fresh mapping anywhere of the store's own `fd`; it replaces nothing.
-        let aside =
-            unsafe { libc::mmap(std::ptr::null_mut(), span, prot, libc::MAP_SHARED, fd, from) };
-        if aside == libc::MAP_FAILED {
-            return Err(Refused::kernel());
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Memory::{MEM_COMMIT, VirtualAlloc};
+            // SAFETY: committing pages inside a reservation this table holds.
+            let got = unsafe {
+                VirtualAlloc(
+                    piece.at as *const c_void,
+                    piece.len,
+                    MEM_COMMIT,
+                    access.win_protect(),
+                )
+            };
+            (got as usize == piece.at)
+                .then_some(())
+                .ok_or_else(Refused::kernel)
         }
-        let part = aside.wrapping_byte_add(piece.within);
-        let flags = libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED;
-        // SAFETY: moves the last `len` bytes of our `aside` mapping onto `to`, guest pages this
-        // table holds, as the MAP_FIXED path above maps them.
-        let moved = unsafe { libc::mremap(part, piece.len, piece.len, flags, to) } == to;
-        let refused = (!moved).then(Refused::kernel);
-        let left = if moved { piece.within } else { span };
-        // SAFETY: `aside..aside + left` is what is left of our own mapping after the move.
-        unsafe { libc::munmap(aside, left) };
-        refused.map_or(Ok(()), Err)
     }
 
     fn count(&mut self, offset: u64, at: usize, len: usize, shown: bool) {
@@ -189,7 +211,7 @@ impl Stored {
                 },
                 Access::ReadWrite,
             ),
-            None => (hold_at(at, len, libc::MAP_FIXED) == at)
+            None => (hold_at(at, len, FLAG_FIXED) == at)
                 .then_some(())
                 .ok_or_else(Refused::kernel),
         }
@@ -222,8 +244,11 @@ impl Table {
         let (fd, ours) = (pages.fd, pages.ours);
         let stored = self.stored_as(pages);
         if stored.is_err() && ours {
+            #[cfg(unix)]
             // SAFETY: `ours` says the table owns `fd`, and the refused store kept no copy of it.
             unsafe { libc::close(fd) };
+            #[cfg(windows)]
+            let _ = fd;
         }
         stored
     }
@@ -271,6 +296,7 @@ impl Table {
             munmap(stored.window, stored.pages.bytes);
         }
         if stored.pages.ours {
+            #[cfg(unix)]
             // SAFETY: `ours`: the store owns `fd`; nothing shows it now and the store is dropped below.
             unsafe { libc::close(stored.pages.fd) };
         }
@@ -499,7 +525,7 @@ impl Table {
                 .iter()
                 .any(|row| row.state == State::Committed && row.access != Access::None);
             let held = dirty::replace(at, at + len, Self::faulted(&before), || {
-                if mapped && hold_at(at, len, libc::MAP_FIXED) != at {
+                if mapped && hold_at(at, len, FLAG_FIXED) != at {
                     return Err(Refused::kernel());
                 }
                 Ok(())
@@ -562,7 +588,7 @@ impl Table {
         });
         super::bits::gone(range.clone());
         let held = dirty::replace(range.start, range.end, Self::faulted(&before), || {
-            if mapped && hold_at(range.start, range.len(), libc::MAP_FIXED) != range.start {
+            if mapped && hold_at(range.start, range.len(), FLAG_FIXED) != range.start {
                 return Err(Refused::kernel());
             }
             Ok(())
@@ -597,7 +623,7 @@ impl Table {
         }
         if access == Access::None {
             dirty::replace(start, run.end, run.method, || {
-                if run.mapped() && hold_at(start, len, libc::MAP_FIXED) != start {
+                if run.mapped() && hold_at(start, len, FLAG_FIXED) != start {
                     return Err(Refused::kernel());
                 }
                 Ok(())
@@ -625,12 +651,16 @@ pub fn store(pages: Pages) -> Result<Store, Refused> {
 }
 
 pub fn ram(bytes: usize, window: bool) -> Result<Store, Refused> {
-    let file = super::memfd(c"title memory", libc::MFD_CLOEXEC, bytes)
-        .map_err(|error| Refused::Kernel(error.raw_os_error().unwrap_or(libc::EIO)))?;
+    #[cfg(unix)]
+    let fd = super::memfd(c"title memory", libc::MFD_CLOEXEC, bytes)
+        .map_err(|error| Refused::Kernel(error.raw_os_error().unwrap_or(libc::EIO)))?
+        .into_raw_fd();
+    #[cfg(windows)]
+    let fd: RawFd = -1;
     store(Pages {
         kind: Kind::Ram,
-        fd: file.into_raw_fd(),
-        ours: true,
+        fd,
+        ours: cfg!(unix),
         bytes,
         grain: bytes.next_power_of_two().max(PAGE),
         offsets: vec![Some(0)],

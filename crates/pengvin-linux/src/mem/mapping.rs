@@ -45,9 +45,8 @@ impl Mapping {
         };
         #[cfg(windows)]
         let at = {
-            use windows_sys::Win32::System::Memory::{
-                VirtualAlloc, MEM_COMMIT, MEM_RESERVE, MEM_WRITE_WATCH,
-            };
+            use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_COMMIT, MEM_RESERVE};
+            const MEM_WRITE_WATCH: u32 = 0x0020_0000;
             let watch_flag = match access {
                 Access::ReadExecute | Access::ReadWriteExecute => 0,
                 _ => MEM_WRITE_WATCH,

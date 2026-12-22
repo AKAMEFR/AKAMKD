@@ -29,12 +29,36 @@ pub enum Access {
 
 impl Access {
     pub fn bits(self) -> libc::c_int {
+        #[cfg(unix)]
         match self {
             Access::None => libc::PROT_NONE,
             Access::Read => libc::PROT_READ,
             Access::ReadWrite => libc::PROT_READ | libc::PROT_WRITE,
             Access::ReadExecute => libc::PROT_READ | libc::PROT_EXEC,
             Access::ReadWriteExecute => libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC,
+        }
+        #[cfg(windows)]
+        match self {
+            Access::None => 0,
+            Access::Read => 1,
+            Access::ReadWrite => 3,
+            Access::ReadExecute => 5,
+            Access::ReadWriteExecute => 7,
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn win_protect(self) -> u32 {
+        use windows_sys::Win32::System::Memory::{
+            PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_NOACCESS, PAGE_READONLY,
+            PAGE_READWRITE,
+        };
+        match self {
+            Access::None => PAGE_NOACCESS,
+            Access::Read => PAGE_READONLY,
+            Access::ReadWrite => PAGE_READWRITE,
+            Access::ReadExecute => PAGE_EXECUTE_READ,
+            Access::ReadWriteExecute => PAGE_EXECUTE_READWRITE,
         }
     }
 }
@@ -268,41 +292,94 @@ fn pages(at: usize, len: usize) -> Result<Range<usize>, Refused> {
     Ok(at - at % PAGE..end)
 }
 
+#[cfg(unix)]
+const FLAG_FIXED: libc::c_int = libc::MAP_FIXED;
+#[cfg(unix)]
+const FLAG_FIXED_NOREPLACE: libc::c_int = libc::MAP_FIXED_NOREPLACE;
+#[cfg(windows)]
+const FLAG_FIXED: libc::c_int = 1;
+#[cfg(windows)]
+const FLAG_FIXED_NOREPLACE: libc::c_int = 2;
+
 fn hold_at(at: usize, len: usize, flags: libc::c_int) -> usize {
-    let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | flags;
-    // SAFETY: an anonymous mapping; at 0 or MAP_FIXED_NOREPLACE it replaces nothing, and callers
-    // pass MAP_FIXED only over pages of a reservation this table holds, guest memory Rust never borrows.
-    let got = unsafe { libc::mmap(at as *mut c_void, len, libc::PROT_NONE, flags, -1, 0) };
-    if got == libc::MAP_FAILED {
-        0
-    } else {
+    #[cfg(unix)]
+    {
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | flags;
+        // SAFETY: an anonymous mapping; at 0 or MAP_FIXED_NOREPLACE it replaces nothing, and callers
+        // pass MAP_FIXED only over pages of a reservation this table holds, guest memory Rust never borrows.
+        let got = unsafe { libc::mmap(at as *mut c_void, len, libc::PROT_NONE, flags, -1, 0) };
+        if got == libc::MAP_FAILED {
+            0
+        } else {
+            got as usize
+        }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Memory::{
+            MEM_DECOMMIT, MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc, VirtualFree,
+        };
+        if flags == FLAG_FIXED {
+            // SAFETY: decommitting pages inside a reservation this table holds.
+            let ok = unsafe { VirtualFree(at as *mut c_void, len, MEM_DECOMMIT) };
+            return if ok != 0 { at } else { 0 };
+        }
+        // SAFETY: reserving virtual address space with PAGE_NOACCESS.
+        let got = unsafe { VirtualAlloc(at as *const c_void, len, MEM_RESERVE, PAGE_NOACCESS) };
         got as usize
     }
 }
 
+#[cfg(unix)]
 pub(crate) use crate::sys::memfd;
 
 fn munmap(at: usize, len: usize) -> bool {
-    // SAFETY: callers unmap only pages this table mapped itself (a fresh `hold_at`'s excess or a
-    // region it gives up), guest memory Rust never borrows.
-    unsafe { libc::munmap(at as *mut c_void, len) == 0 }
+    #[cfg(unix)]
+    {
+        // SAFETY: callers unmap only pages this table mapped itself (a fresh `hold_at`'s excess or a
+        // region it gives up), guest memory Rust never borrows.
+        unsafe { libc::munmap(at as *mut c_void, len) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        let _ = len;
+        use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
+        // SAFETY: releasing a reservation this table allocated.
+        unsafe { VirtualFree(at as *mut c_void, 0, MEM_RELEASE) != 0 }
+    }
 }
 
 fn anywhere(len: usize, align: usize) -> Result<usize, Refused> {
-    let wide = len.checked_add(align).ok_or(Refused::Asked)?;
-    let got = hold_at(0, wide, 0);
-    if got == 0 {
-        return Err(Refused::kernel());
+    #[cfg(windows)]
+    {
+        if align <= 65536 {
+            let got = hold_at(0, len, 0);
+            if got != 0 && got.is_multiple_of(align) {
+                return Ok(got);
+            }
+            if got != 0 {
+                munmap(got, len);
+            }
+        }
+        return within(SPACE.start, SPACE.end, align.max(65536), len);
     }
-    let base = got.next_multiple_of(align);
-    if base > got {
-        munmap(got, base - got);
+    #[cfg(unix)]
+    {
+        let wide = len.checked_add(align).ok_or(Refused::Asked)?;
+        let got = hold_at(0, wide, 0);
+        if got == 0 {
+            return Err(Refused::kernel());
+        }
+        let base = got.next_multiple_of(align);
+        if base > got {
+            munmap(got, base - got);
+        }
+        let tail = got + wide - (base + len);
+        if tail > 0 {
+            munmap(base + len, tail);
+        }
+        Ok(base)
     }
-    let tail = got + wide - (base + len);
-    if tail > 0 {
-        munmap(base + len, tail);
-    }
-    Ok(base)
 }
 
 pub(super) fn parse_maps(text: &str) -> Vec<(usize, usize)> {
@@ -319,9 +396,43 @@ pub(super) fn parse_maps(text: &str) -> Vec<(usize, usize)> {
 }
 
 fn mapped() -> Option<Vec<(usize, usize)>> {
-    Some(parse_maps(
-        &std::fs::read_to_string("/proc/self/maps").ok()?,
-    ))
+    #[cfg(unix)]
+    {
+        Some(parse_maps(
+            &std::fs::read_to_string("/proc/self/maps").ok()?,
+        ))
+    }
+    #[cfg(windows)]
+    {
+        use std::mem::{size_of, zeroed};
+        use windows_sys::Win32::System::Memory::{MEM_FREE, MEMORY_BASIC_INFORMATION, VirtualQuery};
+        let mut out = Vec::new();
+        let mut cursor = SPACE.start;
+        while cursor < SPACE.end {
+            // SAFETY: plain C struct written by VirtualQuery.
+            let mut mbi: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
+            let got = unsafe {
+                VirtualQuery(
+                    cursor as *const c_void,
+                    &mut mbi,
+                    size_of::<MEMORY_BASIC_INFORMATION>(),
+                )
+            };
+            if got == 0 || mbi.RegionSize == 0 {
+                break;
+            }
+            let start = mbi.BaseAddress as usize;
+            let end = start.saturating_add(mbi.RegionSize);
+            if mbi.State != MEM_FREE {
+                out.push((start, end));
+            }
+            if end <= cursor {
+                break;
+            }
+            cursor = end;
+        }
+        Some(out)
+    }
 }
 
 pub(super) fn first_gap(
@@ -348,7 +459,7 @@ fn within(lowest: usize, highest: usize, align: usize, len: usize) -> Result<usi
     for _ in 0..4 {
         let taken = mapped().ok_or(Refused::NoRoom)?;
         let at = first_gap(&taken, lowest, highest, align, len).ok_or(Refused::NoRoom)?;
-        let got = hold_at(at, len, libc::MAP_FIXED_NOREPLACE);
+        let got = hold_at(at, len, FLAG_FIXED_NOREPLACE);
         if got == at {
             return Ok(at);
         }
@@ -457,7 +568,7 @@ impl Table {
         let mut at = lo;
         for (start, end) in ours.iter().copied().chain([(hi, hi)]) {
             if start > at {
-                let got = hold_at(at, start - at, libc::MAP_FIXED_NOREPLACE);
+                let got = hold_at(at, start - at, FLAG_FIXED_NOREPLACE);
                 if got != at {
                     let error = std::io::Error::last_os_error();
                     if got != 0 {
@@ -507,7 +618,7 @@ impl Table {
                         return Err(Refused::Taken);
                     }
                 } else {
-                    let got = hold_at(at, len, libc::MAP_FIXED_NOREPLACE);
+                    let got = hold_at(at, len, FLAG_FIXED_NOREPLACE);
                     if got != at {
                         let refused = Refused::kernel();
                         if got != 0 {
@@ -560,7 +671,7 @@ impl Table {
 
     fn give_back(&mut self, base: usize, end: usize) -> bool {
         if self.held_in(&(base..end)) {
-            hold_at(base, end - base, libc::MAP_FIXED) == base
+            hold_at(base, end - base, FLAG_FIXED) == base
         } else {
             munmap(base, end - base)
         }
@@ -820,15 +931,24 @@ impl Table {
                 self.reprotect(start, &run, access, held.watch)
                     .map(|now| method = now)
             } else {
-                let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED;
-                // SAFETY: MAP_FIXED over `start..run.end`, pages of a reservation this table holds
-                // (`holding` checked it) and that are not committed, so nothing else lives there.
-                let got =
-                    unsafe { libc::mmap(start as *mut c_void, n, access.bits(), flags, -1, 0) };
+                #[cfg(unix)]
+                let got = {
+                    let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED;
+                    // SAFETY: MAP_FIXED over `start..run.end`, pages of a reservation this table holds
+                    // (`holding` checked it) and that are not committed, so nothing else lives there.
+                    unsafe { libc::mmap(start as *mut c_void, n, access.bits(), flags, -1, 0) }
+                };
+                #[cfg(windows)]
+                let got = {
+                    use windows_sys::Win32::System::Memory::{MEM_COMMIT, VirtualAlloc};
+                    // SAFETY: committing pages inside a reservation this table holds.
+                    unsafe { VirtualAlloc(start as *const c_void, n, MEM_COMMIT, access.win_protect()) }
+                };
                 if got as usize == start {
                     if let Some(watch) = held.watch {
                         refused = dirty::committed(start, run.end, watch, access);
                     } else if n >= (2 << 20) {
+                        #[cfg(unix)]
                         // SAFETY: `start..start + n` was just mapped anonymously and is not
                         // watched for 4 KiB dirty tracking; `MADV_HUGEPAGE` is a best-effort hint.
                         unsafe {
@@ -847,7 +967,7 @@ impl Table {
                             .is_ok()
                     } else {
                         dirty::gone(start, run.end);
-                        hold_at(start, n, libc::MAP_FIXED) == start
+                        hold_at(start, n, FLAG_FIXED) == start
                     };
                     if back {
                         self.set(start, run.end, run, &inside);
@@ -888,7 +1008,7 @@ impl Table {
         bits::unreadable(range.clone());
         let method = self.replacing(range.clone());
         let replaced = dirty::replace(range.start, range.end, method, || {
-            if hold_at(range.start, range.len(), libc::MAP_FIXED) != range.start {
+            if hold_at(range.start, range.len(), FLAG_FIXED) != range.start {
                 return Err(Refused::kernel());
             }
             Ok(())

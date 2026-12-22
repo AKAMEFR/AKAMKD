@@ -177,6 +177,17 @@ mod win_imp {
         pub access: Access,
     }
 
+    pub(super) fn access_of(prot: i32) -> Access {
+        let has = |bit| prot & bit != 0;
+        match (has(1), has(2), has(4)) {
+            (false, false, false) => Access::None,
+            (_, false, false) => Access::Read,
+            (_, true, false) => Access::ReadWrite,
+            (_, false, true) => Access::ReadExecute,
+            (_, true, true) => Access::ReadWriteExecute,
+        }
+    }
+
     fn access_from_win(prot: u32) -> Access {
         match prot & 0xFF {
             PAGE_READONLY => Access::Read,
@@ -311,6 +322,8 @@ mod win_imp {
 
 #[cfg(windows)]
 pub use win_imp::{HostRun, host_gap, host_run, kernel_access, next_host_segment, protect_host};
+#[cfg(windows)]
+pub(super) use win_imp::access_of;
 
 #[cfg(test)]
 mod tests {

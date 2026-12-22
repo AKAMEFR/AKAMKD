@@ -2,8 +2,17 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 
-use libc::{PROT_EXEC, PROT_READ, PROT_WRITE, SIGBUS, SIGSEGV, c_int, siginfo_t, ucontext_t};
+use libc::c_int;
+#[cfg(unix)]
+use libc::{PROT_EXEC, PROT_READ, PROT_WRITE, SIGBUS, SIGSEGV, siginfo_t, ucontext_t};
+#[cfg(windows)]
+const PROT_READ: c_int = 1;
+#[cfg(windows)]
+const PROT_WRITE: c_int = 2;
+#[cfg(windows)]
+const PROT_EXEC: c_int = 4;
 
+#[cfg(unix)]
 use crate::fault::{self, Order};
 use crate::mem::{Access, Mapping, PAGE};
 
@@ -274,6 +283,7 @@ impl Retry {
     }
 }
 
+#[cfg(unix)]
 fn monotonic_nanos() -> Option<u64> {
     let mut time = libc::timespec {
         tv_sec: 0,
@@ -282,6 +292,11 @@ fn monotonic_nanos() -> Option<u64> {
     // SAFETY: the initialized timespec is writable, and clock_gettime is async-signal-safe.
     (unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } == 0)
         .then(|| (time.tv_sec as u64) * 1_000_000_000 + time.tv_nsec as u64)
+}
+#[cfg(windows)]
+#[allow(dead_code)]
+fn monotonic_nanos() -> Option<u64> {
+    Some(crate::clock::monotonic().as_nanos() as u64)
 }
 
 thread_local! {
@@ -337,7 +352,14 @@ fn quiet(word: &AtomicU64) {
 }
 
 pub(super) fn install() -> Result<(), String> {
-    fault::register(Order::Dirty, &[SIGSEGV, SIGBUS], on_fault)
+    #[cfg(unix)]
+    {
+        fault::register(Order::Dirty, &[SIGSEGV, SIGBUS], on_fault)
+    }
+    #[cfg(windows)]
+    {
+        Ok(())
+    }
 }
 
 /// Pages `[at, end)` just mapped with `access` (the driver mapped them, or the watch began over
@@ -487,9 +509,20 @@ fn kernel_access(word: u64) -> c_int {
 }
 
 fn protect(at: usize, end: usize, prot: c_int) -> bool {
-    // SAFETY: pages of a committed run of the table, mapped by the card driver; changing their
-    // protection makes no reference invalid.
-    unsafe { libc::mprotect(at as *mut c_void, end - at, prot) == 0 }
+    #[cfg(unix)]
+    {
+        // SAFETY: pages of a committed run of the table, mapped by the card driver; changing their
+        // protection makes no reference invalid.
+        unsafe { libc::mprotect(at as *mut c_void, end - at, prot) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Memory::VirtualProtect;
+        let win_prot = crate::mem::host::access_of(prot).win_protect();
+        let mut old = 0u32;
+        // SAFETY: pages of a committed run of the table; changing their protection makes no reference invalid.
+        unsafe { VirtualProtect(at as *const c_void, end - at, win_prot, &mut old) != 0 }
+    }
 }
 
 fn give(at: usize, end: usize, word: u64) -> bool {
@@ -879,6 +912,7 @@ fn gave(word: &AtomicU64, done: bool) {
 /// `SEGV_ACCERR` where `mprotect` took the access, `SIGBUS` with `BUS_ADRERR` where the signalled
 /// userfaultfd did. Async-signal-safe: atomics, `mprotect` or the userfaultfd's `ioctl`, and
 /// `write` on failure.
+#[cfg(unix)]
 unsafe fn on_fault(sig: c_int, info: &siginfo_t, uc: &mut ucontext_t) -> bool {
     const WRITE_FAULT: i64 = 2;
     // `SEGV_ACCERR` and `BUS_ADRERR` (`asm-generic/siginfo.h`).

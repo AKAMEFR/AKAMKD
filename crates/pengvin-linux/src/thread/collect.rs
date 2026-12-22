@@ -5,17 +5,24 @@
 //! still in the handler of the last collection blocks it until its sigreturn, and the signal waits
 //! pending. One that has not answered by [`WAIT`] and still masks it is named as masking it.
 
+#[cfg(unix)]
 use std::ffi::c_void;
 use std::fmt::Write;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+#[cfg(unix)]
 use std::sync::OnceLock;
+#[cfg(unix)]
 use pengvin_probe::Mutex;
 use std::time::Duration;
 
+#[cfg(unix)]
 use libc::{c_int, siginfo_t, ucontext_t};
 
 use super::unwind::{self, Copied, How, Objects};
-use crate::{clock, fault, futex};
+use crate::{clock, fault};
+#[cfg(unix)]
+use crate::futex;
 
 const SLOTS: usize = 1024;
 pub const CAP: usize = 512 * 1024;
@@ -51,6 +58,7 @@ impl Registers {
         self.gpr[RSP]
     }
 
+    #[cfg(unix)]
     pub fn from_context(uc: &ucontext_t) -> Self {
         let gregs = &uc.uc_mcontext.gregs;
         Self {
@@ -60,8 +68,11 @@ impl Registers {
     }
 }
 
+#[cfg(unix)]
+mod unix_collect {
+use super::*;
 /// `gregs`' index of each register in machine order.
-const MACHINE: [usize; 16] = [
+pub(super) const MACHINE: [usize; 16] = [
     libc::REG_RAX as usize,
     libc::REG_RCX as usize,
     libc::REG_RDX as usize,
@@ -89,7 +100,7 @@ struct Slot {
     buffer: AtomicUsize,
 }
 
-static TABLE: [Slot; SLOTS] = [const {
+pub(super) static TABLE: [Slot; SLOTS] = [const {
     Slot {
         state: AtomicU64::new(FREE),
         registers: [const { AtomicU64::new(0) }; 17],
@@ -98,14 +109,14 @@ static TABLE: [Slot; SLOTS] = [const {
     }
 }; SLOTS];
 
-static ANSWERED: AtomicU32 = AtomicU32::new(0);
-static GENERATION: AtomicU64 = AtomicU64::new(0);
-static COLLECTING: Mutex<()> = Mutex::new(());
+pub(super) static ANSWERED: AtomicU32 = AtomicU32::new(0);
+pub(super) static GENERATION: AtomicU64 = AtomicU64::new(0);
+pub(super) static COLLECTING: Mutex<()> = Mutex::new(());
 static INSTALLED: OnceLock<Result<(), String>> = OnceLock::new();
 
 /// Installs the handler for [`fault::collect_signal`], once per process. The signal must have the
 /// default disposition: one somebody else handles is refused, naming its handler.
-pub fn install() -> Result<(), String> {
+pub(super) fn install() -> Result<(), String> {
     INSTALLED
         .get_or_init(|| install_on(fault::collect_signal()).map_err(|e| e.to_string()))
         .clone()
@@ -230,6 +241,20 @@ unsafe fn answer(info: &siginfo_t, uc: &ucontext_t) {
     ANSWERED.fetch_add(1, Ordering::Release);
     futex::wake(&ANSWERED, 1);
 }
+}
+#[cfg(unix)]
+use unix_collect::MACHINE;
+
+pub fn install() -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        unix_collect::install()
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -342,6 +367,7 @@ pub fn describe(syscall: &Syscall, place: impl Fn(u64) -> String) -> String {
     }
 }
 
+#[cfg(unix)]
 fn affinity(tid: i32) -> Vec<usize> {
     crate::sys::affinity(tid).map_or_else(|_| Vec::new(), |mask| {
         crate::cpu::CpuSet::from(mask).iter().collect()
@@ -369,10 +395,12 @@ pub fn cpu_list(cpus: &[usize]) -> String {
     out
 }
 
+#[cfg(unix)]
 fn task(tid: i32, file: &str) -> Option<String> {
     std::fs::read_to_string(format!("/proc/self/task/{tid}/{file}")).ok()
 }
 
+#[cfg(unix)]
 fn masks(tid: i32, sig: c_int) -> Option<bool> {
     let status = task(tid, "status")?;
     let line = status.lines().find_map(|l| l.strip_prefix("SigBlk:"))?;
@@ -380,6 +408,10 @@ fn masks(tid: i32, sig: c_int) -> Option<bool> {
     Some(blocked & 1 << (sig - 1) != 0)
 }
 
+#[cfg(unix)]
+mod unix_send {
+use super::*;
+use super::unix_collect::*;
 #[repr(C)]
 struct QueueInfo {
     signo: c_int,
@@ -432,7 +464,7 @@ fn wait_until(deadline: Duration, done: impl Fn() -> bool) {
     }
 }
 
-pub fn collect() -> Result<Vec<Thread>, String> {
+pub(super) fn collect() -> Result<Vec<Thread>, String> {
     collect_within(WAIT)
 }
 
@@ -555,6 +587,21 @@ fn collect_within(wait: Duration) -> Result<Vec<Thread>, String> {
         }
     }
     Ok(threads)
+}
+}
+
+#[cfg(unix)]
+pub(crate) use unix_send::send;
+
+pub fn collect() -> Result<Vec<Thread>, String> {
+    #[cfg(unix)]
+    {
+        unix_send::collect()
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(Vec::new())
+    }
 }
 
 /// ```text
