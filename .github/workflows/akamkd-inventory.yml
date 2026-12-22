@@ -3,7 +3,7 @@ on:
   push:
     branches: [ chore/akamkd-inventory ]
 permissions:
-  contents: read
+  contents: write
 jobs:
   inventory:
     if: github.repository == 'AKAMEFR/AKAMKD' && github.actor == 'AKAMEFR'
@@ -13,37 +13,112 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: 6246e2a61d0c93161fb49e3d2c7757eeb0db3510
-          persist-credentials: false
+          persist-credentials: true
       - name: Review tracked names and compatibility boundaries
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from collections import Counter
-          import re, subprocess, pathlib
+          import re, subprocess, pathlib, tomllib
           paths=subprocess.check_output(['git','ls-files','-z']).decode().strip('\0').split('\0')
           old=re.compile('pengvin',re.I)
-          stats=Counter()
+          names={'pengvin':'akamkd','PENGVIN':'AKAMKD','PengVIn':'AKAMKD','Pengvin':'Akamkd'}
+          def rename(text):
+              return old.sub(lambda m:names[m[0]],text).replace('lockup-penguin','lockup-mark').replace('akamkd-penguin-inverse','akamkd-mark-inverse')
+          # Existing wire formats, native extension ABI names and user-data locations
+          # must not be renamed along with crate references and documentation.
+          fixed=re.compile(r'pengvin-community(?:-mods)?|seed\.pengvin\.dev|(?<!/)pengvin-(?:experiments|diagnostics)/|~pengvin/mods/|\.pengvin(?:\.mod\b|(?=/|["\x27\0\x60]))|\.pengvin-(?:build\b|browser\.json|root\b)|pengvin-menu\.ini|\bpengvin_(?:mod_entry|mod_v1|mod_v2|mod_load_v1|plugin_init)\b')
+          def rewrite(line):
+              if 'Copyright' in line and old.search(line):return line
+              at=0
+              out=[]
+              for m in fixed.finditer(line):
+                  out.extend([rename(line[at:m.start()]),m[0]])
+                  at=m.end()
+              out.append(rename(line[at:]))
+              return ''.join(out)
+          def fix(name,text):
+              if name.startswith('.github/') or name in ('README.md','LICENSE') or name.endswith('/LICENSE'):return text
+              if name=='THIRD-PARTY.md':
+                  # Keep the original authorship and dates intact. Update references to current files.
+                  return re.sub(r'(?:crates|apps|vendor)/pengvin[-/\w.]*|pengvin_linux::|pengvin gui',lambda m:rename(m[0]),text)
+              if name=='crates/pengvin-core/src/paths.rs':
+                  text=text.replace('#[cfg(not(windows))]\nconst NAME: &str = "PengVIn";\n#[cfg(windows)]\n','')
+              if name=='crates/pengvin-hle/src/modules/gameinput.rs':
+                  text=text.replace('id[..7].copy_from_slice(b"pengvin");','id[..b"akamkd".len()].copy_from_slice(b"akamkd");')
+              if name=='crates/pengvin-hle/src/modules/dstorage/store.rs':
+                  text=text.replace(r'b"pengvin decoded\0"',r'b"akamkd decoded\0\0"')
+              if name=='crates/pengvin-loader/src/title_read.rs':
+                  text=text.replace('let mut back = [0u8; 7];','let mut back = [0u8; b"akamkd".len()];')
+              if name=='crates/pengvin-runtime/src/presence.rs':
+                  text=text.replace('https://seed.radicle.garden/raw/rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b/head/assets/discord','https://raw.githubusercontent.com/AKAMEFR/AKAMKD/chore/akamkd-workspace/assets/discord')
+              text=text.replace('io.github.lobomfz.PengVIn','io.github.AKAMEFR.AKAMKD')
+              out=[]
+              for line in text.splitlines(keepends=True):
+                  if name.endswith('/paths.rs') and 'let legacy =' in line:out.append(line);continue
+                  if name=='mods/villain-wear/src/lib.rs' and 'PengVIn' in line and ('legacy' in line.lower() or '.join("PengVIn")' in line):out.append(line);continue
+                  out.append(rewrite(line) if old.search(line) or 'penguin' in line else line)
+              text=''.join(out)
+              if name=='apps/pengvin/src/settings.rs':
+                  text=text.replace('pub enum DiscordIcon {\n    Akamkd,','pub enum DiscordIcon {\n    #[serde(alias = "pengvin")]\n    Akamkd,')
+              if name=='Cargo.lock':
+                  head,*parts=text.split('[[package]]\n')
+                  def key(part):
+                      d=tomllib.loads(part)
+                      return d['name']
+                  def deps(m):
+                      return m[1]+''.join(sorted(m[2].splitlines(keepends=True)))+m[3]
+                  parts=[re.sub(r'(?m)^(dependencies = \[\n)((?: "[^"\n]+",\n)+)(\])',deps,p.rstrip()+'\n\n') for p in parts]
+                  text=head+''.join('[[package]]\n'+x for x in sorted(parts,key=key)).rstrip()+'\n'
+                  assert any(p['name']=='akamkd' for p in tomllib.loads(text)['package'])
+              return text
+          changed=moved=0
+          new={}
+          left=Counter()
           for name in paths:
+              dest=rename(name)
+              assert dest.casefold() not in new,(name,dest)
+              new[dest.casefold()]=name
               p=pathlib.Path(name)
-              if p.is_symlink(): continue
+              assert not p.is_symlink()
               data=p.read_bytes()
-              if b'\0' in data:continue
-              for i,line in enumerate(data.decode('utf8','ignore').splitlines(),1):
-                  if not old.search(line) and 'penguin' not in line.lower(): continue
-                  tests={
-                    'patch':r'(?i)pengvin',
-                    'external':r'(?i)(\.dev|\.org|gtahub|community-mods|://|\.network|\.com/|\.gg/|\.net/|\.xyz/|/receiver/|[Pp]rotocol|app_id|application_id|\.io/|\.arpa|domain|rad:|\.onion|discord\.gg|cdn\.)',
-                    'state':r'(?i)\.pengvin\b|(?<![_-])pengvin\.mod|pengvin-(?:mods|mod-?state|manifest|data|profile)\b',
-                    'abi':r'\bpengvin_(mod_entry|mod_v\d|mod_load_v1|plugin_init)\b',
-                    'camel':r'Pengvin|penguin',
-                    'special':r'(?:\[\d+\]|[Mm]agic|[Ss]ymbol|\.as_bytes\(|\.starts_with\(|\.strip_prefix\(|\.strip_suffix\(|(?:\bconst|\bstatic) [A-Z_]+\s*:\s*&str\s*=|\.ends_with\()',
-                    'env':r'["\x27]PENGVIN_'
-                  }
-                  for kind,rx in tests.items():
-                      if kind=='patch' and p.suffix!='.patch':continue
-                      if re.search(rx,line):
-                          stats[kind]+=1
-                          if stats[kind]<=170: print('sample',kind,f'{name}:{i} {line.strip()[:165]}')
-          print('files',stats)
+              if b'\0' not in data and re.search(br'pengvin|penguin',data,re.I):
+                  text=data.decode('utf8')
+                  edited=fix(name,text)
+                  if edited!=text:
+                      p.write_bytes(edited.encode('utf8'))
+                      changed+=1
+                  if old.search(edited):left[dest]=len(old.findall(edited))
+              if name!=dest:
+                  target=pathlib.Path(dest)
+                  assert not target.exists(),dest
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  p.rename(target)
+                  moved+=1
+          for f in pathlib.Path('.').rglob('Cargo.toml'):
+              if not f.is_file():continue
+              data=tomllib.loads(f.read_text())
+              for group in ('dependencies','dev-dependencies','build-dependencies'):
+                  for k,v in data.get(group,{}).items():
+                      if isinstance(v,dict) and 'path' in v and 'akamkd' in v['path']:
+                          assert (f.parent/v['path']/'Cargo.toml').is_file(),(f,k)
+          print('changed',changed,'moved',moved,'oldPaths',sum(bool(old.search(x)) for x in new))
+          for path,count in left.items(): print('retained',path,count)
           PY
+          # Rasterize the existing launcher and title SVGs for shortcuts and presence.
+          if ! command -v rsvg-convert >/dev/null; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install --no-install-recommends -y librsvg2-bin
+          fi
+          assets=crates/akamkd-gui/assets
+          for size in 256 512; do
+            rsvg-convert -w "$size" -h "$size" "$assets/brand/launcher.svg" -o "$assets/icon-$size.png"
+            rsvg-convert -w "$size" -h "$size" "$assets/brand/title.svg" -o "$assets/title-$size.png"
+          done
+          cp "$assets/icon-512.png" assets/discord/logo.png
+          git add -A -f -- .
+          test "$(git ls-files | wc -l)" = "$(git ls-tree -r --name-only HEAD | wc -l)"
+          git diff --cached --stat | tail -1
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Rename the AKAMKD workspace, executables, resources and documentation'
+          git push origin HEAD:refs/heads/chore/akamkd-workspace
