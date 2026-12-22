@@ -1,3 +1,4 @@
+# flake.nix also reads this pin for the AKAMKD development shell.
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]

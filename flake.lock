@@ -1,4 +1,6 @@
 {
+  "version": 7,
+  "root": "root",
   "nodes": {
     "nixpkgs": {
       "locked": {
@@ -42,7 +44,5 @@
         "type": "github"
       }
     }
-  },
-  "root": "root",
-  "version": 7
+  }
 }

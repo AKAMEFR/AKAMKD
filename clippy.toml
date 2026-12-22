@@ -1,1 +1,2 @@
+# AKAMKD uses this limit for the clippy::type_complexity lint.
 type-complexity-threshold = 300
