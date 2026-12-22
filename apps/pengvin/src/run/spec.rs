@@ -130,7 +130,7 @@ impl<H: Serialize> Spec<H> {
                 // A missing program would look like a child that started and died
                 // because the process we spawn here is the scope manager.
                 if !self.exe.try_exists().at(self.exe.display())? {
-                    return Err(Failure::Tool("Restart PengVIn because its executable is no longer available.".into()));
+                    return Err(Failure::Tool("Restart AKAMKD because its executable is no longer available.".into()));
                 }
                 let mut command = Command::new("systemd-run");
                 command

@@ -331,7 +331,7 @@ impl Reporter {
             }
             Event::Refused { message, .. } => {
                 drop(out);
-                eprintln!("pengvin: {message}");
+                eprintln!("AKAMKD: {message}");
                 return;
             }
             Event::Phase { .. } | Event::Shaders(_) | Event::Building { .. } => {}
@@ -346,7 +346,7 @@ impl Reporter {
             ""
         };
         let line = format!(
-            "PengVIn        version={} commit={}{dirty}\n",
+            "AKAMKD        version={} commit={}{dirty}\n",
             env!("CARGO_PKG_VERSION"),
             crate::revision::SHORT,
         );

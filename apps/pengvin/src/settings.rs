@@ -159,10 +159,10 @@ pengvin_core::section! {
         #[help = "Every add-on reads as owned. Off, none does."]
         pub add_ons: bool = true,
         #[title = "Splash screen"]
-        #[help = "PengVIn's startup screen."]
+        #[help = "AKAMKD's startup screen."]
         pub splash: bool = true,
-        #[title = "PengVIn page in pause menu"]
-        #[help = "Adds a PengVIn page to the pause menu, to change display settings while you play."]
+        #[title = "AKAMKD page in pause menu"]
+        #[help = "Adds an AKAMKD page to the pause menu for adjusting display settings during play."]
         pub menu: bool = true,
         #[title = "CPU affinity"]
         #[help = "Split keeps title threads on separate cores. All cores lets Linux decide."]
@@ -179,7 +179,7 @@ pengvin_core::section! {
 }
 
 pengvin_core::choices!(DiscordIcon {
-    DiscordIcon::Pengvin => "PengVIn",
+    DiscordIcon::Pengvin => "AKAMKD",
     DiscordIcon::Discord => "Discord default",
     DiscordIcon::Custom => "Custom",
 });

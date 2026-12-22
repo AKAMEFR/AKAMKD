@@ -1298,7 +1298,7 @@ impl App {
                         releases.offer.map_or(Check::Current, Check::Available)
                     }
                     Err(failure) => {
-                        eprintln!("pengvin: {failure}");
+                        eprintln!("AKAMKD: {failure}");
                         let reason = failure.message().lines().next_back().unwrap_or("No release information received.");
                         Check::Failed(crate::logging::line(reason).text)
                     }
@@ -1512,7 +1512,7 @@ impl App {
                         }
                     }
                     Said::Event(Event::Refused { kind, message, .. }) => {
-                        state.output.line(&format!("pengvin: {message}"));
+                        state.output.line(&format!("AKAMKD: {message}"));
                         app.set_message(s(match kind {
                             "game" => "Title files missing",
                             "driver"
@@ -1577,7 +1577,7 @@ impl App {
                         &state.output,
                     );
                     self.desk.borrow_mut().failed(trouble);
-                    state.output.line(&format!("pengvin: {failure}"));
+                    state.output.line(&format!("AKAMKD: {failure}"));
                     state.failed = Some((step, failure));
                 }
                 Done::Updated(Ok(updated)) => {
@@ -1605,7 +1605,7 @@ impl App {
                     );
                     self.desk.borrow_mut().failed(trouble);
                     updates::failure(&app, &state.output, &failure);
-                    state.output.line(&format!("pengvin: {failure}"));
+                    state.output.line(&format!("AKAMKD: {failure}"));
                 }
                 Done::Benchmarked(Ok(code)) => {
                     app.set_benchmark_status(s(if code == ExitCode::from(130) {
@@ -1619,7 +1619,7 @@ impl App {
                     }));
                 }
                 Done::Benchmarked(Err(error)) => {
-                    state.output.line(&format!("pengvin: {error}"));
+                    state.output.line(&format!("AKAMKD: {error}"));
                     app.set_benchmark_status(s(error));
                 }
                 Done::Panicked => app.set_message(s("An unexpected error occurred.")),
@@ -3341,7 +3341,7 @@ pub fn run(args: Args) -> ExitCode {
     match opened(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            eprintln!("pengvin: the window cannot open: {why}");
+            eprintln!("AKAMKD: the window cannot open: {why}");
             ExitCode::FAILURE
         }
     }

@@ -120,7 +120,7 @@ impl Cause {
     pub fn said(self) -> String {
         match self {
             Self::Display(_) => self.message().to_owned(),
-            Self::SystemMemory => format!("PengVIn ended the title: {}", self.message()),
+            Self::SystemMemory => format!("AKAMKD ended the title: {}", self.message()),
             Self::GpuMemory | Self::GpuMemoryRebarOff => format!("GPU device lost: {}", self.message()),
         }
     }

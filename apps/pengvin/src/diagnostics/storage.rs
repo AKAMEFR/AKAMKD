@@ -128,7 +128,7 @@ pub(super) fn open() -> Result<Connection> {
                 tx.execute("UPDATE reports SET status=CASE WHEN attempted=1 THEN 'unconfirmed' ELSE 'local' END WHERE target!=?1 AND status IN ('recording','queued','failed','deleting')", [CHANNEL])?;
             }
             2 | 3 => (),
-            _ => anyhow::bail!("This report history needs a newer version of PengVIn"),
+            _ => anyhow::bail!("This report history needs a newer version of AKAMKD"),
         }
         if !tx.table_exists(None, "replies")? {
             tx.execute_batch(

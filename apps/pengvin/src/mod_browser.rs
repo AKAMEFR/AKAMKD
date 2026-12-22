@@ -1066,7 +1066,7 @@ fn curl_get(url: &str, accept: &str, bearer: Option<&str>) -> Result<(u16, Strin
         "--header",
         accept,
         "--user-agent",
-        "PengVIn",
+        "AKAMKD",
         "--header",
         "@-",
         url,
@@ -1118,7 +1118,7 @@ fn curl_download_public(url: &str, dest: &Path, max_bytes: u64) -> Result<()> {
             "--max-filesize",
             &max_bytes.to_string(),
             "--user-agent",
-            "PengVIn",
+            "AKAMKD",
             "-o",
         ])
         .arg(dest)
@@ -2615,7 +2615,7 @@ pub fn remove_mod(mods_root: &Path, id: &str) -> Result<()> {
             );
             ensure!(
                 !folder.join(BUILTIN_MARK).is_file(),
-                "{id} is managed by PengVIn's built-in mods and cannot be removed from the browser."
+                "{id} is managed by AKAMKD's built-in mods and cannot be removed from the browser."
             );
             ensure!(
                 !meta.is_dir() || folder.join(RECORD_FILE).is_file(),
@@ -3301,7 +3301,7 @@ mod tests {
         let vise = catalog.get("vise").unwrap();
         let snapshot = CatalogSnapshot::builtin(SourceKind::GtaHub, "tip".into(), catalog.clone());
         // How the folder got there; neither has an install record.
-        for (name, mark) in [("put there by hand", None), ("built by PengVIn", Some(BUILTIN_MARK))] {
+        for (name, mark) in [("put there by hand", None), ("built by AKAMKD", Some(BUILTIN_MARK))] {
             let tmp = tempfile::tempdir().unwrap();
             let root = tmp.path().join("mods");
             fake_install(&root, vise, "tree", "1.0.0");

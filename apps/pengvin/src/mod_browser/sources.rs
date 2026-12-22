@@ -493,7 +493,7 @@ fn save_to(file: &Path, sources: Vec<String>) -> Result<()> {
 /// kept as they are.
 pub fn add_to(file: &Path, input: &str) -> Result<SourceLink> {
     let link = SourceLink::parse(input)?;
-    ensure!(!link.is_builtin(), "That is PengVIn's own catalog, which is already listed.");
+    ensure!(!link.is_builtin(), "That is AKAMKD's own catalog, which is already listed.");
     let mut raw = read_raw(file)?;
     let key = link.key();
     ensure!(
@@ -1281,7 +1281,7 @@ mod tests {
         // loader's reason, also for a mod.toml with keys from a newer PengVIn.
         let (major, minor) = (pengvin_runtime::mods::api::ABI_VERSION, pengvin_runtime::mods::api::ABI_MINOR);
         let newer = format!("{major}.{}", minor + 1);
-        let future = Some("needs a newer PengVIn");
+        let future = Some("needs a newer AKAMKD");
         for (abi, extra, refusal) in [
             (format!("{major}.0"), "", None),
             (format!("{major}.{minor}"), "", None),

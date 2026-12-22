@@ -4,20 +4,49 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+#[cfg(not(windows))]
 const NAME: &str = "PengVIn";
+#[cfg(windows)]
+const NAME: &str = "AKAMKD";
 
 pub fn home() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_absolute()) {
+        return profile;
+    }
     std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
 fn xdg(variable: &str, fallback: &str) -> PathBuf {
-    std::env::var_os(variable)
+    let override_dir = std::env::var_os(variable)
         .map(PathBuf::from)
-        .filter(|base| base.is_absolute())
-        .unwrap_or_else(|| home().join(fallback))
-        .join(NAME)
+        .filter(|base| base.is_absolute());
+    #[cfg(not(windows))]
+    return override_dir.unwrap_or_else(|| home().join(fallback)).join(NAME);
+    #[cfg(windows)]
+    {
+        let legacy = override_dir.clone().unwrap_or_else(|| home().join(fallback)).join("PengVIn");
+        let current = if let Some(dir) = override_dir {
+            dir.join(NAME)
+        } else {
+            let config = variable == "XDG_CONFIG_HOME";
+            let base = std::env::var_os(if config { "APPDATA" } else { "LOCALAPPDATA" })
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home().join(if config { "AppData/Roaming" } else { "AppData/Local" }))
+                .join(NAME);
+            match variable {
+                "XDG_CACHE_HOME" => base.join("Cache"),
+                "XDG_STATE_HOME" => base.join("State"),
+                "XDG_DATA_HOME" => base.join("Data"),
+                _ => base,
+            }
+        };
+        // Keep existing installations on their original directories until explicitly migrated.
+        if !current.exists() && legacy.is_dir() { legacy } else { current }
+    }
 }
 
 pub fn config_home() -> PathBuf {
