@@ -35,8 +35,14 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::OpenOptions;
 use std::hash::{BuildHasherDefault, Hash, Hasher};
+#[cfg(unix)]
 use std::os::unix::fs::{FileExt, MetadataExt};
+#[cfg(unix)]
 use std::os::unix::io::AsRawFd;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::{Acquire, Release}};
 use std::sync::{Condvar, Mutex, OnceLock, RwLock, TryLockError};
@@ -234,6 +240,7 @@ fn disk_budget(free: u64, floor: u64) -> u64 {
 const FREE_FLOOR: u64 = 4 << 30;
 
 /// The bytes free to an unprivileged writer on the file system holding `dir`, or `u64::MAX`.
+#[cfg(unix)]
 fn disk_free(dir: &Path) -> u64 {
     use std::os::unix::ffi::OsStrExt;
     let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
@@ -245,6 +252,28 @@ fn disk_free(dir: &Path) -> u64 {
         return u64::MAX;
     }
     (vfs.f_bavail as u64).saturating_mul(vfs.f_frsize as u64)
+}
+
+#[cfg(windows)]
+fn disk_free(dir: &Path) -> u64 {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetDiskFreeSpaceExW(
+            dir: *const u16,
+            free_bytes_available: *mut u64,
+            total_bytes: *mut u64,
+            total_free_bytes: *mut u64,
+        ) -> i32;
+    }
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut avail = 0u64;
+    let mut total = 0u64;
+    let mut free = 0u64;
+    if unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) } == 0 {
+        return u64::MAX;
+    }
+    avail
 }
 
 struct Entry {
@@ -401,7 +430,11 @@ struct Files {
 
 fn read_all_at(file: &std::fs::File, mut out: &mut [u8], mut at: u64) -> std::io::Result<()> {
     while !out.is_empty() {
-        match file.read_at(out, at)? {
+        #[cfg(unix)]
+        let step = file.read_at(out, at)?;
+        #[cfg(windows)]
+        let step = file.seek_read(out, at)?;
+        match step {
             0 => return Err(std::io::ErrorKind::UnexpectedEof.into()),
             n => {
                 out = &mut out[n..];
@@ -410,6 +443,28 @@ fn read_all_at(file: &std::fs::File, mut out: &mut [u8], mut at: u64) -> std::io
         }
     }
     Ok(())
+}
+
+fn write_all_at(file: &std::fs::File, mut buf: &[u8], mut at: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        file.write_all_at(buf, at)
+    }
+    #[cfg(windows)]
+    {
+        while !buf.is_empty() {
+            match file.seek_write(buf, at) {
+                Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    buf = &buf[n..];
+                    at += n as u64;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
 }
 
 fn crc(bytes: &[u8]) -> u32 {
@@ -421,9 +476,38 @@ fn load(store: &Store, dir: &Path) -> std::io::Result<Files> {
     std::fs::create_dir_all(dir)?;
     let open = |name: &str| OpenOptions::new().read(true).write(true).create(true).truncate(false).open(dir.join(name));
     let (data, index) = (open("data.bin")?, open("index.bin")?);
+    #[cfg(unix)]
     // SAFETY: a file descriptor we hold; flock has no memory effects.
     if unsafe { libc::flock(data.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         return Err(std::io::Error::other("another process uses this store"));
+    }
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct Overlapped {
+            internal: usize,
+            internal_high: usize,
+            offset: u32,
+            offset_high: u32,
+            event: *mut core::ffi::c_void,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn LockFileEx(
+                file: *mut core::ffi::c_void,
+                flags: u32,
+                reserved: u32,
+                len_low: u32,
+                len_high: u32,
+                overlapped: *mut Overlapped,
+            ) -> i32;
+        }
+        const LOCKFILE_FAIL_IMMEDIATELY: u32 = 1;
+        const LOCKFILE_EXCLUSIVE_LOCK: u32 = 2;
+        let mut ov = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0, event: core::ptr::null_mut() };
+        if unsafe { LockFileEx(data.as_raw_handle(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, u32::MAX, u32::MAX, &mut ov) } == 0 {
+            return Err(std::io::Error::other("another process uses this store"));
+        }
     }
     let mut header = [0u8; HEADER as usize];
     header[..16].copy_from_slice(MAGIC);
@@ -436,8 +520,8 @@ fn load(store: &Store, dir: &Path) -> std::io::Result<Files> {
         let had = data.metadata()?.len();
         data.set_len(0)?;
         index.set_len(0)?;
-        data.write_all_at(&header, 0)?;
-        index.write_all_at(&header, 0)?;
+        write_all_at(&data, &header, 0)?;
+        write_all_at(&index, &header, 0)?;
         tracing::info!(dir = %dir.display(), emptied_mib = had >> 20, "decoded store: new (another decoder, format or none before)");
         return Ok(Files { data, index, data_end: HEADER, index_end: HEADER });
     }
@@ -511,7 +595,7 @@ struct Batch {
 impl Batch {
     fn flush_data(&mut self, files: &Files) -> std::io::Result<()> {
         if !self.data.is_empty() {
-            files.data.write_all_at(&self.data, files.data_end - self.data.len() as u64)?;
+            write_all_at(&files.data, &self.data, files.data_end - self.data.len() as u64)?;
             self.data.clear();
         }
         Ok(())
@@ -569,7 +653,7 @@ impl Batch {
             files.data_end += bytes.len() as u64;
         } else {
             self.flush_data(files)?;
-            files.data.write_all_at(bytes, files.data_end)?;
+            write_all_at(&files.data, bytes, files.data_end)?;
             files.data_end += bytes.len() as u64;
         }
         let mut record = [0u8; INDEX_RECORD];
@@ -597,7 +681,7 @@ impl Batch {
         if self.records.is_empty() {
             return Ok(());
         }
-        let written = files.index.write_all_at(&self.records, files.index_end);
+        let written = write_all_at(&files.index, &self.records, files.index_end);
         let records = self.records.len() as u64;
         self.records.clear();
         if let Err(error) = written {
@@ -695,13 +779,31 @@ impl FileId {
     pub(super) fn of(path: &str, file: &std::fs::File) -> Option<FileId> {
         let meta = file.metadata().ok()?;
         let path: Box<str> = path.to_lowercase().into();
+        let path_hash = path.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+        #[cfg(unix)]
+        let (dev, ino, size, time) = (
+            meta.dev(),
+            meta.ino(),
+            meta.size(),
+            (meta.mtime() as u64).wrapping_mul(1_000_000_000).wrapping_add(meta.mtime_nsec() as u64),
+        );
+        #[cfg(not(unix))]
+        let (dev, ino, size, time) = (
+            0u64,
+            path_hash,
+            meta.len(),
+            meta.modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos() as u64),
+        );
         Some(FileId {
-            path_hash: path.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)),
+            path_hash,
             path,
-            dev: meta.dev(),
-            ino: meta.ino(),
-            size: meta.size(),
-            time: (meta.mtime() as u64).wrapping_mul(1_000_000_000).wrapping_add(meta.mtime_nsec() as u64),
+            dev,
+            ino,
+            size,
+            time,
         })
     }
 

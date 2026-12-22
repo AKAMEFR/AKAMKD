@@ -1079,14 +1079,33 @@ struct Kept(Vec<(String, Option<std::fs::File>)>);
 
 impl Kept {
     fn read(&self, name: &str, out: &mut [u8]) -> i64 {
+        #[cfg(unix)]
         use std::os::unix::fs::FileExt as _;
+        #[cfg(windows)]
+        use std::os::windows::fs::FileExt as _;
         let Some((_, file)) = self.0.iter().find(|(n, _)| n == name) else {
             return SAVE_ABSENT;
         };
         let mut data = Vec::new();
         let whole = file.as_ref().and_then(|f| {
             data.resize(usize::try_from(f.metadata().ok()?.len()).ok()?, 0);
-            f.read_exact_at(&mut data, 0).ok()
+            #[cfg(unix)]
+            {
+                f.read_exact_at(&mut data, 0).ok()
+            }
+            #[cfg(windows)]
+            {
+                let mut pos = 0usize;
+                while pos < data.len() {
+                    match f.seek_read(&mut data[pos..], pos as u64) {
+                        Ok(0) => return None,
+                        Ok(n) => pos += n,
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => return None,
+                    }
+                }
+                Some(())
+            }
         });
         match whole {
             Some(()) => mod_saves::copy_out(&data, out),
@@ -1719,8 +1738,15 @@ mod tests {
     }
 
     fn set_mode(path: &Path, mode: u32) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (path, mode);
+        }
     }
 
     fn refuse_reading(path: &Path) {

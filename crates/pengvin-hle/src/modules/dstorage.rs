@@ -4,8 +4,12 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::{CStr, c_char, c_void};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -375,7 +379,14 @@ impl Files {
 
     fn read_at(&self, out: &mut [u8], offset: u64) -> std::io::Result<usize> {
         let _reading = pengvin_probe::waiting(pengvin_probe::Wait::Io, 0, 0);
-        self.first.read_at(out, offset)
+        #[cfg(unix)]
+        {
+            self.first.read_at(out, offset)
+        }
+        #[cfg(windows)]
+        {
+            self.first.seek_read(out, offset)
+        }
     }
 }
 
@@ -509,6 +520,7 @@ impl ReadAhead {
     }
 
     fn issue(self) {
+        #[cfg(unix)]
         unsafe {
             libc::posix_fadvise(
                 self.file.as_raw_fd(),
@@ -516,6 +528,10 @@ impl ReadAhead {
                 self.len,
                 libc::POSIX_FADV_WILLNEED,
             );
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (self.file, self.offset, self.len);
         }
     }
 }
