@@ -15,16 +15,26 @@ const EOF: c_int = -1;
 const WEOF: u32 = 0xFFFF;
 
 unsafe extern "C" {
+    #[cfg(unix)]
     static stdin: File;
+    #[cfg(unix)]
     static stdout: File;
+    #[cfg(unix)]
     static stderr: File;
+    #[cfg(windows)]
+    #[link_name = "__acrt_iob_func"]
+    fn standard_stream(index: u32) -> File;
     fn fclose(f: File) -> c_int;
     fn fread(p: *mut c_void, size: usize, n: usize, f: File) -> usize;
+    #[cfg_attr(windows, link_name = "_fseeki64")]
     fn fseeko(f: File, offset: i64, whence: c_int) -> c_int;
+    #[cfg_attr(windows, link_name = "_ftelli64")]
     fn ftello(f: File) -> i64;
     fn setvbuf(f: File, buf: *mut c_char, mode: c_int, size: usize) -> c_int;
     fn ferror(f: File) -> c_int;
+    #[cfg_attr(windows, link_name = "_lock_file")]
     fn flockfile(f: File);
+    #[cfg_attr(windows, link_name = "_unlock_file")]
     fn funlockfile(f: File);
 }
 
@@ -39,6 +49,15 @@ crate::crt::host_calls! {
 }
 
 pub(crate) unsafe extern "win64" fn __acrt_iob_func(n: u32) -> File {
+    #[cfg(windows)]
+    {
+        if n > 2 {
+            return std::ptr::null_mut();
+        }
+        // SAFETY: only UCRT standard stream indices are accepted.
+        unsafe { standard_stream(n) }
+    }
+    #[cfg(unix)]
     // SAFETY: glibc's standard streams.
     unsafe {
         match n {

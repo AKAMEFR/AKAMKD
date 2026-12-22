@@ -149,7 +149,7 @@ fn filetime_to_ns(low: u32, high: u32) -> u64 {
 }
 
 #[cfg(target_os = "windows")]
-fn thread_cpu_time_ns() -> Option<u64> {
+pub fn thread_cpu_time_ns() -> Option<u64> {
     #[repr(C)]
     #[derive(Default)]
     struct FileTime {
@@ -181,7 +181,7 @@ fn thread_cpu_time_ns() -> Option<u64> {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn thread_cpu_time_ns() -> Option<u64> {
+pub fn thread_cpu_time_ns() -> Option<u64> {
     let mut t = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,

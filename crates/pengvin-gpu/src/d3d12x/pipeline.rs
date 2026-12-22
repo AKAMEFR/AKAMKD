@@ -5097,20 +5097,7 @@ fn code_array_bytes(spirv: &[u32]) -> usize {
 }
 
 fn thread_cpu() -> std::time::Duration {
-    #[repr(C)]
-    struct Timespec {
-        seconds: i64,
-        nanoseconds: i64,
-    }
-    unsafe extern "C" {
-        fn clock_gettime(clock: i32, out: *mut Timespec) -> i32;
-    }
-    const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
-    let mut ts = Timespec { seconds: 0, nanoseconds: 0 };
-    if unsafe { clock_gettime(CLOCK_THREAD_CPUTIME_ID, &mut ts) } != 0 {
-        return std::time::Duration::ZERO;
-    }
-    std::time::Duration::new(ts.seconds as u64, ts.nanoseconds as u32)
+    crate::light::thread_cpu_time_ns().map(std::time::Duration::from_nanos).unwrap_or_default()
 }
 
 fn translate_dump_stage(recipe: &Recipe<'_>, validate: bool) -> Result<(Vec<u32>, DumpStage), String> {

@@ -375,6 +375,7 @@ pub(crate) fn frames_from(context: &mut Context) -> impl Iterator<Item = u64> + 
     })
 }
 
+#[cfg(unix)]
 #[inline(never)]
 fn first_title_context() -> Option<Context> {
     use std::ffi::c_int;
@@ -412,14 +413,34 @@ fn first_title_context() -> Option<Context> {
     first
 }
 
-/// Only `rsp` and the registers our frames keep (`rbx`, `rbp`, `r12`-`r15`) are carried over; a frame found by `rsi` or `rdi` ends the walk early or wrong.
+#[cfg(windows)]
+#[inline(never)]
+pub fn title_callers(max: usize) -> String {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn RtlCaptureStackBackTrace(skip: u32, count: u32, frames: *mut *mut c_void, hash: *mut u32) -> u16;
+    }
+    let mut frames = [std::ptr::null_mut(); 128];
+    // SAFETY: the OS writes at most the specified number of entries to this local array.
+    let count = unsafe {
+        RtlCaptureStackBackTrace(1, frames.len() as u32, frames.as_mut_ptr(), std::ptr::null_mut())
+    };
+    let pcs = frames[..usize::from(count)].iter().map(|&pc| pc as u64);
+    format_callers(pcs.skip_while(|&pc| !table::is_title_code(pc)), max)
+}
+
+#[cfg(unix)]
 #[inline(never)]
 pub fn title_callers(max: usize) -> String {
     let Some(mut context) = first_title_context() else {
         return String::new();
     };
+    format_callers(frames_from(&mut context), max)
+}
+
+fn format_callers(pcs: impl Iterator<Item = u64>, max: usize) -> String {
     let mut out = String::new();
-    for pc in frames_from(&mut context).take_while(|&pc| table::is_title_code(pc)).take(max) {
+    for pc in pcs.take_while(|&pc| table::is_title_code(pc)).take(max) {
         let Some(found) = table::find(pc) else { break };
         if !out.is_empty() {
             out.push(',');
