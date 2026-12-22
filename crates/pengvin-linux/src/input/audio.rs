@@ -153,6 +153,7 @@ pulse_api! {
 struct Library(NonNull<c_void>);
 
 impl Library {
+    #[cfg(unix)]
     fn open() -> io::Result<Self> {
         // SAFETY: an installed library, with private symbol visibility.
         NonNull::new(unsafe {
@@ -162,16 +163,28 @@ impl Library {
         .ok_or_else(|| io::Error::other("libpulse.so.0 unavailable"))
     }
 
+    #[cfg(windows)]
+    fn open() -> io::Result<Self> {
+        Err(io::Error::other("libpulse.so.0 unavailable on Windows"))
+    }
+
+    #[cfg(unix)]
     fn symbol(&self, name: &[u8]) -> io::Result<NonNull<c_void>> {
         let name = CStr::from_bytes_with_nul(name).expect("libpulse symbol");
         // SAFETY: the handle remains open and the symbol name is NUL-terminated.
         NonNull::new(unsafe { libc::dlsym(self.0.as_ptr(), name.as_ptr()) })
             .ok_or_else(|| io::Error::other(format!("libpulse symbol {name:?} unavailable")))
     }
+
+    #[cfg(windows)]
+    fn symbol(&self, _name: &[u8]) -> io::Result<NonNull<c_void>> {
+        Err(io::Error::other("libpulse unavailable on Windows"))
+    }
 }
 
 impl Drop for Library {
     fn drop(&mut self) {
+        #[cfg(unix)]
         // SAFETY: the last reference to the library and its symbols has been dropped.
         unsafe { libc::dlclose(self.0.as_ptr()) };
     }

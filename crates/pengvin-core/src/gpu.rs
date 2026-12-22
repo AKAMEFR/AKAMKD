@@ -36,6 +36,7 @@ fn vram(dir: &Path) -> Option<u64> {
     read(dir.join("mem_info_vram_total"))?.parse().ok()
 }
 
+#[cfg(not(target_os = "windows"))]
 fn memory(dir: &Path) -> u64 {
     vram(dir).max(memory_bar(dir)).unwrap_or(0)
 }
