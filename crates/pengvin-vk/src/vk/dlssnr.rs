@@ -503,7 +503,7 @@ impl Runtime {
                 std::mem::transmute(library.symbol(c"pengvin_dlssnr_destroy_v1")?.as_ptr()),
             )
         };
-        let path = CString::new(root.as_os_str().as_bytes()).map_err(|why| why.to_string())?;
+        let path = std::ffi::CString::new(root.to_string_lossy().as_bytes()).map_err(|why| why.to_string())?;
         let (format, hdr) = match format {
             VK_FORMAT_A2B10G10R10_UNORM_PACK32 | VK_FORMAT_A2R10G10B10_UNORM_PACK32 => (
                 VK_FORMAT_R8G8B8A8_UNORM,

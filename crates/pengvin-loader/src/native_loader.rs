@@ -41,9 +41,12 @@ impl NativeLoadedImage {
             let at = self.reservation.0 + offset;
             let start = at.next_multiple_of(LARGE_PAGE);
             let end = (at + bytes) / LARGE_PAGE * LARGE_PAGE;
+            #[cfg(unix)]
             if start < end {
                 unsafe { libc::madvise(start as *mut c_void, end - start, libc::MADV_COLLAPSE) };
             }
+            #[cfg(windows)]
+            let _ = (start, end);
         }
     }
 

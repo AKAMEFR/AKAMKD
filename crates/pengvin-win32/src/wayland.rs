@@ -2844,11 +2844,16 @@ mod win_wayland {
     use std::ffi::c_void;
     use crate::x11::Pointer;
 
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct Luminance {
-        pub max_full_frame: u32,
-        pub max: u32,
-        pub min: f32,
+        pub min: Option<f32>,
+        pub max: Option<f32>,
+        pub reference: Option<f32>,
+        pub target_min: Option<f32>,
+        pub target_max: Option<f32>,
+        pub max_cll: Option<f32>,
+        pub max_fall: Option<f32>,
+        pub transfer: Option<u32>,
     }
 
     #[derive(Debug, PartialEq, Eq)]

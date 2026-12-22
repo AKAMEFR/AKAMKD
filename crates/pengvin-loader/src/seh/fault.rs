@@ -279,15 +279,17 @@ pub use unix_impl::{Fault, install_signal_handlers, signal_write};
 mod win_impl {
     use anyhow::Result;
     use libc::c_int;
-    use super::*;
+    use super::super::context::Context;
+    use super::super::record::ExceptionRecord;
+    use super::super::{frames, stacks};
 
     #[repr(C, align(64))]
-    pub(crate) struct Fault {
-        context: Context,
-        record: ExceptionRecord,
-        state: *const u8,
-        xsave: bool,
-        fail_fast: bool,
+    pub struct Fault {
+        pub(crate) context: Context,
+        pub(crate) record: ExceptionRecord,
+        pub(crate) state: *const u8,
+        pub(crate) xsave: bool,
+        pub(crate) fail_fast: bool,
     }
 
     pub fn install_signal_handlers() -> Result<()> {
@@ -302,9 +304,13 @@ mod win_impl {
         .map_err(anyhow::Error::msg)
     }
 
-    pub(crate) fn signal_write(msg: &[u8]) {
+    pub fn signal_write(msg: &[u8]) {
         use std::io::Write;
         let _ = std::io::stderr().write_all(msg);
+    }
+
+    pub extern "C" fn dispatch_fault(_fault: *mut Fault) -> ! {
+        std::process::abort()
     }
 
     unsafe fn on_fault(
@@ -316,4 +322,4 @@ mod win_impl {
 }
 
 #[cfg(windows)]
-pub use win_impl::{Fault, install_signal_handlers, signal_write};
+pub use win_impl::{Fault, dispatch_fault, install_signal_handlers, signal_write};

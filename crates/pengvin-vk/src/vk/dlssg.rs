@@ -717,9 +717,11 @@ fn load(ctx: &'static VkContext, folder: &Path) -> Result<Library, String> {
     }
     let uuid = ctx.device_uuid;
     let is_real_nvidia = ctx.host().card.vendor == pengvin_core::gpu::NVIDIA;
-    if is_real_nvidia {
+    let nvml_path = if is_real_nvidia {
         // Real NVIDIA GPU: use the driver's native NVML rather than the AMD Blackwell spoof stub.
-        let _ = open(Path::new(NVML));
+        let p = PathBuf::from(NVML);
+        let _ = open(&p);
+        p
     } else {
         let nvml_path = folder.join(NVML);
         let nvml = open(&nvml_path).map_err(|e| format!("the NVML stand-in ({e}); cargo build -r -p pengvin-nvml makes it"))?;
@@ -728,7 +730,8 @@ fn load(ctx: &'static VkContext, folder: &Path) -> Result<Library, String> {
             .map_err(|e| format!("{}: {e} (not the pengvin-nvml crate's build)", nvml_path.display()))?;
         // SAFETY: 16 bytes.
         unsafe { set_uuid(uuid.as_ptr()) };
-    }
+        nvml_path
+    };
     let path = library_in(folder).ok_or_else(|| format!("no {LIBRARY_NAME} in {}", folder.display()))?;
     let lib = open(&path)?;
     // SAFETY: the library's exports, by their C signatures (`nvsdk_ngx_vk.h`).

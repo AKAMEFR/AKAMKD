@@ -436,6 +436,15 @@ unsafe extern "C" {
     fn pengvin_title_guarded_call_abort();
 }
 
+#[cfg(windows)]
+const SIGSEGV: i32 = 11;
+#[cfg(windows)]
+const SIGBUS: i32 = 7;
+#[cfg(windows)]
+const SIGILL: i32 = 4;
+#[cfg(windows)]
+const SIGFPE: i32 = 8;
+
 fn hardware_seh_code_to_signal(code: u32) -> Option<u32> {
     use crate::seh;
     match code {

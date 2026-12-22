@@ -1,7 +1,5 @@
 pub mod bins;
-#[cfg(target_os = "linux")]
 pub mod shared;
-#[cfg(target_os = "linux")]
 pub mod title;
 
 use schemars::JsonSchema;

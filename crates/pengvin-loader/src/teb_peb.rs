@@ -11,6 +11,7 @@ use libc::{SYS_arch_prctl, c_int, c_long, syscall};
 
 use pengvin_pe::ImageInfo;
 
+#[cfg(unix)]
 const ARCH_SET_GS: c_int = 0x1001;
 
 const TEB_SIZE: usize = 0x2000;

@@ -664,7 +664,7 @@ mod unix_imp {
     /// # Safety
     /// `at..at + bytes.len()` may hold no Rust object, nor bytes any live reference covers: a guard
     /// stops a fault, not a write into memory Rust owns.
-    pub(crate) unsafe fn write(at: usize, bytes: &[u8]) -> bool {
+    pub unsafe fn write(at: usize, bytes: &[u8]) -> bool {
         if bytes.is_empty() {
             return true;
         }

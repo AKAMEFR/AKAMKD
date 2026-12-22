@@ -1436,7 +1436,7 @@ impl VkCard {
             return Err(VK_ERROR_FEATURE_NOT_PRESENT);
         }
         #[cfg(unix)]
-        let mapped = {
+        {
             let mapped = unsafe {
                 libc::mmap(
                     std::ptr::null_mut(),
@@ -1450,26 +1450,25 @@ impl VkCard {
             if mapped == libc::MAP_FAILED {
                 return Err(VK_ERROR_MEMORY_MAP_FAILED);
             }
-            mapped
-        };
-        let mut shown = Shown {
-            lo,
-            buffer: VK_NULL_HANDLE,
-            memory: VK_NULL_HANDLE,
-            reserved: None,
-            at: mapped as usize,
-            len: bytes,
-            punch: None,
-        };
-        let made = self.import(&mut shown, query, lo, len);
-        match made {
-            Ok(()) => {
-                self.shown.push(shown);
-                Ok(())
-            }
-            Err(result) => {
-                self.release(shown);
-                Err(result)
+            let mut shown = Shown {
+                lo,
+                buffer: VK_NULL_HANDLE,
+                memory: VK_NULL_HANDLE,
+                reserved: None,
+                at: mapped as usize,
+                len: bytes,
+                punch: None,
+            };
+            let made = self.import(&mut shown, query, lo, len);
+            match made {
+                Ok(()) => {
+                    self.shown.push(shown);
+                    Ok(())
+                }
+                Err(result) => {
+                    self.release(shown);
+                    Err(result)
+                }
             }
         }
     }
