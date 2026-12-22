@@ -2,7 +2,9 @@
 #![allow(clippy::too_many_arguments)]
 
 use std::ffi::{CString, c_char, c_int, c_void};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -151,7 +153,10 @@ fn win32_to_errno(code: u32) -> c_int {
 
 fn resolve_c_path(win_path: &str, mode: ResolveMode) -> Result<(PathBuf, CString), c_int> {
     let host = fs::resolve_path(win_path, mode).map_err(win32_to_errno)?;
+    #[cfg(unix)]
     let c_path = CString::new(host.as_os_str().as_bytes()).ok().ok_or(libc::EINVAL)?;
+    #[cfg(not(unix))]
+    let c_path = CString::new(host.to_string_lossy().as_bytes()).ok().ok_or(libc::EINVAL)?;
     Ok((host, c_path))
 }
 
@@ -258,8 +263,18 @@ fn open_inner(path: &str, flags: i32, mode: i32) -> i32 {
     } else {
         0
     };
+    #[cfg(unix)]
     // SAFETY: `c_path` is a valid NUL-terminated C string.
     let fd = unsafe { libc::open(c_path.as_ptr(), posix_flags, posix_mode) };
+    #[cfg(windows)]
+    let fd = {
+        unsafe extern "C" {
+            #[link_name = "_open"]
+            fn win_crt_open(path: *const c_char, oflag: c_int, pmode: c_int) -> c_int;
+        }
+        const WIN_O_BINARY: c_int = 0x8000;
+        unsafe { win_crt_open(c_path.as_ptr(), posix_flags | WIN_O_BINARY, posix_mode as c_int) }
+    };
     if fd < 0 {
         return host_failed(-1);
     }
@@ -279,6 +294,7 @@ fn io_errno(err: std::io::Error) -> c_int {
     err.raw_os_error().unwrap_or(libc::EIO)
 }
 
+#[cfg(unix)]
 fn unix_mode_to_win_stat_mode(mode: libc::mode_t) -> u16 {
     let file_type = match mode & libc::S_IFMT {
         libc::S_IFDIR => 0x4000u16,
@@ -288,6 +304,20 @@ fn unix_mode_to_win_stat_mode(mode: libc::mode_t) -> u16 {
     };
     let perms = (mode & 0o777) as u16;
     file_type | perms
+}
+
+#[cfg(not(unix))]
+fn meta_to_win_stat_mode(st: &std::fs::Metadata) -> u16 {
+    let file_type = if st.is_dir() { 0x4000u16 } else { 0x8000u16 };
+    let perms = if st.permissions().readonly() { 0o444u16 } else { 0o666u16 };
+    file_type | perms
+}
+
+#[cfg(not(unix))]
+fn sys_time_secs(t: std::io::Result<std::time::SystemTime>) -> i64 {
+    t.ok()
+        .and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 pub(crate) extern "win64" fn _wfopen(path: *const u16, mode: *const u16) -> File {
@@ -432,22 +462,35 @@ pub(crate) extern "win64" fn _wstat64(path: *const u16, stat: *mut c_void) -> i3
             return -1;
         }
     };
-    put(
-        stat.cast(),
-        WinStat64 {
-            st_dev: st.dev() as u32,
-            st_ino: st.ino() as u16,
-            st_mode: unix_mode_to_win_stat_mode(st.mode()),
-            st_nlink: st.nlink().min(i16::MAX as u64) as i16,
-            st_uid: 0,
-            st_gid: 0,
-            st_rdev: st.rdev() as u32,
-            st_size: st.size() as i64,
-            st_atime: st.atime(),
-            st_mtime: st.mtime(),
-            st_ctime: st.ctime(),
-        },
-    );
+    #[cfg(unix)]
+    let out = WinStat64 {
+        st_dev: st.dev() as u32,
+        st_ino: st.ino() as u16,
+        st_mode: unix_mode_to_win_stat_mode(st.mode()),
+        st_nlink: st.nlink().min(i16::MAX as u64) as i16,
+        st_uid: 0,
+        st_gid: 0,
+        st_rdev: st.rdev() as u32,
+        st_size: st.size() as i64,
+        st_atime: st.atime(),
+        st_mtime: st.mtime(),
+        st_ctime: st.ctime(),
+    };
+    #[cfg(not(unix))]
+    let out = WinStat64 {
+        st_dev: 0,
+        st_ino: 0,
+        st_mode: meta_to_win_stat_mode(&st),
+        st_nlink: 1,
+        st_uid: 0,
+        st_gid: 0,
+        st_rdev: 0,
+        st_size: st.len() as i64,
+        st_atime: sys_time_secs(st.accessed()),
+        st_mtime: sys_time_secs(st.modified()),
+        st_ctime: sys_time_secs(st.created()),
+    };
+    put(stat.cast(), out);
     0
 }
 
@@ -467,22 +510,35 @@ pub(crate) extern "win64" fn _stat64i32(path: *const c_char, stat: *mut c_void) 
             return -1;
         }
     };
-    put(
-        stat.cast(),
-        WinStat64i32 {
-            st_dev: st.dev() as u32,
-            st_ino: st.ino() as u16,
-            st_mode: unix_mode_to_win_stat_mode(st.mode()),
-            st_nlink: st.nlink().min(i16::MAX as u64) as i16,
-            st_uid: 0,
-            st_gid: 0,
-            st_rdev: st.rdev() as u32,
-            st_size: st.size().min(i32::MAX as u64) as i32,
-            st_atime: st.atime(),
-            st_mtime: st.mtime(),
-            st_ctime: st.ctime(),
-        },
-    );
+    #[cfg(unix)]
+    let out = WinStat64i32 {
+        st_dev: st.dev() as u32,
+        st_ino: st.ino() as u16,
+        st_mode: unix_mode_to_win_stat_mode(st.mode()),
+        st_nlink: st.nlink().min(i16::MAX as u64) as i16,
+        st_uid: 0,
+        st_gid: 0,
+        st_rdev: st.rdev() as u32,
+        st_size: st.size().min(i32::MAX as u64) as i32,
+        st_atime: st.atime(),
+        st_mtime: st.mtime(),
+        st_ctime: st.ctime(),
+    };
+    #[cfg(not(unix))]
+    let out = WinStat64i32 {
+        st_dev: 0,
+        st_ino: 0,
+        st_mode: meta_to_win_stat_mode(&st),
+        st_nlink: 1,
+        st_uid: 0,
+        st_gid: 0,
+        st_rdev: 0,
+        st_size: st.len().min(i32::MAX as u64) as i32,
+        st_atime: sys_time_secs(st.accessed()),
+        st_mtime: sys_time_secs(st.modified()),
+        st_ctime: sys_time_secs(st.created()),
+    };
+    put(stat.cast(), out);
     0
 }
 
@@ -530,13 +586,23 @@ pub(crate) extern "win64" fn _wchmod(path: *const u16, mode: i32) -> i32 {
             return -1;
         }
     };
-    let current = st.mode() & 0o777;
-    let next = if mode & WIN_S_IWRITE != 0 {
-        current | 0o200
-    } else {
-        current & !0o222
+    #[cfg(unix)]
+    let perms = {
+        let current = st.mode() & 0o777;
+        let next = if mode & WIN_S_IWRITE != 0 {
+            current | 0o200
+        } else {
+            current & !0o222
+        };
+        std::fs::Permissions::from_mode(next)
     };
-    match std::fs::set_permissions(host, std::fs::Permissions::from_mode(next)) {
+    #[cfg(not(unix))]
+    let perms = {
+        let mut p = st.permissions();
+        p.set_readonly(mode & WIN_S_IWRITE == 0);
+        p
+    };
+    match std::fs::set_permissions(host, perms) {
         Ok(()) => 0,
         Err(err) => {
             set_errno(io_errno(err));
@@ -557,30 +623,44 @@ pub(crate) extern "win64" fn _wutime64(path: *const u16, times: *mut c_void) -> 
             return -1;
         }
     };
-    if times.is_null() {
-        // SAFETY: NULL `times` updates atime/mtime to the current time.
-        if unsafe { libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), std::ptr::null(), 0) } != 0 {
+    #[cfg(unix)]
+    {
+        if times.is_null() {
+            // SAFETY: NULL `times` updates atime/mtime to the current time.
+            if unsafe { libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), std::ptr::null(), 0) } != 0 {
+                return host_failed(-1);
+            }
+            return 0;
+        }
+        // SAFETY: caller guarantees non-null `times` points to `struct __utimbuf64`.
+        let ut = unsafe { &*times.cast::<WinUtimbuf64>() };
+        let ts = [
+            libc::timespec {
+                tv_sec: ut.actime,
+                tv_nsec: 0,
+            },
+            libc::timespec {
+                tv_sec: ut.modtime,
+                tv_nsec: 0,
+            },
+        ];
+        // SAFETY: `c_path` is NUL-terminated and `ts` has 2 valid entries.
+        if unsafe { libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), ts.as_ptr(), 0) } != 0 {
             return host_failed(-1);
         }
-        return 0;
+        0
     }
-    // SAFETY: caller guarantees non-null `times` points to `struct __utimbuf64`.
-    let ut = unsafe { &*times.cast::<WinUtimbuf64>() };
-    let ts = [
-        libc::timespec {
-            tv_sec: ut.actime,
-            tv_nsec: 0,
-        },
-        libc::timespec {
-            tv_sec: ut.modtime,
-            tv_nsec: 0,
-        },
-    ];
-    // SAFETY: `c_path` is NUL-terminated and `ts` has 2 valid entries.
-    if unsafe { libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), ts.as_ptr(), 0) } != 0 {
-        return host_failed(-1);
+    #[cfg(windows)]
+    {
+        unsafe extern "C" {
+            #[link_name = "_utime64"]
+            fn win_utime64(path: *const c_char, times: *const WinUtimbuf64) -> c_int;
+        }
+        if unsafe { win_utime64(c_path.as_ptr(), times.cast::<WinUtimbuf64>()) } != 0 {
+            return host_failed(-1);
+        }
+        0
     }
-    0
 }
 
 
@@ -705,7 +785,7 @@ pub(crate) fn module() -> HleModule {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
