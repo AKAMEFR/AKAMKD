@@ -136,7 +136,7 @@ pub(in crate::d3d12x) fn newest_records<const N: usize, T>(
 }
 
 fn read_inputs(reader: impl std::io::Read + std::io::Seek, max: usize) -> std::io::Result<(Vec<StageInput>, bool)> {
-    newest_records(reader, max, |record| {
+    newest_records::<RECORD, _>(reader, max, |record| {
         let input = decode(record);
         (input.key(), input)
     })
@@ -272,7 +272,7 @@ static HELD: Held = Held::new();
 /// Reading ahead needs just the keys. Only the title's listing thread rewrites the file.
 pub(crate) fn listed_keys(root: &Path) -> Option<Vec<[u8; 32]>> {
     let file = std::fs::File::open(root.join(FILE)).ok()?;
-    let (keys, _) = newest_records(file, MAX_INPUTS, |record| {
+    let (keys, _) = newest_records::<RECORD, _>(file, MAX_INPUTS, |record| {
         let key = decode(record).key();
         (key, key)
     }).ok()?;
