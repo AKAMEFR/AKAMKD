@@ -1174,7 +1174,7 @@ mod win_imp {
         done
     }
 
-    pub(crate) unsafe fn write(at: usize, bytes: &[u8]) -> bool {
+    pub unsafe fn write(at: usize, bytes: &[u8]) -> bool {
         if bytes.is_empty() {
             return true;
         }

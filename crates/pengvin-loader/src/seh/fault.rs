@@ -279,8 +279,7 @@ pub use unix_impl::{Fault, install_signal_handlers, signal_write};
 mod win_impl {
     use anyhow::Result;
     use libc::c_int;
-    use super::super::context::Context;
-    use super::super::record::ExceptionRecord;
+    use super::super::{Context, ExceptionRecord};
     use super::super::{frames, stacks};
 
     #[repr(C, align(64))]
