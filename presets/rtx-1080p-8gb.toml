@@ -1,0 +1,25 @@
+# AKAMKD — Preset NVIDIA RTX 8 Go VRAM (1080p)
+# Cible : RTX 3060 Ti / 3070 / 4060 / 4060 Ti 8 Go + 16–32 Go RAM + SSD NVMe
+# Usage : copier vers %APPDATA%\AKAMKD\config.toml ou lancer avec --config presets/rtx-1080p-8gb.toml
+
+# game = "C:\\Games\\GTA6"
+
+[driver]
+vulkan = "host"
+
+[display]
+output = "1920x1080"
+fullscreen = true
+frame_start = "anti_lag"
+frame_latency = 1
+upscaler = "dlss"
+upscaler_quality = "balanced"
+# Frame Generation désactivée par défaut sur 8 Go pour garder de la marge VRAM.
+frame_generation = "off"
+fast_shaders = true
+perf_hud = "mini"
+perf_hud_corner = "top_right"
+
+[run]
+precompile = "all"
+warm_objects = true

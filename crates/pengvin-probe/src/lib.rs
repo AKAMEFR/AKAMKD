@@ -1,5 +1,5 @@
 
-pub const ON: bool = cfg!(feature = "profiling");
+pub const ON: bool = cfg!(all(feature = "profiling", unix));
 
 pub static DEEP_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub const NAME_THREAD: u32 = 0;
@@ -8,14 +8,14 @@ pub const NAME_CONTEXT: u32 = 192;
 pub mod facts;
 pub mod layout;
 
-#[cfg(feature = "profiling")]
+#[cfg(all(feature = "profiling", unix))]
 mod on;
-#[cfg(feature = "profiling")]
+#[cfg(all(feature = "profiling", unix))]
 pub use on::*;
 
-#[cfg(not(feature = "profiling"))]
+#[cfg(not(all(feature = "profiling", unix)))]
 mod off;
-#[cfg(not(feature = "profiling"))]
+#[cfg(not(all(feature = "profiling", unix)))]
 pub use off::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,0 +1,25 @@
+# AKAMKD — Preset NVIDIA RTX 16 Go+ VRAM (4K 120–240 Hz G-Sync / OLED)
+# Cible : RTX 4070 Ti Super / 4080 / 4080 Super / 4090 / 5080 / 5090 + 32–64 Go RAM + SSD NVMe
+# Usage : copier vers %APPDATA%\AKAMKD\config.toml ou lancer avec --config presets/rtx-4k-oled-16gb-plus.toml
+
+# game = "C:\\Games\\GTA6"
+
+[driver]
+vulkan = "host"
+
+[display]
+output = "3840x2160"
+fullscreen = true
+frame_start = "anti_lag"
+frame_latency = 1
+upscaler = "dlss"
+upscaler_quality = "quality"
+# DLSS Frame Generation Full + NVIDIA Reflex pour saturer un écran 4K G-Sync/OLED.
+frame_generation = "full"
+fast_shaders = true
+perf_hud = "mini"
+perf_hud_corner = "top_right"
+
+[run]
+precompile = "all"
+warm_objects = true

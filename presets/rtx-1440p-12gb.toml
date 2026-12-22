@@ -1,0 +1,26 @@
+# AKAMKD — Preset NVIDIA RTX 12 Go VRAM (1440p 144/165 Hz G-Sync)
+# Cible : RTX 3060 12 Go / 4070 / 4070 Super / 4070 Ti / 5070 + 32 Go RAM + SSD NVMe
+# Usage : copier vers %APPDATA%\AKAMKD\config.toml ou lancer avec --config presets/rtx-1440p-12gb.toml
+
+# game = "C:\\Games\\GTA6"
+
+[driver]
+vulkan = "host"
+
+[display]
+output = "2560x1440"
+fullscreen = true
+frame_start = "anti_lag"
+frame_latency = 1
+upscaler = "dlss"
+upscaler_quality = "quality"
+# DLSS Frame Generation Lite : bon compromis fluidité / empreinte VRAM sur 12 Go (RTX 40/50).
+# Sur RTX 30-series, passer frame_generation = "off".
+frame_generation = "lite"
+fast_shaders = true
+perf_hud = "mini"
+perf_hud_corner = "top_right"
+
+[run]
+precompile = "all"
+warm_objects = true
