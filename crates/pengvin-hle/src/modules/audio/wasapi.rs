@@ -415,6 +415,7 @@ fn frames_to_hns(frames: u32, sample_rate: u32) -> i64 {
     ((u128::from(frames) * HNS_PER_SEC as u128) / u128::from(sample_rate.max(1))) as i64
 }
 
+#[cfg(unix)]
 fn monotonic_qpc_100ns() -> u64 {
     let mut ts = libc::timespec {
         tv_sec: 0,
@@ -427,6 +428,24 @@ fn monotonic_qpc_100ns() -> u64 {
     (ts.tv_sec as u64)
         .saturating_mul(10_000_000)
         .saturating_add((ts.tv_nsec as u64) / 100)
+}
+
+#[cfg(windows)]
+fn monotonic_qpc_100ns() -> u64 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn QueryPerformanceCounter(lpPerformanceCount: *mut i64) -> i32;
+        fn QueryPerformanceFrequency(lpFrequency: *mut i64) -> i32;
+    }
+    static FREQ: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let freq = *FREQ.get_or_init(|| {
+        let mut f: i64 = 0;
+        unsafe { QueryPerformanceFrequency(&mut f) };
+        (f as u64).max(1)
+    });
+    let mut counter: i64 = 0;
+    unsafe { QueryPerformanceCounter(&mut counter) };
+    ((counter.max(0) as u128).saturating_mul(10_000_000) / u128::from(freq)) as u64
 }
 
 unsafe fn read_utf16_lossy(ptr: *const u16) -> String {

@@ -119,11 +119,24 @@ unsafe extern "win64" fn free_environment(p: *mut c_void) -> i32 {
 extern "win64" fn exit_thread(_: usize, code: u32) -> ! {
     win::thread::ExitThread(code)
 }
+#[cfg(unix)]
+unsafe fn usable_size(p: *mut c_void) -> usize {
+    unsafe { libc::malloc_usable_size(p) }
+}
+
+#[cfg(windows)]
+unsafe fn usable_size(p: *mut c_void) -> usize {
+    unsafe extern "C" {
+        fn _msize(memblock: *mut c_void) -> usize;
+    }
+    unsafe { _msize(p) }
+}
+
 unsafe extern "win64" fn heap_size(heap: usize, _: u32, p: *mut c_void) -> usize {
     if heap != process_heap() || p.is_null() {
         return usize::MAX;
     }
-    unsafe { libc::malloc_usable_size(p) }
+    unsafe { usable_size(p) }
 }
 unsafe extern "win64" fn heap_resize(
     heap: usize,
@@ -134,7 +147,7 @@ unsafe extern "win64" fn heap_resize(
     if heap != process_heap() || p.is_null() || flags & 16 != 0 {
         return std::ptr::null_mut();
     }
-    let old = unsafe { libc::malloc_usable_size(p) };
+    let old = unsafe { usable_size(p) };
     let result = unsafe { libc::realloc(p, n.max(1)) };
     if !result.is_null() && flags & 8 != 0 && n > old {
         unsafe { result.cast::<u8>().add(old).write_bytes(0, n - old) };

@@ -491,6 +491,7 @@ mod linux_backends {
     unsafe impl Send for DynLib {}
 
     impl DynLib {
+        #[cfg(unix)]
         fn open(names: &[&str]) -> Option<Self> {
             for &name in names {
                 let Ok(cname) = CString::new(name) else {
@@ -505,6 +506,12 @@ mod linux_backends {
             None
         }
 
+        #[cfg(not(unix))]
+        fn open(_names: &[&str]) -> Option<Self> {
+            None
+        }
+
+        #[cfg(unix)]
         unsafe fn sym<F: Copy>(&self, name: &CStr) -> Option<F> {
             // SAFETY: live dlopen handle and NUL-terminated symbol name.
             let ptr = unsafe { libc::dlsym(self.handle, name.as_ptr()) };
@@ -514,10 +521,16 @@ mod linux_backends {
             // SAFETY: caller supplies the exact C function pointer type `F`.
             Some(unsafe { std::mem::transmute_copy(&ptr) })
         }
+
+        #[cfg(not(unix))]
+        unsafe fn sym<F: Copy>(&self, _name: &CStr) -> Option<F> {
+            None
+        }
     }
 
     impl Drop for DynLib {
         fn drop(&mut self) {
+            #[cfg(unix)]
             if !self.handle.is_null() {
                 // SAFETY: opened by `dlopen` in `DynLib::open`.
                 unsafe { libc::dlclose(self.handle) };

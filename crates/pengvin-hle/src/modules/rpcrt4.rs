@@ -32,10 +32,34 @@ fn create(uuid: *mut Guid, _sequential: bool) -> i32 {
     OK
 }
 
+#[cfg(unix)]
 fn random(bytes: &mut [u8; 16]) -> bool {
     // SAFETY: the pointer and length describe `bytes`.
     let n = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), bytes.len(), 0) };
     n == bytes.len() as isize
+}
+
+#[cfg(windows)]
+fn random(bytes: &mut [u8; 16]) -> bool {
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+    #[link(name = "bcrypt")]
+    unsafe extern "system" {
+        fn BCryptGenRandom(
+            hAlgorithm: *mut std::ffi::c_void,
+            pbBuffer: *mut u8,
+            cbBuffer: u32,
+            dwFlags: u32,
+        ) -> i32;
+    }
+    // SAFETY: valid writable buffer and system-preferred RNG flag.
+    unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            bytes.len() as u32,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        ) == 0
+    }
 }
 
 extern "win64" fn UuidFromStringA(text: *const c_char, uuid: *mut Guid) -> i32 {

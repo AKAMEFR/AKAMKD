@@ -49,6 +49,12 @@ unsafe impl Send for Bus {}
 
 static BUS: OnceLock<Result<std::sync::Mutex<Bus>, String>> = OnceLock::new();
 
+#[cfg(not(unix))]
+fn connect() -> Result<std::sync::Mutex<Bus>, String> {
+    Err("rtkit is Linux-only".into())
+}
+
+#[cfg(unix)]
 fn connect() -> Result<std::sync::Mutex<Bus>, String> {
     // SAFETY: NUL-terminated library name.
     let lib = unsafe { libc::dlopen(c"libdbus-1.so.3".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };

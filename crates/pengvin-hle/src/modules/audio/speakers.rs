@@ -319,6 +319,12 @@ mod pulse {
         }
     }
 
+    #[cfg(not(unix))]
+    pub(super) fn default_sink() -> Result<(Vec<i32>, String), String> {
+        Err("libpulse is Linux-only".into())
+    }
+
+    #[cfg(unix)]
     pub(super) fn default_sink() -> Result<(Vec<i32>, String), String> {
         // SAFETY: NUL-terminated library name.
         let lib = unsafe { libc::dlopen(c"libpulse.so.0".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };

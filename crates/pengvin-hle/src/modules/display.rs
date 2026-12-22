@@ -130,6 +130,7 @@ const FORMAT_SDR: u16 = 1;
 const PHOTO_MOST: Duration = Duration::from_secs(5);
 
 /// The local time as `20261212-163811`.
+#[cfg(unix)]
 fn stamp() -> String {
     // SAFETY: `time` takes a null pointer, and `localtime_r` fills the zeroed `tm` it is given.
     let tm = unsafe {
@@ -146,6 +147,33 @@ fn stamp() -> String {
         tm.tm_hour,
         tm.tm_min,
         tm.tm_sec
+    )
+}
+
+#[cfg(windows)]
+fn stamp() -> String {
+    #[repr(C)]
+    #[derive(Default)]
+    struct SystemTime {
+        year: u16,
+        month: u16,
+        day_of_week: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        milliseconds: u16,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLocalTime(lpSystemTime: *mut SystemTime);
+    }
+    let mut st = SystemTime::default();
+    // SAFETY: valid out pointer to `SYSTEMTIME`.
+    unsafe { GetLocalTime(&mut st) };
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        st.year, st.month, st.day, st.hour, st.minute, st.second
     )
 }
 
