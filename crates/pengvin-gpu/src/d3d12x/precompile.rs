@@ -3790,9 +3790,9 @@ fn pair_jobs(
 fn plan_from_files(programs: &mut Programs, game: &Path, batched: HashSet<ObjectKey>, mut note: impl FnMut(&str)) -> Result<Vec<Job>, String> {
     let started = Instant::now();
     let planning = started;
-    let threads = compiler::host_threads();
+    let threads = planning_threads();
     #[cfg(windows)]
-    let threads = threads.min((super::objects::warm::available() / (2 * WORKER_BYTES)).max(1) as usize);
+    let threads = threads.min(compiler::workers());
     let read = super::shipped::shader_files(game, &programs.db, &EMBEDDED, pipeline::file_slot, threads)?;
     if let Some(why) = read.passes_skipped {
         note(&format!("the archive's effect passes were not read ({why}): only the binaries' shader file pairs are built"));
@@ -4266,8 +4266,17 @@ fn process_rss_bytes() -> Option<u64> {
     super::accounts::process_rss().total
 }
 
-fn workers(memory: Option<u64>) -> usize {
+// The initial pool is created before adaptive scheduling starts. On Windows,
+// leave half the available physical memory for the driver, UI and other processes.
+fn planning_threads() -> usize {
     let threads = super::compiler::host_threads();
+    #[cfg(windows)]
+    let threads = threads.min((super::objects::warm::available() / (2 * WORKER_BYTES)).max(1) as usize);
+    threads
+}
+
+fn workers(memory: Option<u64>) -> usize {
+    let threads = planning_threads();
     memory.map_or(threads, |bytes| threads.min((bytes / WORKER_BYTES) as usize).max(1))
 }
 
