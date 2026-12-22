@@ -54,6 +54,11 @@ jobs:
           Copy-Item "target/x86_64-pc-windows-msvc/release/pengvin.exe" "$out/AKAMKD.exe"
           Copy-Item "config.windows-nvidia.example.toml" "$out/config.windows-nvidia.example.toml"
           Copy-Item "build-windows-nvidia.ps1" "$out/build-windows-nvidia.ps1"
+          Copy-Item -LiteralPath "presets" -Destination "$out/presets" -Recurse
+          Copy-Item -LiteralPath "LICENSE", "THIRD-PARTY.md" -Destination $out
+          if ((Get-Item -LiteralPath "$out/AKAMKD.exe").Length -eq 0) {
+            throw "Empty AKAMKD.exe"
+          }
 
       - name: Upload Windows artifact for community testing
         uses: actions/upload-artifact@v4

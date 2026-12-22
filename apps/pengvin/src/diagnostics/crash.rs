@@ -4,7 +4,7 @@ mod process;
 mod walk;
 
 use std::fmt::Write;
-use std::os::fd::RawFd;
+use crate::RawFd;
 #[cfg(unix)]
 use std::os::unix::fs::FileExt;
 #[cfg(windows)]

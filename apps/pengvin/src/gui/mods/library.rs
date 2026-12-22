@@ -12,7 +12,6 @@ use object::read::pe::PeFile64;
 use object::read::{ReadCache, elf::ElfFile64};
 use object::{Architecture, Object, ObjectKind, ObjectSection, ObjectSymbol, SymbolKind};
 use pengvin_runtime::mods::{self, LastLoad, ModFile};
-use rustix::fs::{CWD, RenameFlags, renameat_with};
 use tempfile::NamedTempFile;
 
 const MAX_SIZE: u64 = 256 << 20;
@@ -263,6 +262,35 @@ pub(super) fn inspect_file(root: &Path, relative: &str) -> Result<(&'static str,
     inspect_path(&rediscover(root, relative, |_| true)?.path)
 }
 
+#[cfg(unix)]
+fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
+}
+
+#[cfg(windows)]
+fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+    }
+    fn wide(path: &Path) -> io::Result<Vec<u16>> {
+        let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
+        if units.contains(&0) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "NUL in path"));
+        }
+        units.push(0);
+        Ok(units)
+    }
+    let (from, to) = (wide(from)?, wide(to)?);
+    // Both strings remain live and terminated. Zero flags forbid replacing another file.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 pub(super) fn toggle(root: &Path, relative: &str, enable: bool) -> Result<PathBuf> {
     // Re-discover at click time. Never build a path directly from a UI string or stale profile.
     let item = rediscover(root, relative, |item| item.enabled != enable)?;
@@ -274,7 +302,7 @@ pub(super) fn toggle(root: &Path, relative: &str, enable: bool) -> Result<PathBu
         other_name(&item.path, !enable)?
     };
     if target != item.path {
-        renameat_with(CWD, &item.path, CWD, &target, RenameFlags::NOREPLACE)?;
+        rename_no_replace(&item.path, &target)?;
     }
     mods::save_enabled_override(root, mod_id, enable)?;
     if kerosene {
@@ -334,6 +362,21 @@ pub(super) fn import(root: &Path, source: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renaming_preserves_an_existing_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let from = dir.path().join("été.dll");
+        let to = dir.path().join("été.dll.disabled");
+        std::fs::write(&from, b"source").unwrap();
+        std::fs::write(&to, b"existing").unwrap();
+        assert!(rename_no_replace(&from, &to).is_err());
+        assert_eq!(std::fs::read(&to).unwrap(), b"existing");
+        std::fs::remove_file(&to).unwrap();
+        rename_no_replace(&from, &to).unwrap();
+        assert!(!from.exists());
+        assert_eq!(std::fs::read(&to).unwrap(), b"source");
+    }
 
     #[test]
     fn switching_names_follow_the_loader_rules() {
@@ -445,6 +488,7 @@ mod tests {
         assert!(keep_one_kerosene(root).unwrap().is_empty(), "one is left");
     }
 
+    #[cfg(unix)]
     #[cfg(unix)]
     #[test]
     fn a_name_the_page_cant_show_gets_a_fixed_row_and_the_rest_stay_usable() {
