@@ -1,4 +1,7 @@
+#[cfg(unix)]
 use std::os::fd::RawFd;
+#[cfg(windows)]
+type RawFd = i32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;

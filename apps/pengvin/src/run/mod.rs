@@ -23,7 +23,10 @@ mod vkbasalt;
 pub(crate) static TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 use std::fs::File;
+#[cfg(unix)]
 use std::os::fd::RawFd;
+#[cfg(windows)]
+pub(crate) type RawFd = i32;
 use std::path::PathBuf;
 use std::process::ExitCode;
 

@@ -4,7 +4,9 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use pengvin_runtime::mods::{discover_packages, migrate_legacy_state};
+#[cfg(unix)]
 use rustix::fs::{CWD, RenameFlags, renameat_with};
+#[cfg(unix)]
 use rustix::io::Errno;
 
 /// Returns whether any mod is enabled and ready to load from `mods`.
@@ -114,11 +116,18 @@ fn move_old_data(mods_root: &Path) {
 }
 
 fn move_missing(from: &Path, to: &Path) {
+    #[cfg(unix)]
     let moved = match renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE) {
         Err(Errno::INVAL) if to.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) => {
             std::fs::rename(from, to).is_ok()
         }
         result => result.is_ok(),
+    };
+    #[cfg(windows)]
+    let moved = if to.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+        std::fs::rename(from, to).is_ok()
+    } else {
+        false
     };
     if moved || !is_folder(from) || !is_folder(to) {
         return;

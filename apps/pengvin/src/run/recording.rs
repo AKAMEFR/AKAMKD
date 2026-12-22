@@ -25,7 +25,10 @@ pub fn notes(plan: &Plan) -> impl Iterator<Item = String> {
 
 #[cfg(feature = "profiling")]
 mod on {
-    use std::os::fd::RawFd;
+    #[cfg(unix)]
+use std::os::fd::RawFd;
+#[cfg(windows)]
+pub(crate) type RawFd = i32;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
 
@@ -170,7 +173,10 @@ mod on {
 
 #[cfg(not(feature = "profiling"))]
 mod off {
-    use std::os::fd::RawFd;
+    #[cfg(unix)]
+use std::os::fd::RawFd;
+#[cfg(windows)]
+pub(crate) type RawFd = i32;
     use std::path::{Path, PathBuf};
 
     use crate::run::plan::Plan;

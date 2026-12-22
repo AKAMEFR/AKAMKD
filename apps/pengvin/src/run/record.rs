@@ -498,8 +498,13 @@ pub fn link(target: &Path, name: &str) {
     };
     let link = dir.join(name);
     let _ = std::fs::remove_file(&link);
+    #[cfg(unix)]
     if let Some(file) = target.file_name() {
         let _ = std::os::unix::fs::symlink(file, link);
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::fs::hard_link(target, &link).or_else(|_| std::fs::copy(target, &link).map(|_| ()));
     }
 }
 
@@ -507,6 +512,7 @@ pub fn link(target: &Path, name: &str) {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn a_surviving_dump_is_not_evidence_against_the_next_run() {
         use std::os::unix::fs::{PermissionsExt, symlink};
