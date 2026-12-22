@@ -177,7 +177,7 @@ mod win_imp {
         pub access: Access,
     }
 
-    pub(super) fn access_of(prot: i32) -> Access {
+    pub(in crate::mem) fn access_of(prot: i32) -> Access {
         let has = |bit| prot & bit != 0;
         match (has(1), has(2), has(4)) {
             (false, false, false) => Access::None,
@@ -323,7 +323,7 @@ mod win_imp {
 #[cfg(windows)]
 pub use win_imp::{HostRun, host_gap, host_run, kernel_access, next_host_segment, protect_host};
 #[cfg(windows)]
-pub(super) use win_imp::access_of;
+pub(in crate::mem) use win_imp::access_of;
 
 #[cfg(test)]
 mod tests {

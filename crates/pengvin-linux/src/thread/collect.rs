@@ -330,6 +330,10 @@ pub fn parse_syscall(text: &str) -> Option<Syscall> {
     })
 }
 
+#[cfg(not(unix))]
+const SYSCALL_NAMES: &[(i64, &str)] = &[];
+
+#[cfg(unix)]
 const SYSCALL_NAMES: &[(i64, &str)] = &[
     (libc::SYS_futex, "futex"),
     (libc::SYS_epoll_wait, "epoll_wait"),
