@@ -14,6 +14,8 @@
 //! installs no process-global Xlib error handlers, and returns cleanly if the X server goes
 //! away.
 
+#[cfg(unix)]
+mod imp {
 use std::collections::VecDeque;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::mem::size_of;
@@ -938,3 +940,11 @@ mod tests {
         );
     }
 }
+
+}
+
+#[cfg(unix)]
+pub(crate) use imp::start;
+
+#[cfg(windows)]
+pub(crate) fn start() {}

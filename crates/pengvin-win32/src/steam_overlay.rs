@@ -1,3 +1,7 @@
+pub const HELPER: &str = "steam-overlay-sockets";
+
+#[cfg(unix)]
+mod imp {
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::io;
 use std::ops::Range;
@@ -7,7 +11,6 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use pengvin_linux::programs::{receive, send, socket_pair};
 
-pub const HELPER: &str = "steam-overlay-sockets";
 
 const LIBRARY: &[u8] = b"/gameoverlayrenderer.so";
 const DT_NULL: u64 = 0;
@@ -298,3 +301,19 @@ pub fn answer_recording() {
         unsafe { (pump.events_queued)(pump.display, QUEUED_ALREADY) };
     }
 }
+
+}
+
+#[cfg(unix)]
+pub use imp::{answer_recording, keep_sockets_on_host, serve};
+
+#[cfg(windows)]
+pub fn keep_sockets_on_host() {}
+
+#[cfg(windows)]
+pub fn serve() -> ! {
+    std::process::exit(0)
+}
+
+#[cfg(windows)]
+pub fn answer_recording() {}

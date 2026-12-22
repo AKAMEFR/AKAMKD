@@ -239,33 +239,59 @@ fn finish(how: &str, done: bool, exit_by: Instant, on_clean_exit: Option<fn() ->
     let mut status = then.status(complete, on_clean_exit);
     tracing::info!(status, "{how}; ending the title");
     if remaining == 0 && let Then::Exec(args) = &then {
-        use std::os::unix::process::CommandExt;
-        let error = std::env::current_exe()
-            .map(|exe| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let error = std::env::current_exe()
+                .map(|exe| {
+                    let mut command = std::process::Command::new(exe);
+                    command.args(args);
+                    // The relaunched title keeps the instance lock: no moment where another
+                    // `pengvin` could take it.
+                    pass_instance_lock();
+                    pengvin_linux::sys::flush_before_exit();
+                    pengvin_linux::sys::write_profile();
+                    command.exec()
+                })
+                .unwrap_or_else(|e| e);
+            external::stage(Stage::RelaunchFailed);
+            tracing::error!(%error, ?args, "relaunch failed; the title just ends");
+            status = 1;
+        }
+        #[cfg(windows)]
+        {
+            let res = std::env::current_exe().and_then(|exe| {
                 let mut command = std::process::Command::new(exe);
                 command.args(args);
-                // The relaunched title keeps the instance lock: no moment where another
-                // `pengvin` could take it.
                 pass_instance_lock();
                 pengvin_linux::sys::flush_before_exit();
                 pengvin_linux::sys::write_profile();
-                command.exec()
-            })
-            .unwrap_or_else(|e| e);
-        external::stage(Stage::RelaunchFailed);
-        tracing::error!(%error, ?args, "relaunch failed; the title just ends");
-        status = 1;
+                command.spawn()
+            });
+            match res {
+                Ok(_) => status = 0,
+                Err(error) => {
+                    external::stage(Stage::RelaunchFailed);
+                    tracing::error!(%error, ?args, "relaunch failed; the title just ends");
+                    status = 1;
+                }
+            }
+        }
     }
     pengvin_linux::sys::exit_now(status);
 }
 
+#[cfg(unix)]
 static SIGNAL_PIPE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+#[cfg(unix)]
 static SIGNALLED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 const END_SIGNALS: [libc::c_int; 2] = [libc::SIGTERM, libc::SIGINT];
 
 /// `SIGTERM` or `SIGINT`: the first one wakes the thread; a second one is fatal at once, so a
 /// title that does not end can still be stopped. Only async-signal-safe calls.
+#[cfg(unix)]
 extern "C" fn on_end_signal(sig: libc::c_int) {
     if SIGNALLED.swap(true, Ordering::SeqCst) {
         // SAFETY: async-signal-safe; the signal is blocked in this handler, so the raised one
@@ -288,16 +314,24 @@ extern "C" fn on_end_signal(sig: libc::c_int) {
 }
 
 pub fn end_on_signals() -> Result<(), String> {
-    watch_end_signals(|sig| {
-        let why = if sig == libc::SIGINT {
-            "SIGINT"
-        } else {
-            "SIGTERM"
-        };
-        end_title_then(why, Then::Signal(sig));
-    })
+    #[cfg(unix)]
+    {
+        watch_end_signals(|sig| {
+            let why = if sig == libc::SIGINT {
+                "SIGINT"
+            } else {
+                "SIGTERM"
+            };
+            end_title_then(why, Then::Signal(sig));
+        })
+    }
+    #[cfg(windows)]
+    {
+        Ok(())
+    }
 }
 
+#[cfg(unix)]
 fn watch_end_signals(then: fn(libc::c_int)) -> Result<(), String> {
     use std::io::Read;
     use std::os::fd::IntoRawFd;
@@ -348,6 +382,7 @@ pub fn reserve_instance(path: &std::path::Path) -> Result<std::fs::File, String>
     lock_instance(path).map_err(|refused| refused.to_string())
 }
 
+#[cfg(unix)]
 pub fn hold_instance(path: &std::path::Path) -> Result<(), String> {
     let open: Vec<std::os::fd::RawFd> = std::fs::read_dir("/proc/self/fd")
         .into_iter()
@@ -362,6 +397,17 @@ pub fn hold_instance(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+pub fn hold_instance(path: &std::path::Path) -> Result<(), String> {
+    let held = Instance {
+        file: reserve_instance(path)?,
+        inherited: false,
+    };
+    let _ = HELD.set(held);
+    Ok(())
+}
+
+#[cfg(unix)]
 fn adopt_instance_lock(fd: std::os::fd::RawFd, path: &std::path::Path) -> Option<std::fs::File> {
     use std::os::fd::FromRawFd;
     use std::os::unix::fs::MetadataExt;
@@ -380,10 +426,13 @@ fn adopt_instance_lock(fd: std::os::fd::RawFd, path: &std::path::Path) -> Option
 }
 
 fn pass_instance_lock() {
-    use std::os::fd::AsRawFd;
-    if let Some(held) = HELD.get() {
-        // SAFETY: clears close-on-exec on our own descriptor, just before the exec.
-        unsafe { libc::fcntl(held.file.as_raw_fd(), libc::F_SETFD, 0) };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        if let Some(held) = HELD.get() {
+            // SAFETY: clears close-on-exec on our own descriptor, just before the exec.
+            unsafe { libc::fcntl(held.file.as_raw_fd(), libc::F_SETFD, 0) };
+        }
     }
 }
 
@@ -407,6 +456,7 @@ impl std::fmt::Display for Refused {
     }
 }
 
+#[cfg(unix)]
 fn lock_instance(path: &std::path::Path) -> Result<std::fs::File, Refused> {
     use std::os::fd::AsRawFd;
     let file = std::fs::OpenOptions::new()
@@ -419,6 +469,67 @@ fn lock_instance(path: &std::path::Path) -> Result<std::fs::File, Refused> {
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         let error = std::io::Error::last_os_error();
         return Err(if error.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            Refused::Held(path.to_owned())
+        } else {
+            Refused::Failed(format!("{}: {error}", path.display()))
+        });
+    }
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn lock_instance(path: &std::path::Path) -> Result<std::fs::File, Refused> {
+    use std::os::windows::io::AsRawHandle;
+    const LOCKFILE_FAIL_IMMEDIATELY: u32 = 0x0000_0001;
+    const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x0000_0002;
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+
+    #[repr(C)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        h_event: *mut c_void,
+    }
+
+    unsafe extern "system" {
+        fn LockFileEx(
+            h_file: *mut c_void,
+            dw_flags: u32,
+            dw_reserved: u32,
+            n_number_of_bytes_to_lock_low: u32,
+            n_number_of_bytes_to_lock_high: u32,
+            lp_overlapped: *mut Overlapped,
+        ) -> i32;
+    }
+
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(|e| Refused::Failed(format!("{}: {e}", path.display())))?;
+    let mut ov = Overlapped {
+        internal: 0,
+        internal_high: 0,
+        offset: 0,
+        offset_high: 0,
+        h_event: std::ptr::null_mut(),
+    };
+    let ok = unsafe {
+        LockFileEx(
+            file.as_raw_handle(),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            1,
+            0,
+            &raw mut ov,
+        )
+    };
+    if ok == 0 {
+        let error = std::io::Error::last_os_error();
+        return Err(if error.raw_os_error() == Some(ERROR_LOCK_VIOLATION) {
             Refused::Held(path.to_owned())
         } else {
             Refused::Failed(format!("{}: {error}", path.display()))
@@ -451,7 +562,7 @@ pub fn resolve(_dll: &str, name: &str) -> Option<usize> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::fs::tests::TempDir;
