@@ -8,7 +8,10 @@
 //! more is sent.
 
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, RawFd};
+#[cfg(not(unix))]
+type RawFd = i32;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -220,25 +223,30 @@ pub fn run(curl: &Curl, get: &Get, cancel: RawFd) -> Option<Answer> {
         if left.is_zero() {
             break;
         }
-        let mut fds = [
-            libc::pollfd { fd: stdout.as_raw_fd(), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: cancel, events: libc::POLLIN, revents: 0 },
-        ];
-        // SAFETY: `fds` lives for the call.
-        let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, left.as_millis().min(i32::MAX as u128) as i32) };
-        if ready < 0 {
-            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+        #[cfg(unix)]
+        {
+            let mut fds = [
+                libc::pollfd { fd: stdout.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+                libc::pollfd { fd: cancel, events: libc::POLLIN, revents: 0 },
+            ];
+            // SAFETY: `fds` lives for the call.
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, left.as_millis().min(i32::MAX as u128) as i32) };
+            if ready < 0 {
+                if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                break;
+            }
+            if fds[1].revents != 0 {
+                cancelled = true;
+                break;
+            }
+            if fds[0].revents == 0 {
                 continue;
             }
-            break;
         }
-        if fds[1].revents != 0 {
-            cancelled = true;
-            break;
-        }
-        if fds[0].revents == 0 {
-            continue;
-        }
+        #[cfg(not(unix))]
+        let _ = cancel;
         match stdout.read(&mut buf) {
             Ok(0) => {
                 ended = true;
