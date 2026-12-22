@@ -23,38 +23,27 @@ jobs:
           import re, subprocess, pathlib
           paths=subprocess.check_output(['git','ls-files','-z']).decode().strip('\0').split('\0')
           old=re.compile('pengvin',re.I)
-          names=Counter()
-          kinds=Counter()
-          examples={}
+          stats=Counter()
           for name in paths:
               p=pathlib.Path(name)
-              if p.is_symlink():
-                  print('symlink',name,p.readlink())
-                  continue
+              if p.is_symlink(): continue
               data=p.read_bytes()
-              if not old.search(data.decode('utf-8','ignore')): continue
-              if b'\0' in data:
-                  print('binary',name); continue
-              try: s=data.decode('utf8')
-              except UnicodeError: print('other',name); continue
-              kinds[p.suffix]+=1
-              names.update(old.findall(s))
-              for i,line in enumerate(s.splitlines(),1):
-                  if not old.search(line): continue
+              if b'\0' in data:continue
+              for i,line in enumerate(data.decode('utf8','ignore').splitlines(),1):
+                  if not old.search(line) and 'penguin' not in line.lower(): continue
                   tests={
-                    'url':r'(?i)https?://\S*pengvin|git@\S*pengvin|[\w.]*pengvin[\w.-]*\.(io|org|com|net|dev|gg|app|xyz)\b',
-                    'copyright':r'(?i)copyright|SPDX|©|derived from|originally|attribution',
-                    'fixed':r'(?i)b"[^"]*pengvin|(?:const|static).*(?:magic|header|tag).*pengvin|(?:magic|header|tag).*"pengvin|\.len\(\).*"pengvin',
-                    'ffi':r'(?i)(export_name|no_mangle|link_name|extern "[Ccr]|dlsym|GetProcAddress).*pengvin',
-                    'compat':r'(?i)(legacy|compatib|migrat|old.name|fallback).*(pengvin)|pengvin.*(legacy|compatib|migrat)',
-                    'packages':r'^\s*name\s*=\s*"(?i:pengvin[^"]*)"'
+                    'patch':r'(?i)pengvin',
+                    'external':r'(?i)(\.dev|\.org|gtahub|community-mods|://|\.network|\.com/|\.gg/|\.net/|\.xyz/|/receiver/|[Pp]rotocol|app_id|application_id|\.io/|\.arpa|domain|rad:|\.onion|discord\.gg|cdn\.)',
+                    'state':r'(?i)\.pengvin\b|(?<![_-])pengvin\.mod|pengvin-(?:mods|mod-?state|manifest|data|profile)\b',
+                    'abi':r'\bpengvin_(mod_entry|mod_v\d|mod_load_v1|plugin_init)\b',
+                    'camel':r'Pengvin|penguin',
+                    'special':r'(?:\[\d+\]|[Mm]agic|[Ss]ymbol|\.as_bytes\(|\.starts_with\(|\.strip_prefix\(|\.strip_suffix\(|(?:\bconst|\bstatic) [A-Z_]+\s*:\s*&str\s*=|\.ends_with\()',
+                    'env':r'["\x27]PENGVIN_'
                   }
                   for kind,rx in tests.items():
-                      if kind=='packages' and p.name!='Cargo.toml':continue
+                      if kind=='patch' and p.suffix!='.patch':continue
                       if re.search(rx,line):
-                          examples.setdefault(kind,[]).append(f'{name}:{i} {line.strip()[:170]}')
-          print('files',kinds,'occurrences',names)
-          for kind,lines in examples.items():
-              print(kind,len(lines))
-              for line in lines[:130]: print('sample',kind,line)
+                          stats[kind]+=1
+                          if stats[kind]<=170: print('sample',kind,f'{name}:{i} {line.strip()[:165]}')
+          print('files',stats)
           PY
