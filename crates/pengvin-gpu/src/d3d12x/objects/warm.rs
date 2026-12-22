@@ -102,24 +102,49 @@ fn decode(record: &[u8]) -> StageInput {
     }
 }
 
-/// The inputs listed in `bytes`, each once at its last place, the newest `max` of them. The bool
-/// says whether that differs from `bytes`, so the file is to be written again.
-fn compacted(bytes: &[u8], max: usize) -> (Vec<StageInput>, bool) {
-    let (records, _) = bytes.as_chunks::<RECORD>();
+/// Scan whole records backwards, ignoring a torn tail. A long append-only history then
+/// costs one block of scratch space, even before its first successful compaction.
+pub(in crate::d3d12x) fn newest_records<const N: usize, T>(
+    mut reader: impl std::io::Read + std::io::Seek,
+    max: usize,
+    parse: impl Fn(&[u8; N]) -> ([u8; 32], T),
+) -> std::io::Result<(Vec<T>, bool)> {
+    use std::io::SeekFrom;
+    const BLOCK: u64 = 1024;
+    let size = reader.seek(SeekFrom::End(0))?;
+    let mut end = size / N as u64;
+    let mut buf = vec![0; end.min(BLOCK) as usize * N];
     let mut seen = HashSet::new();
-    let mut kept: Vec<StageInput> = Vec::new();
-    for record in records.iter().rev() {
-        if kept.len() == max {
-            break;
+    let mut kept = Vec::new();
+    while end != 0 && kept.len() < max {
+        let start = end.saturating_sub(BLOCK);
+        let chunk = &mut buf[..(end - start) as usize * N];
+        reader.seek(SeekFrom::Start(start * N as u64))?;
+        reader.read_exact(chunk)?;
+        for record in chunk.as_chunks::<N>().0.iter().rev() {
+            let (key, value) = parse(record);
+            if seen.insert(key) {
+                kept.push(value);
+                if kept.len() == max { break; }
+            }
         }
-        let input = decode(record);
-        if seen.insert(input.key()) {
-            kept.push(input);
-        }
+        end = start;
     }
     kept.reverse();
-    let changed = kept.len() * RECORD != bytes.len();
-    (kept, changed)
+    let changed = kept.len() as u64 * N as u64 != size;
+    Ok((kept, changed))
+}
+
+fn read_inputs(reader: impl std::io::Read + std::io::Seek, max: usize) -> std::io::Result<(Vec<StageInput>, bool)> {
+    newest_records(reader, max, |record| {
+        let input = decode(record);
+        (input.key(), input)
+    })
+}
+
+#[cfg(test)]
+fn compacted(bytes: &[u8], max: usize) -> (Vec<StageInput>, bool) {
+    read_inputs(std::io::Cursor::new(bytes), max).unwrap()
 }
 
 /// What this run made and has not yet appended to the list: kept in memory so the title's thread
@@ -246,16 +271,19 @@ static HELD: Held = Held::new();
 
 /// Reading ahead needs just the keys. Only the title's listing thread rewrites the file.
 pub(crate) fn listed_keys(root: &Path) -> Option<Vec<[u8; 32]>> {
-    let bytes = std::fs::read(root.join(FILE)).ok()?;
-    let (listed, _) = compacted(&bytes, MAX_INPUTS);
-    Some(listed.iter().map(StageInput::key).collect())
+    let file = std::fs::File::open(root.join(FILE)).ok()?;
+    let (keys, _) = newest_records(file, MAX_INPUTS, |record| {
+        let key = decode(record).key();
+        (key, key)
+    }).ok()?;
+    Some(keys)
 }
 
 fn previous_inputs(store: &ObjectStore) -> Vec<StageInput> {
     let Some(catalog) = &store.catalog else { return Vec::new() };
     for root in catalog.previous_stores() {
-        let Ok(bytes) = std::fs::read(root.join(FILE)) else { continue };
-        let (mut inputs, _) = compacted(&bytes, MAX_INPUTS);
+        let Ok(file) = std::fs::File::open(root.join(FILE)) else { continue };
+        let Ok((mut inputs, _)) = read_inputs(file, MAX_INPUTS) else { continue };
         if inputs.is_empty() {
             continue;
         }
@@ -268,8 +296,8 @@ fn previous_inputs(store: &ObjectStore) -> Vec<StageInput> {
 fn compact(path: &Path, fallback: Option<&ObjectStore>) -> Vec<StageInput> {
     let Some(dir) = path.parent() else { return Vec::new() };
     first_use::locked(dir, || {
-        let (mut listed, mut changed) = match std::fs::read(path) {
-            Ok(bytes) => compacted(&bytes, MAX_INPUTS),
+        let (mut listed, mut changed) = match std::fs::File::open(path).and_then(|file| read_inputs(file, MAX_INPUTS)) {
+            Ok(result) => result,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => (Vec::new(), false),
             Err(_) => return Vec::new(),
         };
@@ -406,6 +434,7 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
                                     (h.phase, h.position / 128, std::cmp::Reverse(h.priority(0)))
                                 })
                         });
+                        drop(history);
                         let warm_up = |inputs: &[StageInput], threads| {
                             make(Registry::global(), vk, inputs, &|key| vk.warm_object_binary(key), threads, &HELD, &passed)
                         };
@@ -440,6 +469,9 @@ pub fn start(warm: bool, smart: Option<std::path::PathBuf>) {
                 if let Err(why) = spawned {
                     tracing::warn!(%why, "shader objects: no thread to make the listed ones with");
                 }
+            } else {
+                // The listing thread lives until exit, even with object warming disabled.
+                drop(listed);
             }
             vk.warm_families(warm);
             loop {

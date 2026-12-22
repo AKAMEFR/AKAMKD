@@ -133,6 +133,7 @@ struct State {
     profile: Option<String>,
     snapshot: Option<Snapshot>,
     reading: u64,
+    snapshot_loading: bool,
     activity: Activity,
     watch: Option<child::Watch>,
     job_id: u64,
@@ -368,18 +369,35 @@ impl App {
     }
 
     fn refresh(&self) {
-        let (id, config, profile) = {
+        {
             let mut state = self.state.borrow_mut();
             state.reading += 1;
             if state.snapshot.as_ref().is_some_and(|snapshot| snapshot.profile != state.profile) {
                 state.failed = None;
                 self.app().set_switching_profile(true);
             }
+            if state.snapshot_loading { return; }
+            state.snapshot_loading = true;
+        }
+        self.read_snapshot();
+    }
+
+    // One disk scan at a time. Any requests that arrive during it share one follow-up scan.
+    fn read_snapshot(&self) {
+        let (id, config, profile) = {
+            let state = self.state.borrow();
             (state.reading, state.config.clone(), state.profile.clone())
         };
         std::thread::spawn(move || {
             let snapshot = Snapshot::read_from(config.as_deref(), profile);
-            post(move |app| app.loaded(id, snapshot));
+            post(move |app| {
+                if app.state.borrow().reading != id {
+                    drop(snapshot);
+                    return app.read_snapshot();
+                }
+                app.state.borrow_mut().snapshot_loading = false;
+                app.loaded(id, snapshot);
+            });
         });
         self.read_monitors();
     }
@@ -871,6 +889,7 @@ impl App {
 
     fn fill_logs(&self) {
         let app = self.app();
+        if app.get_page() != Page::Logs { return; }
         {
             let mut state = self.state.borrow_mut();
             let folder = state
@@ -1030,16 +1049,20 @@ impl App {
                     state.history_loading = false;
                     std::mem::take(&mut state.history_pending)
                 };
-                app.show_history(rows);
+                if preview {
+                    app.show_summary(&rows);
+                    app.app().set_reading_history(false);
+                } else {
+                    app.show_history(rows);
+                }
                 if pending { app.fill_benchmarks(); }
             });
         });
     }
 
-    fn show_history(&self, rows: Vec<benchmark::Row>) {
+    fn show_summary(&self, rows: &[benchmark::Row]) {
         let app = self.app();
-        let dir = benchmark::folder();
-        let summary = benchmark::summary(&rows);
+        let summary = benchmark::summary(rows);
         app.set_benchmark_summary(summary.map_or_else(BenchmarkSummary::default, |((fps, low, when, setup), (best, best_when))| BenchmarkSummary {
             shown: true,
             fps: s(format!("{fps:.1}")),
@@ -1049,6 +1072,12 @@ impl App {
             best: s(format!("{best:.1}")),
             best_when: s(best_when),
         }));
+    }
+
+    fn show_history(&self, rows: Vec<benchmark::Row>) {
+        self.show_summary(&rows);
+        let app = self.app();
+        let dir = benchmark::folder();
         let runs = rows.into_iter().map(|row| BenchmarkRunItem {
             id: s(row.id),
             name: s(row.name),
@@ -2271,8 +2300,8 @@ impl App {
             if me.app().get_page() == Page::Experiments {
                 me.dismiss_experiment_detail();
             }
-            if me.app().get_page() == Page::Photos {
-                me.show_photo(-1, false);
+            if me.app().get_page() == Page::Photos && page != Page::Photos {
+                me.leave_photos();
             }
             if page != Page::Details && me.app().get_page() == Page::Details {
                 me.reset_replay();
@@ -2794,6 +2823,7 @@ fn screenshots(app: &App, surface: &pengvin_gui::Offscreen, folder: &Path) -> st
     ];
     for (name, page) in pages {
         app.app().set_page(page);
+        if page == Page::Logs { app.fill_logs(); }
         if page == Page::Captures { app.fill_captures(true); }
         if page == Page::Mods { app.fill_mods_now(); }
         if page == Page::Benchmark {
@@ -3109,6 +3139,7 @@ fn assemble(ui: AppWindow, preferences: Preferences, config: Option<PathBuf>, pr
             profile,
             snapshot: None,
             reading: 0,
+            snapshot_loading: false,
             activity: Activity::Idle,
             watch: None,
             job_id: 0,

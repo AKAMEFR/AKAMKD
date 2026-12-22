@@ -976,7 +976,6 @@ fn hex_32(bytes: &[u8; 32]) -> String {
 /// Reads the listed objects once at the start, so that a load finds its file in the kernel's page cache rather than on
 /// the disk. Nothing is kept here: that memory is the kernel's to take back.
 mod read_ahead {
-    use std::collections::HashSet;
     use std::io::Read as _;
     use std::path::Path;
     use std::sync::OnceLock;
@@ -1001,8 +1000,11 @@ mod read_ahead {
             let listed = listed_keys(&of);
             super::report_cache_opened(&of, || listed.len());
             let started = std::time::Instant::now();
-            let keys: Vec<_> = listed.iter().map(|k| stages.resolve(k)).collect();
-            let (read, bytes) = read(&of, &keys, CAP_BYTES);
+            #[cfg(windows)]
+            let cap = CAP_BYTES.min(warm::available() / 16);
+            #[cfg(not(windows))]
+            let cap = CAP_BYTES;
+            let (read, bytes) = read_keys(&of, listed.iter().rev().map(|key| stages.resolve(key)), cap);
             tracing::info!(listed = listed.len(), read, mb = bytes >> 20, ms = started.elapsed().as_millis() as u64, "shader objects: read ahead");
         };
         if let Err(why) = pengvin_linux::thread::spawn(pengvin_linux::thread::Class::Background, "pengvin-objects-ahead", 0, run) {
@@ -1016,12 +1018,9 @@ mod read_ahead {
             return keys;
         }
         // Older stores have only keys, until the first run records full inputs in this namespace.
-        let bytes = std::fs::read(root.join("used.keys")).unwrap_or_default();
-        let mut seen = HashSet::new();
-        let mut keys: Vec<_> = bytes.as_chunks::<32>().0.iter().rev().copied()
-            .filter(|key| seen.insert(*key)).take(warm::MAX_INPUTS).collect();
-        keys.reverse();
-        keys
+        std::fs::File::open(root.join("used.keys"))
+            .and_then(|file| warm::newest_records::<32, _>(file, warm::MAX_INPUTS, |key| (*key, *key)))
+            .map(|(keys, _)| keys).unwrap_or_default()
     }
 
     pub(super) fn listed_count(root: &Path) -> usize {
@@ -1029,18 +1028,26 @@ mod read_ahead {
     }
 
     /// Reads the objects of `keys`, the last used first, until `cap` bytes; returns how many there were, and their bytes.
+    #[cfg(test)]
     pub(super) fn read(root: &Path, keys: &[[u8; 32]], cap: u64) -> (u64, u64) {
+        read_keys(root, keys.iter().rev().copied(), cap)
+    }
+
+    fn read_keys(root: &Path, keys: impl Iterator<Item = [u8; 32]>, cap: u64) -> (u64, u64) {
         let (mut read, mut bytes) = (0u64, 0u64);
-        let mut buf = Vec::new();
-        for key in keys.iter().rev() {
-            if bytes >= cap {
-                break;
-            }
-            buf.clear();
-            let path = super::ObjectStore::entry_path_in(root, key);
-            if let Ok(len) = std::fs::File::open(path).and_then(|mut file| file.read_to_end(&mut buf)) {
-                read += 1;
-                bytes += len as u64;
+        let mut buf = vec![0; 64 * 1024];
+        for key in keys {
+            if bytes >= cap { break; }
+            let path = super::ObjectStore::entry_path_in(root, &key);
+            let Ok(mut file) = std::fs::File::open(path) else { continue; };
+            // Finish the last object even when it crosses the soft read-ahead budget.
+            loop {
+                match file.read(&mut buf) {
+                    Ok(0) => { read += 1; break; }
+                    Ok(n) => bytes = bytes.saturating_add(n as u64),
+                    Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
             }
         }
         (read, bytes)

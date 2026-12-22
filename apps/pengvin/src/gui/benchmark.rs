@@ -11,9 +11,11 @@ use serde::Deserialize;
 use super::details;
 
 /// A shareable benchmark export in the data folder, named by its run ID.
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
 pub(super) struct Export {
-    pub run_id: String,
+    // Field order defines recency, with the run ID breaking timestamp ties.
     pub modified: SystemTime,
+    pub run_id: String,
 }
 
 /// The folder the checkout writes its exports to: `benchmarks/` under the data home.
@@ -42,7 +44,13 @@ fn run_id_shaped(name: &str) -> bool {
 /// `<session-id>-<index>`, so the file name is the run ID in both cases. Only run-ID names are
 /// listed, so a session or settings snapshot dropped in the folder is never offered as an export.
 pub(super) fn exports(dir: &Path) -> Vec<Export> {
-    let mut exports: Vec<Export> = std::fs::read_dir(dir)
+    let mut exports: Vec<_> = export_files(dir).collect();
+    exports.sort_unstable_by(|a, b| b.cmp(a));
+    exports
+}
+
+fn export_files(dir: &Path) -> impl Iterator<Item = Export> + use<> {
+    std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
@@ -62,9 +70,22 @@ pub(super) fn exports(dir: &Path) -> Vec<Export> {
                 modified: metadata.modified().ok()?,
             })
         })
-        .collect();
-    exports.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| b.run_id.cmp(&a.run_id)));
-    exports
+}
+
+// Keep the oldest of the selected reports at the top so replacing it costs O(log limit).
+fn newest(dir: &Path, limit: usize) -> Vec<Export> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    if limit == 0 { return Vec::new(); }
+    let mut recent = BinaryHeap::new();
+    for file in export_files(dir) {
+        if recent.len() < limit {
+            recent.push(Reverse(file));
+        } else if let Some(mut oldest) = recent.peek_mut() && file > oldest.0 {
+            *oldest = Reverse(file);
+        }
+    }
+    recent.into_sorted_vec().into_iter().map(|Reverse(file)| file).collect()
 }
 
 /// The export file Export saves for `run_id`.
@@ -305,18 +326,22 @@ struct Display {
 }
 
 pub(super) fn history(dir: &Path) -> Vec<Row> {
-    recent_history(dir, usize::MAX)
+    read_history(dir, exports(dir), false)
 }
 
 pub(super) fn recent_history(dir: &Path, limit: usize) -> Vec<Row> {
-    let names = names(dir);
+    read_history(dir, newest(dir, limit), true)
+}
+
+fn read_history(dir: &Path, exports: Vec<Export>, preview: bool) -> Vec<Row> {
+    let names = if preview { Names::default() } else { names(dir) };
     let mut previous = std::collections::HashMap::new();
-    let mut rows = Vec::new();
-    for export in exports(dir).into_iter().take(limit).rev() {
+    let mut rows = Vec::with_capacity(exports.len());
+    for export in exports.into_iter().rev() {
         let path = export_path(dir, &export.run_id);
         let name = names.get(&export.run_id).cloned().unwrap_or_default();
         let mut row = Row { id: export.run_id, name, when: when(export.modified), ..Row::default() };
-        let header = std::fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Header>(&bytes).ok());
+        let header = details::read_json::<Header>(&path).ok();
         if let Some(header) = header.filter(|h| h.evidence.run_id == row.id) {
             row.replay = crate::frame_work::folder(&row.id).is_dir();
             row.instrumented = row.replay || header.evidence.launch_snapshot.as_ref()
@@ -331,7 +356,7 @@ pub(super) fn recent_history(dir: &Path, limit: usize) -> Vec<Row> {
                 row.fps = measured.mean_fps.filter(|fps| *fps > 0.0);
                 row.low = measured.low_1_percent_fps;
             }
-            if !row.instrumented && p.cpu.is_some() && p.title_build_id.is_some() && p.gpu.is_some() && p.output_extent_px.is_some() && p.render_extent_px.is_some()
+            if !preview && !row.instrumented && p.cpu.is_some() && p.title_build_id.is_some() && p.gpu.is_some() && p.output_extent_px.is_some() && p.render_extent_px.is_some()
                 && p.upscaler.is_some() && p.frame_generation.is_some()
                 && let (Some(route), Some(fps)) = (header.evidence.route_hash, row.fps)
                 && let Some(graphics) = header.evidence.launch_snapshot.and_then(Snapshot::graphics)

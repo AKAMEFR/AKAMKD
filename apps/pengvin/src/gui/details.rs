@@ -71,10 +71,26 @@ pub struct RunDetails {
 
 /// A read or parse failure that the page shows instead of a report.
 pub fn read(path: &Path) -> Result<RunDetails, String> {
-    let bytes = std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let value: Value = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("{}: not a benchmark export: {error}", path.display()))?;
+    let value: Value = read_json(path)?;
     Ok(parse(&value))
+}
+
+/// Large exports contain long frame traces. Stream those so skipped fields never need a file-sized buffer.
+pub(super) fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
+    use std::io::{BufReader, Read};
+    let file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let parsed = match file.metadata().map(|meta| meta.len()) {
+        Ok(len) if len < 64 * 1024 => {
+            let mut bytes = Vec::with_capacity(len as usize + 1);
+            file.take(len + 1).read_to_end(&mut bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+            if bytes.len() as u64 != len {
+                return Err(format!("{}: file changed while reading", path.display()));
+            }
+            serde_json::from_slice(&bytes)
+        }
+        _ => serde_json::from_reader(BufReader::with_capacity(64 * 1024, file)),
+    };
+    parsed.map_err(|error| format!("{}: not a benchmark export: {error}", path.display()))
 }
 
 /// Reads anything shaped like a benchmark export; missing or malformed parts show as not recorded.

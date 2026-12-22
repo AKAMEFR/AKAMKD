@@ -5,7 +5,7 @@ use super::{App, Page, open, post, s, short, view};
 use pengvin_gui::PhotoItem;
 use pengvin_gui::slint::{Image, Model, Rgba8Pixel, SharedPixelBuffer, SharedString};
 use std::collections::HashMap;
-use std::io::{Cursor, Read, Write};
+use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -24,13 +24,13 @@ pub(super) struct Photos {
     files: HashMap<PathBuf, Stamp>,
     /// Each photo's small picture as it was last read; `None` for one that could not be read.
     thumbs: HashMap<PathBuf, (Stamp, Option<Image>)>,
+    thumb_side: u32,
     reading: bool,
     pending: Option<PathBuf>,
 }
 
-/// When a photo mode file's name says it was taken, as `2026-12-12 16:38:11`, and which of that second's photos
-/// it is. The file's own time changes when it is copied. `None` for any file photo mode did not name.
-fn taken(path: &Path) -> Option<(String, u32)> {
+/// Validate the name without formatting a timestamp for the dashboard counter.
+fn photo_parts(path: &Path) -> Option<(&str, &str, u32)> {
     if path.extension()? != "png" {
         return None;
     }
@@ -45,8 +45,13 @@ fn taken(path: &Path) -> Option<(String, u32)> {
         Some(_) => return None,
         None => 1,
     };
+    parts.next().is_none().then_some((date, time, nth))
+}
+
+fn taken(path: &Path) -> Option<(String, u32)> {
+    let (date, time, nth) = photo_parts(path)?;
     let at = format!("{}-{}-{} {}:{}:{}", &date[..4], &date[4..6], &date[6..], &time[..2], &time[2..4], &time[4..]);
-    parts.next().is_none().then_some((at, nth))
+    Some((at, nth))
 }
 
 /// The title's record kind for a photo of its phone camera.
@@ -63,41 +68,26 @@ fn phone_name(path: &Path) -> bool {
         .is_some_and(|(slot, number)| digits(slot) && digits(number))
 }
 
-/// What a phone photo's record holds: when it was taken, in seconds since 1970, and its JPEG. The record is the
-/// title's `ASAV` one: its kind at 8, where its payload starts at 20, its time at 32; the payload is four offsets,
-/// then `JPEG`, the room kept for it, its length and the picture.
-fn phone(record: &[u8]) -> Option<(u64, &[u8])> {
-    let word = |at: usize| Some(u32::from_le_bytes(record.get(at..at.checked_add(4)?)?.try_into().ok()?));
-    if record.get(..4)? != b"ASAV" || word(8)? != PHONE_KIND {
-        return None;
-    }
-    let time = u64::from_le_bytes(record.get(32..40)?.try_into().ok()?);
-    let tag = usize::try_from(word(20)?).ok()?.checked_add(16)?;
-    if record.get(tag..tag.checked_add(4)?)? != b"JPEG" {
-        return None;
-    }
-    let (from, length) = (tag.checked_add(12)?, usize::try_from(word(tag.checked_add(8)?)?).ok()?);
-    Some((time, record.get(from..from.checked_add(length)?)?))
-}
-
-/// When a phone photo was taken, from the start of its file alone.
-fn phone_taken(path: &Path) -> Option<String> {
+fn phone_header(file: &mut std::fs::File) -> Option<[u8; 40]> {
     let mut head = [0; 40];
-    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    file.read_exact(&mut head).ok()?;
     if &head[..4] != b"ASAV" || head[8..12] != PHONE_KIND.to_le_bytes() {
         return None;
     }
-    let time = u64::from_le_bytes(head[32..].try_into().ok()?);
-    Some(crate::run::clock::journal(libc::time_t::try_from(time).ok()?))
+    Some(head)
+}
+
+fn phone_time(path: &Path) -> Option<libc::time_t> {
+    let head = phone_header(&mut std::fs::File::open(path).ok()?)?;
+    libc::time_t::try_from(u64::from_le_bytes(head[32..].try_into().ok()?)).ok()
 }
 
 /// The phone photos under `saves`, which holds one folder per title with its `storage` in it.
-fn phone_files(saves: &Path) -> Vec<PathBuf> {
+fn phone_files(saves: &Path) -> impl Iterator<Item = PathBuf> + use<> {
     std::fs::read_dir(saves).into_iter().flatten().flatten()
         .filter(|title| title.file_type().is_ok_and(|ty| ty.is_dir()))
         .flat_map(|title| files(&title.path().join("storage")))
         .filter(|path| phone_name(path))
-        .collect()
 }
 
 fn files(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
@@ -108,12 +98,20 @@ fn files(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
 
 /// The photos photo mode saved in `folder` and the phone photos under `saves`, newest first, each with when it
 /// was taken.
+#[cfg(test)]
 fn list(folder: &Path, saves: &Path) -> Vec<(PathBuf, String)> {
+    list_while(folder, saves, || true)
+}
+
+fn list_while(folder: &Path, saves: &Path, current: impl Fn() -> bool) -> Vec<(PathBuf, String)> {
     let mut found: Vec<_> = files(folder)
+        .take_while(|_| current())
         .filter_map(|path| Some((taken(&path)?, path)))
-        .chain(phone_files(saves).into_iter().filter_map(|path| Some(((phone_taken(&path)?, 1), path))))
+        .chain(phone_files(saves).take_while(|_| current())
+            .filter_map(|path| Some(((crate::run::clock::journal(phone_time(&path)?), 1), path))))
         .collect();
-    found.sort_by(|a, b| b.cmp(a));
+    if !current() { return Vec::new(); }
+    found.sort_unstable_by(|a, b| b.cmp(a));
     found.into_iter().map(|((at, _), path)| (path, at)).collect()
 }
 
@@ -121,30 +119,33 @@ fn stamp(path: &Path) -> Stamp {
     path.metadata().map(|file| (file.len(), file.modified().ok())).unwrap_or_default()
 }
 
-/// A photo as a picture file: photo mode's PNG as it is, a phone photo's JPEG out of its record.
-fn encoded(path: &Path) -> Option<Vec<u8>> {
+/// Position the file at the picture and bound reads to its length. Embedded JPEGs have a
+/// 12-byte tag after four offsets, and other data after the image that must never be copied.
+fn picture(path: &Path) -> Option<(std::fs::File, u64)> {
     const LIMIT: u64 = 128 << 20;
-    let mut file = Vec::new();
-    let size = std::fs::File::open(path).ok()?.take(LIMIT + 1).read_to_end(&mut file).ok()?;
-    if size > LIMIT as usize {
-        return None;
-    }
-    if taken(path).is_some() {
-        return Some(file);
-    }
-    Some(phone(&file)?.1.to_vec())
+    let mut file = std::fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    if size > LIMIT { return None; }
+    if photo_parts(path).is_some() { return Some((file, size)); }
+    let head = phone_header(&mut file)?;
+    let tag = u64::from(u32::from_le_bytes(head[20..24].try_into().ok()?)) + 16;
+    file.seek(SeekFrom::Start(tag)).ok()?;
+    let mut header = [0; 12];
+    file.read_exact(&mut header).ok()?;
+    if &header[..4] != b"JPEG" { return None; }
+    let length = u64::from(u32::from_le_bytes(header[8..].try_into().ok()?));
+    (tag + 12 + length <= size).then_some((file, length))
 }
 
 fn copy_photo(from: &Path, expected: Stamp, to: &Path) -> std::io::Result<()> {
     if let Ok(path) = to.canonicalize() && (path == from.canonicalize()? || phone_name(&path)) {
         return Err(std::io::Error::other("choose another file"));
     }
-    let bytes = encoded(from).ok_or_else(|| std::io::Error::other("the photo can’t be read"))?;
-    if stamp(from) != expected {
+    let (source, size) = picture(from).ok_or_else(|| std::io::Error::other("the photo can’t be read"))?;
+    let mut file = tempfile::NamedTempFile::new_in(to.parent().unwrap_or(Path::new(".")))?;
+    if std::io::copy(&mut source.take(size), &mut file)? != size || stamp(from) != expected {
         return Err(std::io::Error::other("the photo changed"));
     }
-    let mut file = tempfile::NamedTempFile::new_in(to.parent().unwrap_or(Path::new(".")))?;
-    file.write_all(&bytes)?;
     file.persist(to)?;
     Ok(())
 }
@@ -155,7 +156,18 @@ fn pixels(picture: image::DynamicImage) -> Pixels {
 }
 
 fn decode(path: &Path, side: u32) -> Option<Pixels> {
-    let mut reader = image::ImageReader::new(Cursor::new(encoded(path)?)).with_guessed_format().ok()?;
+    let (mut file, size) = picture(path)?;
+    if photo_parts(path).is_some() {
+        return decode_reader(BufReader::new(file), side);
+    }
+    // A JPEG inside a record needs a zero-based seekable view for the decoder.
+    let mut jpeg = vec![0; usize::try_from(size).ok()?];
+    file.read_exact(&mut jpeg).ok()?;
+    decode_reader(Cursor::new(jpeg), side)
+}
+
+fn decode_reader(input: impl BufRead + Seek, side: u32) -> Option<Pixels> {
+    let mut reader = image::ImageReader::new(input).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16384);
     limits.max_image_height = Some(16384);
@@ -175,6 +187,17 @@ pub(super) fn open_folder() {
 }
 
 impl App {
+    pub(super) fn leave_photos(&self) {
+        self.show_photo(-1, false);
+        // Keep a pending full-size decoder serialized until its callback runs.
+        {
+            let mut state = self.state.borrow_mut();
+            state.photos = Photos { reading: state.photos.reading, ..Photos::default() };
+        }
+        self.app().set_photos(Default::default());
+        self.app().set_photo_files(false);
+    }
+
     pub(super) fn fill_photos(&self, offscreen: bool) {
         let saves = self.state.borrow().snapshot.as_ref()
             .and_then(|snapshot| snapshot.loaded.as_ref().ok())
@@ -185,18 +208,35 @@ impl App {
 
     fn show_photos_in(&self, folder: PathBuf, saves: PathBuf, offscreen: bool) {
         let listing = Arc::new(());
-        self.state.borrow_mut().photos.listing = listing.clone();
-        let read = move || list(&folder, &saves).into_iter().map(|(path, when)| {
-            let stamp = stamp(&path);
-            (path, stamp, when)
-        }).collect();
+        let token = Arc::downgrade(&listing);
+        self.state.borrow_mut().photos.listing = listing;
+        if !offscreen && self.app().get_page() != Page::Photos {
+            std::thread::spawn(move || {
+                let current = |_: &PathBuf| token.strong_count() != 0;
+                let count = files(&folder).take_while(current).filter(|path| photo_parts(path).is_some()).count()
+                    + phone_files(&saves).take_while(current).filter(|path| phone_time(path).is_some()).count();
+                post(move |app| {
+                    if token.strong_count() != 0 {
+                        app.app().set_photo_count(s(count.to_string()));
+                    }
+                });
+            });
+            return;
+        }
+        let scan = token.clone();
+        let read = move || list_while(&folder, &saves, || scan.strong_count() != 0)
+            .into_iter().take_while(|_| scan.strong_count() != 0).map(|(path, when)| {
+                let stamp = stamp(&path);
+                (path, stamp, when)
+            }).collect();
         if offscreen {
             return self.list_photos(read(), true);
         }
         std::thread::spawn(move || {
+            if token.strong_count() == 0 { return; }
             let files = read();
             post(move |app| {
-                if Arc::ptr_eq(&listing, &app.state.borrow().photos.listing) {
+                if token.strong_count() != 0 {
                     app.list_photos(files, false);
                 }
             });
@@ -215,7 +255,17 @@ impl App {
         let mut wanted = Vec::new();
         let mut items = Vec::with_capacity(files.len());
         let mut current = HashMap::with_capacity(files.len());
-        let side = ((24_000_000.0 / files.len().max(1) as f64).sqrt() as u32).clamp(64, THUMB);
+        // Target 1/128 of available RAM for RGBA thumbnails. Reuse smaller cached sizes
+        // across refreshes so a fluctuating budget does not repeatedly rebuild the grid.
+        let pixels = (pengvin_linux::mem::available() / 128 / 4).clamp(2_000_000, 24_000_000);
+        let side = ((pixels / files.len().max(1)).isqrt() as u32).clamp(1, THUMB);
+        let side = if photos.thumb_side != 0 && side >= photos.thumb_side && side < photos.thumb_side * 2 {
+            photos.thumb_side
+        } else {
+            if photos.thumb_side != side { photos.thumbs.clear(); }
+            side
+        };
+        photos.thumb_side = side;
         for (path, stamp, when) in files {
             let thumb = match photos.thumbs.get(&path) {
                 Some((read, thumb)) if *read == stamp => thumb.clone().unwrap_or_default(),
@@ -224,7 +274,7 @@ impl App {
                     Image::default()
                 }
             };
-            items.push(PhotoItem { path: s(path.to_string_lossy()), when: s(when), thumb, own: taken(&path).is_some() });
+            items.push(PhotoItem { path: s(path.to_string_lossy()), when: s(when), thumb, own: photo_parts(&path).is_some() });
             current.insert(path, stamp);
         }
         let still = shown.and_then(|path| {
@@ -251,10 +301,19 @@ impl App {
             return self.show_thumbs(wanted.into_iter().map(read).collect());
         }
         std::thread::spawn(move || {
-            for batch in wanted.chunks(4) {
-                if listing.strong_count() == 0 { break; }
-                let batch = batch.iter().cloned().map(read).collect();
-                post(move |app| app.show_thumbs(batch));
+            let mut jobs = wanted.into_iter();
+            while listing.strong_count() != 0 {
+                let batch: Vec<_> = jobs.by_ref().take(4)
+                    .take_while(|_| listing.strong_count() != 0).map(read).collect();
+                if batch.is_empty() { break; }
+                let token = listing.clone();
+                let (done, delivered) = std::sync::mpsc::channel();
+                post(move |app| {
+                    if token.strong_count() != 0 { app.show_thumbs(batch); }
+                    let _ = done.send(());
+                });
+                // Only the worker waits. A busy event loop can retain at most one batch.
+                if delivered.recv().is_err() { break; }
             }
         });
     }

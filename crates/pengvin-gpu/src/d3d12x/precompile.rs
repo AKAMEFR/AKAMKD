@@ -3791,6 +3791,8 @@ fn plan_from_files(programs: &mut Programs, game: &Path, batched: HashSet<Object
     let started = Instant::now();
     let planning = started;
     let threads = compiler::host_threads();
+    #[cfg(windows)]
+    let threads = threads.min((super::objects::warm::available() / (2 * WORKER_BYTES)).max(1) as usize);
     let read = super::shipped::shader_files(game, &programs.db, &EMBEDDED, pipeline::file_slot, threads)?;
     if let Some(why) = read.passes_skipped {
         note(&format!("the archive's effect passes were not read ({why}): only the binaries' shader file pairs are built"));
@@ -3986,8 +3988,11 @@ struct SizingPass<'a, S> {
 
 fn on_workers<R: Send>(threads: usize, n: usize, work: impl Fn(usize) -> R + Sync, mut got: impl FnMut(usize, R), mut tick: impl FnMut(usize)) {
     let next = AtomicUsize::new(0);
-    let (sent, results) = std::sync::mpsc::channel();
+    if n == 0 { return; }
+    let threads = threads.clamp(1, n);
     std::thread::scope(|s| {
+        // Drop the receiver before the scope joins producers if the consumer unwinds.
+        let (sent, results) = std::sync::mpsc::sync_channel(threads);
         for _ in 0..threads {
             let (sent, next, work) = (sent.clone(), &next, &work);
             s.spawn(move || {

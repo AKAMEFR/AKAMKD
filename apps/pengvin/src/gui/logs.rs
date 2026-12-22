@@ -28,11 +28,15 @@ pub fn list(folder: &Path) -> Vec<File> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|entry| entry.path().extension().is_some_and(|kind| kind == "log" || kind == "json"))
         .filter_map(|entry| {
-            let data = std::fs::metadata(entry.path()).ok()?;
-            (data.is_file() && !entry.file_type().ok()?.is_symlink()).then_some(File {
-                path: entry.path(),
+            let path = entry.path();
+            if !path.extension().is_some_and(|kind| kind == "log" || kind == "json") {
+                return None;
+            }
+            // DirEntry metadata does not follow symlinks and is cached on Windows.
+            let data = entry.metadata().ok()?;
+            data.is_file().then_some(File {
+                path,
                 modified: data.modified().ok()?,
                 size: data.len(),
             })

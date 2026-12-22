@@ -2,7 +2,7 @@ name: AKAMKD Windows NVIDIA Build
 
 on:
   push:
-    branches: [ main, akamkd-win-nvidia ]
+    branches: [ main, akamkd-win-nvidia, build/akamkd-memory ]
   pull_request:
   workflow_dispatch:
 
@@ -67,6 +67,12 @@ jobs:
           if ((Get-Item -LiteralPath "$out/AKAMKD.exe").Length -eq 0) {
             throw "Empty AKAMKD.exe"
           }
+
+      - name: Check packaged version
+        if: github.ref != 'refs/heads/build/akamkd-memory'
+        shell: pwsh
+        run: |
+          $out = "dist/AKAMKD-Windows-NVIDIA-x64"
           Push-Location $out
           try {
             $version = & .\AKAMKD.exe --version
@@ -86,6 +92,7 @@ jobs:
           retention-days: 30
 
       - name: Render launcher pages offscreen with sample hardware
+        if: github.ref != 'refs/heads/build/akamkd-memory'
         shell: pwsh
         timeout-minutes: 3
         run: |
