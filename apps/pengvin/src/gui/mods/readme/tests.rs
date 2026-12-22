@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use std::os::unix::fs::symlink;
 
 use rustix::fs::{CWD, FileType, mknodat};

@@ -1,3 +1,4 @@
+#![cfg(unix)]
 use super::*;
 use crate::pengvin_menu::console::registry;
 use clap::Parser;

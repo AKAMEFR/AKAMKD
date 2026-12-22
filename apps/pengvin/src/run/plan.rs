@@ -372,8 +372,14 @@ pub struct Plan {
     pub notes: Vec<Note>,
 }
 
+#[cfg(unix)]
 fn vise_preloaded() -> bool {
     !unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"vise_core_get_status".as_ptr()) }.is_null()
+}
+
+#[cfg(windows)]
+fn vise_preloaded() -> bool {
+    false
 }
 
 pub fn on_path(tool: &str) -> bool {

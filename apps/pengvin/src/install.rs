@@ -1,12 +1,17 @@
 use std::fs::File;
+#[cfg(unix)]
 use std::io::{self, Seek};
+#[cfg(unix)]
 use std::os::fd::{AsFd, OwnedFd};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use pengvin_core::paths;
+#[cfg(unix)]
 use rustix::fs::{self as at, AtFlags, Dir, FileType, Mode, OFlags};
+#[cfg(unix)]
 use rustix::io::Errno;
 
 use crate::revision;
@@ -16,7 +21,10 @@ use crate::setup::tool;
 
 pub mod steam;
 
+#[cfg(unix)]
 const EXE: &str = "pengvin";
+#[cfg(windows)]
+const EXE: &str = "pengvin.exe";
 const ENTRY: &str = "applications/pengvin.desktop";
 const TITLE_ENTRY: &str = "applications/pengvin-title.desktop";
 const ICONS: [(&str, &[u8]); 4] = [
@@ -111,6 +119,7 @@ pub(crate) fn short(commit: &str) -> &str {
     commit.get(..12).unwrap_or(commit)
 }
 
+#[cfg(unix)]
 fn in_use() -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir("/proc")
         .into_iter()
@@ -120,8 +129,10 @@ fn in_use() -> impl Iterator<Item = PathBuf> {
         .filter_map(|exe| exe.parent().map(Path::to_path_buf))
 }
 
+#[cfg(unix)]
 struct Folder(OwnedFd);
 
+#[cfg(unix)]
 impl Folder {
     fn open(parent: impl AsFd, path: impl rustix::path::Arg) -> io::Result<Self> {
         let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
@@ -207,6 +218,7 @@ fn unique_temp_suffix() -> String {
     format!("{}.{seq}", std::process::id())
 }
 
+#[cfg(unix)]
 pub fn install(args: &Args) -> Result<Installed, Failure> {
     let exe = std::env::current_exe().at("this program's own file")?;
     let mut input = File::open(&exe).at(exe.display())?;
@@ -257,6 +269,53 @@ pub fn install(args: &Args) -> Result<Installed, Failure> {
     })
 }
 
+#[cfg(windows)]
+pub fn install(args: &Args) -> Result<Installed, Failure> {
+    let exe = std::env::current_exe().at("this program's own file")?;
+    let mut input = File::open(&exe).at(exe.display())?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update_reader(&mut input).at(exe.display())?;
+    let name = format!("{}-{}", short(revision::COMMIT), &hasher.finalize().to_hex()[..8]);
+    let versions_dir = versions();
+    let folder = versions_dir.join(&name);
+    let to = folder.join(EXE);
+    std::fs::create_dir_all(&folder).at(folder.display())?;
+    if !to.is_file() {
+        let partial = folder.join(format!(".partial.{}", unique_temp_suffix()));
+        std::fs::copy(&exe, &partial).at(to.display())?;
+        std::fs::rename(&partial, &to).inspect_err(|_| {
+            let _ = std::fs::remove_file(&partial);
+        }).at(to.display())?;
+    }
+    let mut checkout = args.checkout();
+    if let Some((source, _)) = &mut checkout && args.staged {
+        let staging = paths::data_home().join("staging/source");
+        let stored = folder.join("source");
+        if source.canonicalize().at(source.display())? != staging.canonicalize().at(staging.display())? {
+            return Err(Failure::Source("The update folder changed.".into()));
+        }
+        let exists = stored.is_dir();
+        crate::mod_builds::Source::verified(if exists { stored.clone() } else { staging.clone() })
+            .map_err(|why| Failure::Source(why.to_string()))?;
+        if !exists {
+            std::fs::rename(&staging, &stored).at(stored.display())?;
+        }
+        *source = stored;
+    }
+    activate(&folder)?;
+    let _ = std::fs::create_dir_all(paths::mods());
+    if let Some((source, adopt)) = checkout {
+        crate::mod_builds::install(&crate::mod_builds::Source::installer(source), &mods_folders(), adopt.as_deref());
+    }
+    let commit = short(revision::COMMIT).to_owned();
+    Ok(Installed {
+        channel: channel_of(&folder, &commit),
+        commit,
+        exe: to,
+    })
+}
+
+#[cfg(unix)]
 fn activate(folder: &Path) -> Result<(), Failure> {
     let link = current();
     let next = link.with_file_name(format!(".current.{}", unique_temp_suffix()));
@@ -265,6 +324,26 @@ fn activate(folder: &Path) -> Result<(), Failure> {
     std::fs::rename(&next, &link).inspect_err(|_| {
         let _ = std::fs::remove_file(&next);
     }).at(link.display())
+}
+
+#[cfg(windows)]
+fn activate(folder: &Path) -> Result<(), Failure> {
+    let link = current();
+    if link.exists() || link.symlink_metadata().is_ok() {
+        let _ = std::fs::remove_dir_all(&link);
+        let _ = std::fs::remove_file(&link);
+    }
+    // On Windows without Developer Mode, symlink_dir can fail with ERROR_PRIVILEGE_NOT_HELD;
+    // fall back to copying the active executable into `current/`.
+    if std::os::windows::fs::symlink_dir(folder, &link).is_err() {
+        std::fs::create_dir_all(&link).at(link.display())?;
+        let src = folder.join(EXE);
+        let dst = link.join(EXE);
+        if src.is_file() {
+            std::fs::copy(&src, &dst).at(dst.display())?;
+        }
+    }
+    Ok(())
 }
 
 pub fn roll_back(failed: &Path) -> bool {
@@ -712,6 +791,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn prune_unlinks_symlinks_without_deleting_targets_and_keeps_active_versions() {
         let root = tempfile::tempdir().expect("tempdir");
@@ -756,6 +836,7 @@ mod tests {
         assert!(link_keep.symlink_metadata().is_ok(), "symlink pointing to kept version must remain");
     }
 
+    #[cfg(unix)]
     #[test]
     fn prune_rejects_symlinked_versions_root_and_copy_rejects_symlink_dest() {
         let root = tempfile::tempdir().expect("tempdir");
