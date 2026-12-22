@@ -4,7 +4,7 @@ use crate::{
     Services,
     backend::{self, *},
 };
-use pengvin_mod::Install;
+use akamkd_mod::Install;
 use std::sync::atomic::{AtomicU64, Ordering};
 pub static HOOK_GATE: AtomicU64 = AtomicU64::new(0);
 pub const WKTT_KEY: u32 = 0x8aa15692;

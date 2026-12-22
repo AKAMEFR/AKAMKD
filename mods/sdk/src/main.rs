@@ -1,15 +1,15 @@
-//! `pengvin-mod`: create, port, build and check C++ mods for PengVIn's native mod host.
+//! `akamkd-mod`: create, port, build and check C++ mods for AKAMKD's native mod host.
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Parser;
-use pengvin_mod_sdk::{Api, Kind};
+use akamkd_mod_sdk::{Api, Kind};
 
-/// Build C++ mods for PengVIn's native mod host. A project is a folder named after the mod:
+/// Build C++ mods for AKAMKD's native mod host. A project is a folder named after the mod:
 /// every .cpp under its src/ is compiled into build/<name>.so.
 #[derive(Parser)]
-#[command(name = "pengvin-mod")]
+#[command(name = "akamkd-mod")]
 enum Cli {
     /// Create a project from a template.
     New {
@@ -50,7 +50,7 @@ enum Cli {
 fn run(cli: Cli) -> anyhow::Result<()> {
     match cli {
         Cli::New { project, kind } => {
-            pengvin_mod_sdk::new(&project, kind)?;
+            akamkd_mod_sdk::new(&project, kind)?;
             println!(
                 "Created {}. Edit src/main.cpp, then build it.",
                 project.display()
@@ -64,7 +64,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             interval,
         } => {
             let port =
-                pengvin_mod_sdk::port(&original, &project, kind, entry.as_deref(), interval)?;
+                akamkd_mod_sdk::port(&original, &project, kind, entry.as_deref(), interval)?;
             for hint in &port.hints {
                 println!("{hint}");
             }
@@ -78,7 +78,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             );
         }
         Cli::Audit { folder } => {
-            let hints = pengvin_mod_sdk::audit(&folder)?;
+            let hints = akamkd_mod_sdk::audit(&folder)?;
             for hint in &hints {
                 println!("{hint}");
             }
@@ -92,12 +92,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             cxx,
             flags,
         } => {
-            let built = pengvin_mod_sdk::build(&project, &cxx, &flags)?;
+            let built = akamkd_mod_sdk::build(&project, &cxx, &flags)?;
             eprint!("{}", built.diagnostics);
             println!("{}", built.library.display());
         }
         Cli::Check { library } => {
-            let how = match pengvin_mod_sdk::check(&library)? {
+            let how = match akamkd_mod_sdk::check(&library)? {
                 Api::Native => "pengvin_mod_entry".to_owned(),
                 Api::Legacy(entry) => format!("{entry} through its compatibility shim"),
             };
@@ -111,7 +111,7 @@ fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
-            eprintln!("pengvin-mod: {why:#}");
+            eprintln!("akamkd-mod: {why:#}");
             ExitCode::FAILURE
         }
     }

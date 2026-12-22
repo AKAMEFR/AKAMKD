@@ -1,11 +1,11 @@
-//! Two process-wide 4-byte hardware write watchpoints (`pengvin_linux::watchpoint`) over
+//! Two process-wide 4-byte hardware write watchpoints (`akamkd_linux::watchpoint`) over
 //! `perf_event_open`: no thread suspension and no debug-register context edits. Each trap records
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use pengvin_linux::fault;
-use pengvin_linux::watchpoint::{self, Hit, Kind, Width};
+use akamkd_linux::fault;
+use akamkd_linux::watchpoint::{self, Hit, Kind, Width};
 
 static HITS: [AtomicU64; 8192] = [const { AtomicU64::new(0) }; 8192];
 static COUNT: AtomicUsize = AtomicUsize::new(0);

@@ -12,7 +12,7 @@
 //! ([`cap_action`]); a key with actions on several buttons does not say which one it is.
 
 use std::cell::Cell;
-use pengvin_probe::Mutex;
+use akamkd_probe::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The icon-list maker and its first 16 bytes (`push r15; push r14; push r13; push r12; push rsi;

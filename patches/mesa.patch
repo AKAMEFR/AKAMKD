@@ -1978,8 +1978,8 @@ index 0234b4e..53c8748 100644
    'radv_buffer_view.c',
    'radv_buffer_view.h',
    'radv_cmd_buffer.c',
-+  'radv_pengvin_probe.c',
-+  'radv_pengvin_probe.h',
++  'radv_akamkd_probe.c',
++  'radv_akamkd_probe.h',
    'radv_cmd_buffer.h',
    'radv_cp_dma.c',
    'radv_cp_dma.h',
@@ -2279,12 +2279,12 @@ index e95bf50..488cb71 100644
     nir_intrinsic_instr *initialize;
  };
  
-+#define PENGVIN_SEQUENTIAL_WALK "pengvin.sequential_walk"
++#define AKAMKD_SEQUENTIAL_WALK "akamkd.sequential_walk"
 +
 +static bool
-+pengvin_sequential_walk(const nir_variable *var)
++akamkd_sequential_walk(const nir_variable *var)
 +{
-+   return var->name && strcmp(var->name, PENGVIN_SEQUENTIAL_WALK) == 0;
++   return var->name && strcmp(var->name, AKAMKD_SEQUENTIAL_WALK) == 0;
 +}
 +
  static void
@@ -2294,9 +2294,9 @@ index e95bf50..488cb71 100644
  {
     memset(dst, 0, sizeof(*dst));
  
-+   bool pengvin_share =
++   bool akamkd_share =
 +      shared_owner && shader->info.stage == MESA_SHADER_COMPUTE && !glsl_type_is_array(opaque_type);
-+   if (pengvin_share && *shared_owner) {
++   if (akamkd_share && *shared_owner) {
 +      dst->use_bvh_stack_rtn = (*shared_owner)->use_bvh_stack_rtn;
 +      dst->shared_stack = true;
 +      dst->shared_base = (*shared_owner)->shared_base;
@@ -2309,7 +2309,7 @@ index e95bf50..488cb71 100644
     uint32_t workgroup_size =
        shader->info.workgroup_size[0] * shader->info.workgroup_size[1] * shader->info.workgroup_size[2];
 -   uint32_t shared_stack_entries = shader->info.ray_queries == 1 ? 16 : 8;
-+   uint32_t shared_stack_entries = pengvin_share || shader->info.ray_queries == 1 ? 16 : 8;
++   uint32_t shared_stack_entries = akamkd_share || shader->info.ray_queries == 1 ? 16 : 8;
     /* ds_bvh_stack* instructions use a fixed stride of 32 dwords. */
     if (radv_use_bvh_stack_rtn(compiler_info))
        workgroup_size = align(workgroup_size, 32);
@@ -2317,7 +2317,7 @@ index e95bf50..488cb71 100644
        dst->stack_entries = shared_stack_entries;
  
        shader->info.shared_size = shared_offset + shared_stack_size;
-+      if (pengvin_share)
++      if (akamkd_share)
 +         *shared_owner = dst;
     }
  
@@ -2333,7 +2333,7 @@ index e95bf50..488cb71 100644
  
 -   init_ray_query_vars(shader, ray_query->type, vars, ray_query->name == NULL ? "" : ray_query->name, compiler_info);
 +   init_ray_query_vars(shader, ray_query->type, vars, ray_query->name == NULL ? "" : ray_query->name, compiler_info,
-+                       pengvin_sequential_walk(ray_query) ? shared_owner : NULL);
++                       akamkd_sequential_walk(ray_query) ? shared_owner : NULL);
  
     _mesa_hash_table_insert(ht, ray_query, vars);
  }
@@ -2482,15 +2482,15 @@ index cca6e08..f6a5f90 100644
 
                 nir_def *wto_matrix[3];
                 radv_load_wto_matrix(compiler_info, b, instance_node_addr, wto_matrix);
-diff --git a/src/amd/vulkan/pengvin_probe.h b/src/amd/vulkan/pengvin_probe.h
+diff --git a/src/amd/vulkan/akamkd_probe.h b/src/amd/vulkan/akamkd_probe.h
 new file mode 100644
 index 0000000..6754338
 --- /dev/null
-+++ b/src/amd/vulkan/pengvin_probe.h
++++ b/src/amd/vulkan/akamkd_probe.h
 @@ -0,0 +1,369 @@
-+/* made by `pengvin profiling schema --c` from crates/pengvin-probe/src/facts.rs */
-+#ifndef PENGVIN_PROBE_H
-+#define PENGVIN_PROBE_H
++/* made by `akamkd profiling schema --c` from crates/akamkd-probe/src/facts.rs */
++#ifndef AKAMKD_PROBE_H
++#define AKAMKD_PROBE_H
 +
 +#include <stdint.h>
 +
@@ -2968,7 +2968,7 @@ index aa8c0d3..e1e8d55 100644
     if (!flushed_compute)
        vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-+   /* PengVIn: GFX12 only. For non-compactable, non-updatable, non-compressed GFX12 BVH8
++   /* AKAMKD: GFX12 only. For non-compactable, non-updatable, non-compressed GFX12 BVH8
 +    * batches (e.g. all TLAS builds), header.comp only derives
 +    * compacted_size / copy_dispatch_size / serialization_size / size from encode's
 +    * dst_node_offset (and update_dispatch_size on BVH8, which is only read by
@@ -4272,7 +4272,7 @@ index 6abb751..3881791 100644
  }
  
 +VKAPI_ATTR void VKAPI_CALL
-+radv_CmdDrawMeshBatchPENGVIN(VkCommandBuffer commandBuffer, uint32_t drawCount,
++radv_CmdDrawMeshBatchAKAMKD(VkCommandBuffer commandBuffer, uint32_t drawCount,
 +                             const struct radv_mesh_batch_draw *draws, const uint32_t *words)
 +{
 +   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
@@ -4577,7 +4577,7 @@ index 6abb751..3881791 100644
  }
  
 +VKAPI_ATTR VkBool32 VKAPI_CALL
-+radv_CmdBufferScopePENGVIN(VkCommandBuffer commandBuffer, const VkMemoryBarrier2 *barrier)
++radv_CmdBufferScopeAKAMKD(VkCommandBuffer commandBuffer, const VkMemoryBarrier2 *barrier)
 +{
 +   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 +   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -4610,7 +4610,7 @@ index 6abb751..3881791 100644
 +}
 +
 +VKAPI_ATTR VkBool32 VKAPI_CALL
-+radv_CmdBufferScopeDepPENGVIN(VkCommandBuffer commandBuffer, const VkDependencyInfo *pDependencyInfo)
++radv_CmdBufferScopeDepAKAMKD(VkCommandBuffer commandBuffer, const VkDependencyInfo *pDependencyInfo)
 +{
 +   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 +   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -4770,7 +4770,7 @@ index 6abb751..3881791 100644
 + * pixel at (x & 1) + 2 * (y & 1) in bits 16 * pixel. It is ANDed with the dynamic sample mask, which
 + * fills every pixel's field alike, and holds until it is set again or the command buffer begins. */
 +void VKAPI_CALL
-+radv_CmdSetQuadMaskPENGVIN(VkCommandBuffer commandBuffer, uint64_t sampleMask)
++radv_CmdSetQuadMaskAKAMKD(VkCommandBuffer commandBuffer, uint64_t sampleMask)
 +{
 +   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 +
@@ -4830,7 +4830,7 @@ index 5d2ebc6..2622b01 100644
  #ifndef RADV_CMD_BUFFER_H
  #define RADV_CMD_BUFFER_H
  
-+#include "radv_pengvin_probe.h"
++#include "radv_akamkd_probe.h"
  #include "ac_barrier.h"
  #include "ac_cmdbuf.h"
  #include "ac_vcn.h"
@@ -4838,7 +4838,7 @@ index 5d2ebc6..2622b01 100644
     uint64_t dirty;
     uint64_t dirty_dynamic;
  
-+   /* vkCmdSetQuadMaskPENGVIN's samples, inverted so that a zeroed state hides none: bits 0-31 clear
++   /* vkCmdSetQuadMaskAKAMKD's samples, inverted so that a zeroed state hides none: bits 0-31 clear
 +    * PA_SC_AA_MASK_X0Y0_X1Y0, bits 32-63 PA_SC_AA_MASK_X0Y1_X1Y1. radv_reset_cmd_buffer zeroes it with
 +    * the rest of the state, and vkBeginCommandBuffer resets a used command buffer, so a recording starts with none. */
 +   uint64_t um_quad_hidden;
@@ -4888,8 +4888,8 @@ index 5d2ebc6..2622b01 100644
  
  uint32_t radv_init_display_dcc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, uint32_t value);
  
-+VKAPI_ATTR VkBool32 VKAPI_CALL radv_CmdBufferScopePENGVIN(VkCommandBuffer commandBuffer, const VkMemoryBarrier2 *barrier);
-+VKAPI_ATTR VkBool32 VKAPI_CALL radv_CmdBufferScopeDepPENGVIN(VkCommandBuffer commandBuffer, const VkDependencyInfo *pDependencyInfo);
++VKAPI_ATTR VkBool32 VKAPI_CALL radv_CmdBufferScopeAKAMKD(VkCommandBuffer commandBuffer, const VkMemoryBarrier2 *barrier);
++VKAPI_ATTR VkBool32 VKAPI_CALL radv_CmdBufferScopeDepAKAMKD(VkCommandBuffer commandBuffer, const VkDependencyInfo *pDependencyInfo);
 +
  void radv_emit_cache_flush(struct radv_cmd_buffer *cmd_buffer, bool pws_defer_allowed);
 +bool radv_lazy_l2_before_cp(struct radv_cmd_buffer *cmd_buffer);
@@ -4910,10 +4910,10 @@ index 5d2ebc6..2622b01 100644
 +   uint16_t size;
 +};
 +
-+VKAPI_ATTR void VKAPI_CALL radv_CmdDrawMeshBatchPENGVIN(VkCommandBuffer commandBuffer, uint32_t drawCount,
++VKAPI_ATTR void VKAPI_CALL radv_CmdDrawMeshBatchAKAMKD(VkCommandBuffer commandBuffer, uint32_t drawCount,
 +                                                       const struct radv_mesh_batch_draw *draws, const uint32_t *words);
 +
-+void VKAPI_CALL radv_CmdSetQuadMaskPENGVIN(VkCommandBuffer commandBuffer, uint64_t sampleMask);
++void VKAPI_CALL radv_CmdSetQuadMaskAKAMKD(VkCommandBuffer commandBuffer, uint64_t sampleMask);
 +
  struct radv_vbo_info {
     uint64_t va;
@@ -5028,7 +5028,7 @@ index dcc1717..5a39af2 100644
  #include "radv_image.h"
 +#include "radv_um.h"
 +#include "../addrlib/inc/addrtypes.h"
-+#include "radv_pengvin_probe.h"
++#include "radv_akamkd_probe.h"
  
  #include "vk_debug_utils.h"
  #include "vk_log.h"
@@ -5085,7 +5085,7 @@ index dcc1717..5a39af2 100644
 +
 +/* #1191 N21a: the named calls. */
 +static VkResult VKAPI_CALL
-+radv_GetUnifiedMemoryFactsPENGVIN(VkDevice _device, VkUnifiedMemoryFactsPENGVIN *pFacts)
++radv_GetUnifiedMemoryFactsAKAMKD(VkDevice _device, VkUnifiedMemoryFactsAKAMKD *pFacts)
 +{
 +   VK_FROM_HANDLE(radv_device, device, _device);
 +   const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -5095,7 +5095,7 @@ index dcc1717..5a39af2 100644
 +   if (!pFacts || !device->ws->um_facts)
 +      return VK_ERROR_FEATURE_NOT_PRESENT;
 +   memset(pFacts, 0, sizeof(*pFacts));
-+   pFacts->abiVersion = VK_UNIFIED_MEMORY_ABI_VERSION_PENGVIN;
++   pFacts->abiVersion = VK_UNIFIED_MEMORY_ABI_VERSION_AKAMKD;
 +   pFacts->gfxVersion = radv_um_gfx_version(gfx_level);
 +   device->ws->um_facts(device->ws, &pFacts->identityStart, &pFacts->identityEnd, &pFacts->smemShadowBit, &fd);
 +   pFacts->drmFd = fd;
@@ -5111,7 +5111,7 @@ index dcc1717..5a39af2 100644
 +}
 +
 +static VkResult VKAPI_CALL
-+radv_MakeUnifiedMemoryPagesPENGVIN(VkDevice _device, uint64_t grain, uint64_t size, VkBool32 card, uint64_t *pPool)
++radv_MakeUnifiedMemoryPagesAKAMKD(VkDevice _device, uint64_t grain, uint64_t size, VkBool32 card, uint64_t *pPool)
 +{
 +   VK_FROM_HANDLE(radv_device, device, _device);
 +   if (!pPool || !device->ws->um_pages_make)
@@ -5121,8 +5121,8 @@ index dcc1717..5a39af2 100644
 +}
 +
 +static VkResult VKAPI_CALL
-+radv_GetUnifiedMemoryPagesPENGVIN(VkDevice _device, uint64_t pool, uint32_t firstPage, uint32_t pageCount,
-+                                  VkUnifiedMemoryPagePENGVIN *pPages)
++radv_GetUnifiedMemoryPagesAKAMKD(VkDevice _device, uint64_t pool, uint32_t firstPage, uint32_t pageCount,
++                                  VkUnifiedMemoryPageAKAMKD *pPages)
 +{
 +   VK_FROM_HANDLE(radv_device, device, _device);
 +   uint64_t offsets[64], sizes[64];
@@ -5136,7 +5136,7 @@ index dcc1717..5a39af2 100644
 +      if (result != VK_SUCCESS)
 +         return vk_error(device, result);
 +      for (uint32_t i = 0; i < n; i++) {
-+         pPages[done + i] = (VkUnifiedMemoryPagePENGVIN){
++         pPages[done + i] = (VkUnifiedMemoryPageAKAMKD){
 +            .mapOffset = offsets[i],
 +            .size = sizes[i],
 +            .present = offsets[i] != 0,
@@ -5149,7 +5149,7 @@ index dcc1717..5a39af2 100644
 +}
 +
 +static VkResult VKAPI_CALL
-+radv_FreeUnifiedMemoryPagesPENGVIN(VkDevice _device, uint64_t pool, uint32_t *pBoundPage)
++radv_FreeUnifiedMemoryPagesAKAMKD(VkDevice _device, uint64_t pool, uint32_t *pBoundPage)
 +{
 +   VK_FROM_HANDLE(radv_device, device, _device);
 +   if (!device->ws->um_pages_free)
@@ -5159,7 +5159,7 @@ index dcc1717..5a39af2 100644
 +}
 +
 +static VkResult VKAPI_CALL
-+radv_BindUnifiedMemoryPENGVIN(VkDevice _device, uint32_t bindCount, const VkUnifiedMemoryBindPENGVIN *pBinds,
++radv_BindUnifiedMemoryAKAMKD(VkDevice _device, uint32_t bindCount, const VkUnifiedMemoryBindAKAMKD *pBinds,
 +                              uint32_t effect, uint32_t *pFailedBind)
 +{
 +   VK_FROM_HANDLE(radv_device, device, _device);
@@ -5170,7 +5170,7 @@ index dcc1717..5a39af2 100644
 +   if (pFailedBind)
 +      *pFailedBind = 0;
 +   /* An effect this driver does not know is refused as a whole, before any entry is read. */
-+   if (!device->ws->um_bind || effect > VK_UNIFIED_MEMORY_EFFECT_NEXT_SUBMIT_PENGVIN)
++   if (!device->ws->um_bind || effect > VK_UNIFIED_MEMORY_EFFECT_NEXT_SUBMIT_AKAMKD)
 +      return VK_ERROR_FEATURE_NOT_PRESENT;
 +   if (!bindCount)
 +      return VK_SUCCESS;
@@ -5179,9 +5179,9 @@ index dcc1717..5a39af2 100644
 +   /* Bits and padding this ABI does not define, and a VkDeviceMemory entry without one, are refused, so a
 +    * later ABI can give them a meaning without an older driver reading them as nothing. */
 +   for (uint32_t i = 0; i < bindCount; i++) {
-+      const VkUnifiedMemoryBindPENGVIN *b = &pBinds[i];
-+      const uint32_t known = VK_UNIFIED_MEMORY_BIND_NO_SHADOW_BIT_PENGVIN | VK_UNIFIED_MEMORY_BIND_DEVICE_MEMORY_BIT_PENGVIN;
-+      if ((b->flags & ~known) || b->_pad || ((b->flags & VK_UNIFIED_MEMORY_BIND_DEVICE_MEMORY_BIT_PENGVIN) && !b->pool)) {
++      const VkUnifiedMemoryBindAKAMKD *b = &pBinds[i];
++      const uint32_t known = VK_UNIFIED_MEMORY_BIND_NO_SHADOW_BIT_AKAMKD | VK_UNIFIED_MEMORY_BIND_DEVICE_MEMORY_BIT_AKAMKD;
++      if ((b->flags & ~known) || b->_pad || ((b->flags & VK_UNIFIED_MEMORY_BIND_DEVICE_MEMORY_BIT_AKAMKD) && !b->pool)) {
 +         if (pFailedBind)
 +            *pFailedBind = i;
 +         return VK_ERROR_MEMORY_MAP_FAILED;
@@ -5193,8 +5193,8 @@ index dcc1717..5a39af2 100644
 +         return VK_ERROR_OUT_OF_HOST_MEMORY;
 +   }
 +   for (uint32_t i = 0; i < bindCount; i++) {
-+      const VkUnifiedMemoryBindPENGVIN *b = &pBinds[i];
-+      const bool memory = (b->flags & VK_UNIFIED_MEMORY_BIND_DEVICE_MEMORY_BIT_PENGVIN) != 0;
++      const VkUnifiedMemoryBindAKAMKD *b = &pBinds[i];
++      const bool memory = (b->flags & VK_UNIFIED_MEMORY_BIND_DEVICE_MEMORY_BIT_AKAMKD) != 0;
 +      VK_FROM_HANDLE(radv_device_memory, mem, memory ? (VkDeviceMemory)b->pool : VK_NULL_HANDLE);
 +      binds[i] = (struct radeon_um_bind){
 +         .address = b->address,
@@ -5202,11 +5202,11 @@ index dcc1717..5a39af2 100644
 +         .pool = memory ? 0 : b->pool,
 +         .offset = b->offset,
 +         .bo = mem ? mem->bo : NULL,
-+         .no_shadow = (b->flags & VK_UNIFIED_MEMORY_BIND_NO_SHADOW_BIT_PENGVIN) != 0,
++         .no_shadow = (b->flags & VK_UNIFIED_MEMORY_BIND_NO_SHADOW_BIT_AKAMKD) != 0,
 +      };
 +   }
 +   VkResult result =
-+      device->ws->um_bind(device->ws, binds, bindCount, effect == VK_UNIFIED_MEMORY_EFFECT_NEXT_SUBMIT_PENGVIN, &failed);
++      device->ws->um_bind(device->ws, binds, bindCount, effect == VK_UNIFIED_MEMORY_EFFECT_NEXT_SUBMIT_AKAMKD, &failed);
 +   if (binds != stack)
 +      free(binds);
 +   if (pFailedBind)
@@ -5221,7 +5221,7 @@ index dcc1717..5a39af2 100644
 + * the two images. Vulkan's alias bit alone does not promise identical layout across formats.
 + */
 +static VKAPI_ATTR VkResult VKAPI_CALL
-+radv_CreateShadowPairPENGVIN(VkDevice _device, const VkImageCreateInfo *infos, VkImage *pair)
++radv_CreateShadowPairAKAMKD(VkDevice _device, const VkImageCreateInfo *infos, VkImage *pair)
 +{
 +   VK_FROM_HANDLE(radv_device, device, _device);
 +   const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -5287,24 +5287,24 @@ index dcc1717..5a39af2 100644
 +      const char *name;
 +      PFN_vkVoidFunction fn;
 +   } named[] = {
-+      {"vkGetRecordedWorkPENGVIN", (PFN_vkVoidFunction)radv_GetRecordedWorkPENGVIN},
-+      {"vkCmdBufferScopePENGVIN", (PFN_vkVoidFunction)radv_CmdBufferScopePENGVIN},
-+      {"vkCmdBufferScopeDepPENGVIN", (PFN_vkVoidFunction)radv_CmdBufferScopeDepPENGVIN},
-+      {"vkCreateShadowPairPENGVIN", (PFN_vkVoidFunction)radv_CreateShadowPairPENGVIN},
-+      {"vkGetUnifiedMemoryFactsPENGVIN", (PFN_vkVoidFunction)radv_GetUnifiedMemoryFactsPENGVIN},
-+      {"vkMakeUnifiedMemoryPagesPENGVIN", (PFN_vkVoidFunction)radv_MakeUnifiedMemoryPagesPENGVIN},
-+      {"vkGetUnifiedMemoryPagesPENGVIN", (PFN_vkVoidFunction)radv_GetUnifiedMemoryPagesPENGVIN},
-+      {"vkFreeUnifiedMemoryPagesPENGVIN", (PFN_vkVoidFunction)radv_FreeUnifiedMemoryPagesPENGVIN},
-+      {"vkBindUnifiedMemoryPENGVIN", (PFN_vkVoidFunction)radv_BindUnifiedMemoryPENGVIN},
-+      {"vkSetProbeHooksPENGVIN", (PFN_vkVoidFunction)radv_SetProbeHooksPENGVIN},
-+      {"vkCmdBeginStampsPENGVIN", (PFN_vkVoidFunction)radv_CmdBeginStampsPENGVIN},
-+      {"vkCmdTagPENGVIN", (PFN_vkVoidFunction)radv_CmdTagPENGVIN},
-+      {"vkCmdEndStampsPENGVIN", (PFN_vkVoidFunction)radv_CmdEndStampsPENGVIN},
-+      {"vkCmdDrawMeshBatchPENGVIN", (PFN_vkVoidFunction)radv_CmdDrawMeshBatchPENGVIN},
-+      {"vkCmdSetQuadMaskPENGVIN", (PFN_vkVoidFunction)radv_CmdSetQuadMaskPENGVIN},
++      {"vkGetRecordedWorkAKAMKD", (PFN_vkVoidFunction)radv_GetRecordedWorkAKAMKD},
++      {"vkCmdBufferScopeAKAMKD", (PFN_vkVoidFunction)radv_CmdBufferScopeAKAMKD},
++      {"vkCmdBufferScopeDepAKAMKD", (PFN_vkVoidFunction)radv_CmdBufferScopeDepAKAMKD},
++      {"vkCreateShadowPairAKAMKD", (PFN_vkVoidFunction)radv_CreateShadowPairAKAMKD},
++      {"vkGetUnifiedMemoryFactsAKAMKD", (PFN_vkVoidFunction)radv_GetUnifiedMemoryFactsAKAMKD},
++      {"vkMakeUnifiedMemoryPagesAKAMKD", (PFN_vkVoidFunction)radv_MakeUnifiedMemoryPagesAKAMKD},
++      {"vkGetUnifiedMemoryPagesAKAMKD", (PFN_vkVoidFunction)radv_GetUnifiedMemoryPagesAKAMKD},
++      {"vkFreeUnifiedMemoryPagesAKAMKD", (PFN_vkVoidFunction)radv_FreeUnifiedMemoryPagesAKAMKD},
++      {"vkBindUnifiedMemoryAKAMKD", (PFN_vkVoidFunction)radv_BindUnifiedMemoryAKAMKD},
++      {"vkSetProbeHooksAKAMKD", (PFN_vkVoidFunction)radv_SetProbeHooksAKAMKD},
++      {"vkCmdBeginStampsAKAMKD", (PFN_vkVoidFunction)radv_CmdBeginStampsAKAMKD},
++      {"vkCmdTagAKAMKD", (PFN_vkVoidFunction)radv_CmdTagAKAMKD},
++      {"vkCmdEndStampsAKAMKD", (PFN_vkVoidFunction)radv_CmdEndStampsAKAMKD},
++      {"vkCmdDrawMeshBatchAKAMKD", (PFN_vkVoidFunction)radv_CmdDrawMeshBatchAKAMKD},
++      {"vkCmdSetQuadMaskAKAMKD", (PFN_vkVoidFunction)radv_CmdSetQuadMaskAKAMKD},
 +   };
 +
-+   if (pName && strstr(pName, "PENGVIN")) {
++   if (pName && strstr(pName, "AKAMKD")) {
 +      for (unsigned i = 0; i < ARRAY_SIZE(named); i++) {
 +         if (!strcmp(pName, named[i].name))
 +            return named[i].fn;
@@ -5319,7 +5319,7 @@ index dcc1717..5a39af2 100644
 +{
 +   VK_FROM_HANDLE(radv_device, device, _device);
 +
-+   /* The capabilities are vkGetUnifiedMemoryFactsPENGVIN's (#1191 N21a); no tag answers them any more. */
++   /* The capabilities are vkGetUnifiedMemoryFactsAKAMKD's (#1191 N21a); no tag answers them any more. */
 +   if (pTagInfo->tagName == VK_UM_WAIT_TAG_RADV && pTagInfo->objectType == VK_OBJECT_TYPE_COMMAND_BUFFER &&
 +       pTagInfo->tagSize == sizeof(VkUmWaitTagRADV) && pTagInfo->pTag) {
 +      VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, (VkCommandBuffer)(uintptr_t)pTagInfo->objectHandle);
@@ -5348,7 +5348,7 @@ index dcc1717..5a39af2 100644
 +   if (tag->unmap) {
 +      result = device->ws->buffer_alias_unmap(device->ws, tag->pAddress, tag->aliasSize, tag->protection);
 +   } else if (tag->protection & VK_MEMORY_ALIAS_BVH64_BIT_RADV) {
-+      /* bvh64 is a fact of vkGetUnifiedMemoryFactsPENGVIN (#1191 N21a), not a probe through the tag. */
++      /* bvh64 is a fact of vkGetUnifiedMemoryFactsAKAMKD (#1191 N21a), not a probe through the tag. */
 +      result = VK_ERROR_FEATURE_NOT_PRESENT;
 +      out = NULL;
 +   } else {
@@ -5434,11 +5434,11 @@ index 3cbf6c0..8655559 100644
     const struct radeon_bo_metadata *bo_metadata;
  };
 
-diff --git a/src/amd/vulkan/radv_pengvin_probe.c b/src/amd/vulkan/radv_pengvin_probe.c
+diff --git a/src/amd/vulkan/radv_akamkd_probe.c b/src/amd/vulkan/radv_akamkd_probe.c
 new file mode 100644
 index 0000000..e1ca81b
 --- /dev/null
-+++ b/src/amd/vulkan/radv_pengvin_probe.c
++++ b/src/amd/vulkan/radv_akamkd_probe.c
 @@ -0,0 +1,701 @@
 +/*
 + * Copyright © 2026 PengVIn
@@ -5446,7 +5446,7 @@ index 0000000..e1ca81b
 + * SPDX-License-Identifier: MIT
 + */
 +
-+#include "radv_pengvin_probe.h"
++#include "radv_akamkd_probe.h"
 +
 +#include <stdlib.h>
 +#include <string.h>
@@ -5476,7 +5476,7 @@ index 0000000..e1ca81b
 +}
 +
 +VKAPI_ATTR VkResult VKAPI_CALL
-+radv_SetProbeHooksPENGVIN(VkDevice device, const struct pv_hooks *hooks)
++radv_SetProbeHooksAKAMKD(VkDevice device, const struct pv_hooks *hooks)
 +{
 +   VK_FROM_HANDLE(radv_device, dev, device);
 +   if (!hooks) {
@@ -6066,7 +6066,7 @@ index 0000000..e1ca81b
 +}
 +
 +VKAPI_ATTR VkBool32 VKAPI_CALL
-+radv_GetRecordedWorkPENGVIN(VkCommandBuffer commandBuffer, uint32_t count, uint64_t *work)
++radv_GetRecordedWorkAKAMKD(VkCommandBuffer commandBuffer, uint32_t count, uint64_t *work)
 +{
 +   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 +   const struct radeon_winsys *ws = radv_cmd_buffer_device(cmd_buffer)->ws;
@@ -6081,7 +6081,7 @@ index 0000000..e1ca81b
 +}
 +
 +VKAPI_ATTR void VKAPI_CALL
-+radv_CmdBeginStampsPENGVIN(VkCommandBuffer commandBuffer, uint64_t list)
++radv_CmdBeginStampsAKAMKD(VkCommandBuffer commandBuffer, uint64_t list)
 +{
 +   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 +   const struct pv_hooks *hooks = radv_pv_get();
@@ -6104,14 +6104,14 @@ index 0000000..e1ca81b
 +}
 +
 +VKAPI_ATTR void VKAPI_CALL
-+radv_CmdTagPENGVIN(VkCommandBuffer commandBuffer, uint32_t tag)
++radv_CmdTagAKAMKD(VkCommandBuffer commandBuffer, uint32_t tag)
 +{
 +   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 +   cmd_buffer->pv.tag = tag;
 +}
 +
 +VKAPI_ATTR void VKAPI_CALL
-+radv_CmdEndStampsPENGVIN(VkCommandBuffer commandBuffer, uint32_t *pStamped, uint32_t *pUnstamped)
++radv_CmdEndStampsAKAMKD(VkCommandBuffer commandBuffer, uint32_t *pStamped, uint32_t *pUnstamped)
 +{
 +   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
 +   struct radv_pv_cmd *pv = &cmd_buffer->pv;
@@ -6141,11 +6141,11 @@ index 0000000..e1ca81b
 +   };
 +   hooks->fact(hooks->user, PV_FACT_DRIVER_MEMORY, fields, PV_FACT_DRIVER_MEMORY_FIELDS);
 +}
-diff --git a/src/amd/vulkan/radv_pengvin_probe.h b/src/amd/vulkan/radv_pengvin_probe.h
+diff --git a/src/amd/vulkan/radv_akamkd_probe.h b/src/amd/vulkan/radv_akamkd_probe.h
 new file mode 100644
 index 0000000..d5f5577
 --- /dev/null
-+++ b/src/amd/vulkan/radv_pengvin_probe.h
++++ b/src/amd/vulkan/radv_akamkd_probe.h
 @@ -0,0 +1,92 @@
 +/*
 + * Copyright © 2026 PengVIn
@@ -6153,13 +6153,13 @@ index 0000000..d5f5577
 + * SPDX-License-Identifier: MIT
 + */
 +
-+#ifndef RADV_PENGVIN_PROBE_H
-+#define RADV_PENGVIN_PROBE_H
++#ifndef RADV_AKAMKD_PROBE_H
++#define RADV_AKAMKD_PROBE_H
 +
 +#include <stdbool.h>
 +#include <stdint.h>
 +
-+#include "pengvin_probe.h"
++#include "akamkd_probe.h"
 +#include "vulkan/vulkan_core.h"
 +
 +struct radv_cmd_buffer;
@@ -6231,11 +6231,11 @@ index 0000000..d5f5577
 +         (cmd_buffer)->pv.detail = (value);                                                                          \
 +   } while (0)
 +
-+VKAPI_ATTR VkResult VKAPI_CALL radv_SetProbeHooksPENGVIN(VkDevice device, const struct pv_hooks *hooks);
-+VKAPI_ATTR VkBool32 VKAPI_CALL radv_GetRecordedWorkPENGVIN(VkCommandBuffer commandBuffer, uint32_t count, uint64_t *work);
-+VKAPI_ATTR void VKAPI_CALL radv_CmdBeginStampsPENGVIN(VkCommandBuffer commandBuffer, uint64_t list);
-+VKAPI_ATTR void VKAPI_CALL radv_CmdTagPENGVIN(VkCommandBuffer commandBuffer, uint32_t tag);
-+VKAPI_ATTR void VKAPI_CALL radv_CmdEndStampsPENGVIN(VkCommandBuffer commandBuffer, uint32_t *pStamped,
++VKAPI_ATTR VkResult VKAPI_CALL radv_SetProbeHooksAKAMKD(VkDevice device, const struct pv_hooks *hooks);
++VKAPI_ATTR VkBool32 VKAPI_CALL radv_GetRecordedWorkAKAMKD(VkCommandBuffer commandBuffer, uint32_t count, uint64_t *work);
++VKAPI_ATTR void VKAPI_CALL radv_CmdBeginStampsAKAMKD(VkCommandBuffer commandBuffer, uint64_t list);
++VKAPI_ATTR void VKAPI_CALL radv_CmdTagAKAMKD(VkCommandBuffer commandBuffer, uint32_t tag);
++VKAPI_ATTR void VKAPI_CALL radv_CmdEndStampsAKAMKD(VkCommandBuffer commandBuffer, uint32_t *pStamped,
 +                                                    uint32_t *pUnstamped);
 +
 +#endif
@@ -7222,10 +7222,10 @@ index 0000000..56b081f
 +}
 +
 +/* The named calls of #1191, resolved through vkGetDeviceProcAddr. A driver without them answers NULL for
-+ * vkGetUnifiedMemoryFactsPENGVIN. abiVersion counts every change of meaning of these calls. */
-+#define VK_UNIFIED_MEMORY_ABI_VERSION_PENGVIN 3
++ * vkGetUnifiedMemoryFactsAKAMKD. abiVersion counts every change of meaning of these calls. */
++#define VK_UNIFIED_MEMORY_ABI_VERSION_AKAMKD 3
 +
-+typedef struct VkUnifiedMemoryFactsPENGVIN {
++typedef struct VkUnifiedMemoryFactsAKAMKD {
 +   uint32_t abiVersion;
 +   uint32_t gfxVersion;          /* 0x0a03 GFX10.3, 0x0b00 GFX11, ... 0 unknown */
 +   uint64_t identityStart;       /* the title space once it is declared with IDENTITY, else 0 */
@@ -7239,49 +7239,49 @@ index 0000000..56b081f
 +   VkBool32 bvh64;
 +   VkBool32 givePages;
 +   VkBool32 lowHalfStructures;   /* ray traversal follows a node in either half of the address space */
-+} VkUnifiedMemoryFactsPENGVIN;
++} VkUnifiedMemoryFactsAKAMKD;
 +
-+/* One page of a pool made with vkMakeUnifiedMemoryPagesPENGVIN. */
-+typedef struct VkUnifiedMemoryPagePENGVIN {
++/* One page of a pool made with vkMakeUnifiedMemoryPagesAKAMKD. */
++typedef struct VkUnifiedMemoryPageAKAMKD {
 +   uint64_t mapOffset;           /* mmap(drmFd, mapOffset) maps the page from its first byte; 0 while given */
 +   uint64_t size;                /* the pool's grain, less for a short last page */
 +   uint32_t present;             /* 0 after a give, until a take makes the page again (with a new mapOffset) */
 +   uint32_t bound;               /* how many card mappings at title addresses show the page now */
-+} VkUnifiedMemoryPagePENGVIN;
++} VkUnifiedMemoryPageAKAMKD;
 +
-+typedef VkResult(VKAPI_PTR *PFN_vkGetUnifiedMemoryFactsPENGVIN)(VkDevice device, VkUnifiedMemoryFactsPENGVIN *pFacts);
++typedef VkResult(VKAPI_PTR *PFN_vkGetUnifiedMemoryFactsAKAMKD)(VkDevice device, VkUnifiedMemoryFactsAKAMKD *pFacts);
 +/* Card buffers of `grain` bytes each for `size` bytes, in VRAM (card) or GTT. The driver maps none of them
 + * for the CPU: the caller maps each page itself from drmFd. *pPool names the pool in the other calls and in
 + * the memory tag's map, give, take and place. */
-+typedef VkResult(VKAPI_PTR *PFN_vkMakeUnifiedMemoryPagesPENGVIN)(VkDevice device, uint64_t grain, uint64_t size,
++typedef VkResult(VKAPI_PTR *PFN_vkMakeUnifiedMemoryPagesAKAMKD)(VkDevice device, uint64_t grain, uint64_t size,
 +                                                                 VkBool32 card, uint64_t *pPool);
-+typedef VkResult(VKAPI_PTR *PFN_vkGetUnifiedMemoryPagesPENGVIN)(VkDevice device, uint64_t pool, uint32_t firstPage,
-+                                                                uint32_t pageCount, VkUnifiedMemoryPagePENGVIN *pPages);
++typedef VkResult(VKAPI_PTR *PFN_vkGetUnifiedMemoryPagesAKAMKD)(VkDevice device, uint64_t pool, uint32_t firstPage,
++                                                                uint32_t pageCount, VkUnifiedMemoryPageAKAMKD *pPages);
 +/* Frees a pool. Refused (VK_ERROR_MEMORY_MAP_FAILED, *pBoundPage = the first such page) while a page is
 + * still shown at a title address; the pool stays as it was. */
-+typedef VkResult(VKAPI_PTR *PFN_vkFreeUnifiedMemoryPagesPENGVIN)(VkDevice device, uint64_t pool, uint32_t *pBoundPage);
++typedef VkResult(VKAPI_PTR *PFN_vkFreeUnifiedMemoryPagesAKAMKD)(VkDevice device, uint64_t pool, uint32_t *pBoundPage);
 +
-+/* #1191 N21b: one entry of vkBindUnifiedMemoryPENGVIN. What the card shows at [address, address + size) after
++/* #1191 N21b: one entry of vkBindUnifiedMemoryAKAMKD. What the card shows at [address, address + size) after
 + * the call, in both views: `pool` (a pool's name) or, with ..._DEVICE_MEMORY_BIT, a VkDeviceMemory from `offset`;
 + * pool 0 shows nothing (null PRT on the address, the zero buffer on its shadow). All in 4 KiB pages. */
-+typedef struct VkUnifiedMemoryBindPENGVIN {
++typedef struct VkUnifiedMemoryBindAKAMKD {
 +   uint64_t address;
 +   uint64_t size;
 +   uint64_t pool;
 +   uint64_t offset;
 +   uint32_t flags;
 +   uint32_t _pad;
-+} VkUnifiedMemoryBindPENGVIN;
++} VkUnifiedMemoryBindAKAMKD;
 +/* After the call the entry's scalar-load shadow reads zero (#1191 point 2); otherwise it shows what the
 + * address shows. */
-+/* ABI 2 fixes this layout: 40 bytes, 8-byte aligned (the runtime's `VkUnifiedMemoryBindPENGVIN` checks the same). */
-+static_assert(sizeof(VkUnifiedMemoryBindPENGVIN) == 40 && _Alignof(VkUnifiedMemoryBindPENGVIN) == 8 &&
-+                 offsetof(VkUnifiedMemoryBindPENGVIN, pool) == 16 && offsetof(VkUnifiedMemoryBindPENGVIN, flags) == 32,
-+              "VkUnifiedMemoryBindPENGVIN is ABI 2");
-+#define VK_UNIFIED_MEMORY_BIND_NO_SHADOW_BIT_PENGVIN 0x1u
-+#define VK_UNIFIED_MEMORY_BIND_DEVICE_MEMORY_BIT_PENGVIN 0x2u
-+#define VK_UNIFIED_MEMORY_EFFECT_NOW_PENGVIN 0u
-+#define VK_UNIFIED_MEMORY_EFFECT_NEXT_SUBMIT_PENGVIN 1u
++/* ABI 2 fixes this layout: 40 bytes, 8-byte aligned (the runtime's `VkUnifiedMemoryBindAKAMKD` checks the same). */
++static_assert(sizeof(VkUnifiedMemoryBindAKAMKD) == 40 && _Alignof(VkUnifiedMemoryBindAKAMKD) == 8 &&
++                 offsetof(VkUnifiedMemoryBindAKAMKD, pool) == 16 && offsetof(VkUnifiedMemoryBindAKAMKD, flags) == 32,
++              "VkUnifiedMemoryBindAKAMKD is ABI 2");
++#define VK_UNIFIED_MEMORY_BIND_NO_SHADOW_BIT_AKAMKD 0x1u
++#define VK_UNIFIED_MEMORY_BIND_DEVICE_MEMORY_BIT_AKAMKD 0x2u
++#define VK_UNIFIED_MEMORY_EFFECT_NOW_AKAMKD 0u
++#define VK_UNIFIED_MEMORY_EFFECT_NEXT_SUBMIT_AKAMKD 1u
 +/* The entries in order (a later one wins where two overlap): all of them in both views, or none and
 + * *pFailedBind = the entry refused (VK_ERROR_MEMORY_MAP_FAILED, VK_ERROR_OUT_OF_HOST_MEMORY,
 + * VK_ERROR_OUT_OF_DEVICE_MEMORY). Flag bits and `_pad` this ABI does not define must be 0, and an `effect`
@@ -7289,14 +7289,14 @@ index 0000000..56b081f
 + * the views differ and every later call answers the same. `effect`: the page tables change in the call
 + * (NOW) or in the next submit (NEXT_SUBMIT, AMDGPU_VM_DELAY_UPDATE). The address and the tag's CPU maps are
 + * separate: this changes what the card shows, never the CPU. */
-+typedef VkResult(VKAPI_PTR *PFN_vkBindUnifiedMemoryPENGVIN)(VkDevice device, uint32_t bindCount,
-+                                                           const VkUnifiedMemoryBindPENGVIN *pBinds, uint32_t effect,
++typedef VkResult(VKAPI_PTR *PFN_vkBindUnifiedMemoryAKAMKD)(VkDevice device, uint32_t bindCount,
++                                                           const VkUnifiedMemoryBindAKAMKD *pBinds, uint32_t effect,
 +                                                           uint32_t *pFailedBind);
 +
 +/* The title's PA_SC_AA_MASK for the draws that follow in the command buffer (#1460 D35): bits 16 * pixel
 + * to 16 * pixel + 15 are the samples kept for the pixel at (x & 1) + 2 * (y & 1) of each 2x2 quad. ~0 keeps
 + * every sample. A driver without it answers NULL for the name. */
-+typedef void(VKAPI_PTR *PFN_vkCmdSetQuadMaskPENGVIN)(VkCommandBuffer commandBuffer, uint64_t sampleMask);
++typedef void(VKAPI_PTR *PFN_vkCmdSetQuadMaskAKAMKD)(VkCommandBuffer commandBuffer, uint64_t sampleMask);
 +
 +#define VK_MEMORY_ALIAS_SPACE_BIT_RADV 0x80000000u
 +#define VK_MEMORY_ALIAS_BVH64_BIT_RADV 0x10000000u
@@ -7347,7 +7347,7 @@ index ea7827063..a61e512c8 100644
   * SPDX-License-Identifier: MIT
   */
 
-+#include "radv_pengvin_probe.h"
++#include "radv_akamkd_probe.h"
  #include <stdio.h>
 
  #include "tools/radv_debug.h"
@@ -7401,7 +7401,7 @@ index ea7827063..a61e512c8 100644
 +   atomic_uint_fast64_t map_cpu_mremap_calls, map_cpu_mremap_ns;
 +   atomic_uint_fast64_t map_nocpu_calls;
 +   atomic_uint_fast64_t unmap_calls, unmap_total_ns, unmap_lock_ns, unmap_mmap_calls, unmap_mmap_ns;
-+   /* #1191 N21b: vkBindUnifiedMemoryPENGVIN, the only writer of what the card shows: calls, whole time, the wait
++   /* #1191 N21b: vkBindUnifiedMemoryAKAMKD, the only writer of what the card shows: calls, whole time, the wait
 +    * for the stripes and the lock, entries. The pri/smem/zpri/zsmem steps are the kernel calls inside it. */
 +   atomic_uint_fast64_t bind_calls, bind_total_ns, bind_lock_ns, bind_entries;
 +   /* Entries that show pages (show) or nothing (hide), and of each how many continue the entry bound just before
@@ -7954,7 +7954,7 @@ index ea7827063..a61e512c8 100644
 +   struct radv_amdgpu_winsys_bo *bo;
 +   /* In `cpu_aliases`: the CPU addresses show bo there. */
 +   bool cpu;
-+   /* In `aliases`: the shadow of the range reads zero (VK_UNIFIED_MEMORY_BIND_NO_SHADOW_BIT_PENGVIN). */
++   /* In `aliases`: the shadow of the range reads zero (VK_UNIFIED_MEMORY_BIND_NO_SHADOW_BIT_AKAMKD). */
 +   bool no_smem;
 +};
 +
@@ -8296,7 +8296,7 @@ index ea7827063..a61e512c8 100644
 +   return alias->start < end && alias->start + alias->size > start ? alias : NULL;
 +}
 +
-+/* What the card shows: only vkBindUnifiedMemoryPENGVIN changes `aliases` (#1191 N21b). */
++/* What the card shows: only vkBindUnifiedMemoryAKAMKD changes `aliases` (#1191 N21b). */
 +static struct radv_amdgpu_um_alias *
 +radv_amdgpu_um_first_overlap(struct radv_amdgpu_um *um, uint64_t start, uint64_t end)
 +{
@@ -9329,7 +9329,7 @@ index ea7827063..a61e512c8 100644
 +      return radv_amdgpu_um_pool_create(ws, um, offset, size, prot & VK_MEMORY_ALIAS_CARD_BIT_RADV, true, out);
 +
 +   /* A map shows the memory to the CPU addresses only. What the card shows there changes only through
-+    * vkBindUnifiedMemoryPENGVIN (#1191 N21b): a map without a CPU part is refused. */
++    * vkBindUnifiedMemoryAKAMKD (#1191 N21b): a map without a CPU part is refused. */
 +   if (!um || !size || ((offset | size | start) & 4095) || !(prot & (PROT_READ | PROT_WRITE)))
 +      return VK_ERROR_MEMORY_MAP_FAILED;
 +
@@ -9556,7 +9556,7 @@ index ea7827063..a61e512c8 100644
 +   }
 +
 +   /* An unmap gives the CPU addresses back to PROT_NONE; what the card shows there changes only through
-+    * vkBindUnifiedMemoryPENGVIN (#1191 N21b). */
++    * vkBindUnifiedMemoryAKAMKD (#1191 N21b). */
 +   if (!um || !size || ((size | start) & 4095))
 +      return VK_ERROR_MEMORY_MAP_FAILED;
 +
@@ -10941,7 +10941,7 @@ index 7c01a41..24c4075 100644
     if (bo->base.is_virtual)
        return;
 
-+   /* PengVIn #1588 D65b: an always-valid (local) BO is in the VM for every submission, so the
++   /* AKAMKD #1588 D65b: an always-valid (local) BO is in the VM for every submission, so the
 +    * kernel needs no list entry for it; radv_cs_add_buffer skips those, and only the IBs reach
 +    * here directly. The video rings parse their IBs and keep the entry.
 +    */
@@ -12013,7 +12013,7 @@ index bf1236b..0329228 100644
 +   simple_mtx_t va_stripes[RADV_AMDGPU_UM_VA_STRIPES];
 +   uint32_t refcount;
 +   uintptr_t cookie;
-+   /* What the card shows at title addresses: written only by vkBindUnifiedMemoryPENGVIN (#1191 N21b), read by
++   /* What the card shows at title addresses: written only by vkBindUnifiedMemoryAKAMKD (#1191 N21b), read by
 +    * everything that writes card page tables from it (the identity window, arenas, mirrors, a buffer's end). */
 +   struct rb_tree aliases;
 +   /* What the CPU addresses show: written by the unified-memory tag's map and unmap, until N20c maps them
@@ -12042,7 +12042,7 @@ index bf1236b..0329228 100644
 +   struct radv_amdgpu_um_range arena_ranges[64];
 +   unsigned arena_count;
 +   struct list_head pools;
-+   /* The entry vkBindUnifiedMemoryPENGVIN bound last, for RADV_UM_STATS' count of entries that continue it (#1275
++   /* The entry vkBindUnifiedMemoryAKAMKD bound last, for RADV_UM_STATS' count of entries that continue it (#1275
 +    * follow-up): under lock, written only while the stats are on. */
 +   struct {
 +      uint64_t end, offset_end;
@@ -13071,7 +13071,7 @@ index fbb8d69..e98a5c2 100644
           vtn_fail_if(sampled_type->base_type != vtn_base_type_scalar,
                       "Sampled type of OpTypeImage must be a scalar");
 -         if (b->supported_capabilities.Int64ImageEXT) {
-+         /* PengVIn: DXC's half textures (RWTexture2D<half2>) give a 16-bit
++         /* AKAMKD: DXC's half textures (RWTexture2D<half2>) give a 16-bit
 +          * float sampled type, which Vulkan does not allow but AMD's own
 +          * FidelityFX frame generation 4.0 shaders use. The image is a float
 +          * image; reads and writes keep their 16-bit texel type.
@@ -13088,7 +13088,7 @@ index fbb8d69..e98a5c2 100644
 +      if (sampled_base_type == GLSL_TYPE_FLOAT16)
 +         sampled_base_type = GLSL_TYPE_FLOAT;
        if (sampled == 1) {
-+         /* PengVIn: a sampled 64-bit integer image (DXC's Texture2D<uint64_t>,
++         /* AKAMKD: a sampled 64-bit integer image (DXC's Texture2D<uint64_t>,
 +          * as AMD's FidelityFX frame generation 4.0 shaders use) has no GLSL
 +          * texture type. RADV keeps a 64-bit image as two 32-bit channels, so
 +          * it is sampled as a 32-bit texture and a fetch packs x and y.
@@ -13119,7 +13119,7 @@ index fbb8d69..e98a5c2 100644
 -   if (dest_bitsize != 32) {
 +   if (dest_bitsize == 64 && nir_alu_type_get_base_type(dest_type) != nir_type_float &&
 +       nir_tex_instr_result_size(instr) == 4) {
-+      /* PengVIn: a 64-bit integer texel is read as x (low) and y (high). */
++      /* AKAMKD: a 64-bit integer texel is read as x (low) and y (high). */
 +      def = nir_vec4(&b->nb,
 +                     nir_pack_64_2x32_split(&b->nb, nir_channel(&b->nb, def, 0),
 +                                            nir_channel(&b->nb, def, 1)),
@@ -14372,7 +14372,7 @@ index f40f078..19aabd1 100644
  
     chain->create_flags = pCreateInfo->flags;
 +   chain->images_listed_by_use =
-+      __vk_find_struct((void *)pCreateInfo->pNext, VK_STRUCTURE_TYPE_SWAPCHAIN_IMAGES_LISTED_BY_USE_PENGVIN) != NULL;
++      __vk_find_struct((void *)pCreateInfo->pNext, VK_STRUCTURE_TYPE_SWAPCHAIN_IMAGES_LISTED_BY_USE_AKAMKD) != NULL;
     chain->wsi = wsi;
     chain->device = _device;
     chain->alloc = *pAllocator;
@@ -14411,7 +14411,7 @@ index 3d2cd7d..fd0a692 100644
     VkPresentStageFlagsEXT      feedback;
  };
  
-+#define VK_STRUCTURE_TYPE_SWAPCHAIN_IMAGES_LISTED_BY_USE_PENGVIN ((VkStructureType)1000999004)
++#define VK_STRUCTURE_TYPE_SWAPCHAIN_IMAGES_LISTED_BY_USE_AKAMKD ((VkStructureType)1000999004)
 +
  struct wsi_swapchain {
     struct vk_object_base base;

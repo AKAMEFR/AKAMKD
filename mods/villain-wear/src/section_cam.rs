@@ -19,7 +19,7 @@ const S_CAM_FINAL_SET: (usize, [u8; 16]) =
 const S_CAM_TO_VIEW: (usize, [u8; 16]) =
     (0x00A8_1B08, [0x48, 0x8d, 0x15, 0x31, 0xb4, 0x5a, 0x09, 0x48, 0x89, 0xf9, 0xe8, 0x99, 0xdd, 0x92, 0x04, 0x48]);
 /// The final camera frame and the routine that copies a frame into it (both referenced by the sites' own code).
-const FINAL_RVA: usize = pengvin_mod::title::CAMERA;
+const FINAL_RVA: usize = akamkd_mod::title::CAMERA;
 const COPY_RVA: usize = 0x053A_F8B0;
 
 /// Our picture is written (the studio is open and a target is framed).

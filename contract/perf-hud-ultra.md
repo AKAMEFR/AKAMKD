@@ -25,7 +25,7 @@ background. Its default is 1.
 The panel shrinks to fit the window when needed.
 `display.perf_hud_corner` puts the panel in the top left (the default), top
 right, bottom left or bottom right corner, the same margin in from both edges.
-The pause menu's PengVIn page changes all five while the title runs; the HUD
+The pause menu's AKAMKD page changes all five while the title runs; the HUD
 takes a new look from its next panel.
 
 With frame generation the panel is copied onto each frame shown, not blended:

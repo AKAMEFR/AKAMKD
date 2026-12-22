@@ -5,9 +5,9 @@ rid=z2K8fticzSEZb5PF9YDFk2GHY3V3b
 delegate=z6MkkqggdCL9gzKmDcrEYVjT4NW5TbB8E6jmkrnW34sj9oih
 stable_base=bd66bedcb0c35edd55cee7e90a3a0a9e207dce47
 unstable_base=23f454b718b3e9f0790fcb9f9f5c67c0ee3b780e
-box=pengvin
+box=akamkd
 box_image=docker.io/library/archlinux:latest
-box_mark=/etc/pengvin-installer-box
+box_mark=/etc/akamkd-installer-box
 box_packages=(base-devel git python python-numpy rustup glslang ninja cmake unzip 7zip vulkan-headers vulkan-icd-loader
   libxcb libx11 libxshmfence libxrandr wayland libpipewire libxcursor libxi libxss libxkbcommon-x11 fontconfig
   alsa-lib libpulse mesa)
@@ -24,7 +24,7 @@ step() {
 }
 
 progress() {
-  [[ $mode != --update || -z $report ]] || printf '::pengvin::%s\n' "$*"
+  [[ $mode != --update || -z $report ]] || printf '::akamkd::%s\n' "$*"
 }
 
 contained() {
@@ -44,7 +44,7 @@ box_needed() {
 
 enter_box() {
   command -v distrobox >/dev/null ||
-    stop "Install Distrobox first: on this system PengVIn builds in a box of its own."
+    stop "Install Distrobox first: on this system AKAMKD builds in a box of its own."
   local script reply reported code=0
   if [[ -f ${BASH_SOURCE[0]:-} ]]; then
     script=$(<"${BASH_SOURCE[0]}")
@@ -58,7 +58,7 @@ enter_box() {
     distrobox create --yes --name "$box" --image "$box_image" --init-hooks "touch $box_mark" >&2 ||
       stop "Could not create the $box Distrobox."
   fi
-  reply=$(mktemp "$HOME/.pengvin-install.XXXXXXXX")
+  reply=$(mktemp "$HOME/.akamkd-install.XXXXXXXX")
   trap 'rm -f -- "$reply"' EXIT
   distrobox enter -n "$box" -- /bin/bash -c '
     reply=$1; shift
@@ -92,7 +92,7 @@ find_radicle() {
     # The box sees the host's home folder, not Homebrew's or the system's programs.
     [[ ${CONTAINER_ID:-} != "$box" ]] || ! contained ||
       stop "Radicle is not visible in the $box Distrobox: install it with the command in the README, which puts it in ~/.radicle/bin."
-    stop "Install Radicle to get PengVIn updates."
+    stop "Install Radicle to get AKAMKD updates."
   fi
   IFS=: read -ra folders <<<"$PATH"
   for folder in "${folders[@]}"; do
@@ -118,7 +118,7 @@ require_build_tools() {
     done
     stop "Install a C compiler first."
   fi
-  if [[ -f $build/crates/pengvin-gpu/build.rs ]] && ! command -v glslangValidator >/dev/null; then
+  if [[ -f $build/crates/akamkd-gpu/build.rs ]] && ! command -v glslangValidator >/dev/null; then
     local id
     for id in $(. /etc/os-release && echo "${ID:-} ${ID_LIKE:-}"); do
       case $id in
@@ -150,7 +150,7 @@ sync_mirror() {
     git -C "$store" update-ref -d "refs/heads/$name" || stop "Cannot clear the earlier $name release from $store." 30
   done
   if [[ $fetch != git && $fetch != gh ]]; then
-    bash -c "$fetch" fetch "$store" "$host" >&2 || stop "Could not fetch PengVIn from $host." 20
+    bash -c "$fetch" fetch "$store" "$host" >&2 || stop "Could not fetch AKAMKD from $host." 20
     return
   fi
   [[ $fetch == git ]] || command -v gh >/dev/null || stop "Install the GitHub CLI (gh) first."
@@ -163,7 +163,7 @@ sync_mirror() {
         fetch -q --no-tags "$host" "+refs/heads/$name:refs/heads/$name" >&2
     else
       git -C "$store" -c fetch.fsckObjects=true fetch -q --no-tags "$host" "+refs/heads/$name:refs/heads/$name" >&2
-    fi 2>"$quiet" || [[ $name == unstable ]] || stop "Could not fetch PengVIn from $host." 20
+    fi 2>"$quiet" || [[ $name == unstable ]] || stop "Could not fetch AKAMKD from $host." 20
   done
 }
 
@@ -211,7 +211,7 @@ sync_installer() {
   fi
   progress https
   rad_store=$store
-  mirror=$(mktemp -d "${rad_store%/*}/../.pengvin.XXXXXXXX")
+  mirror=$(mktemp -d "${rad_store%/*}/../.akamkd.XXXXXXXX")
   trap "$(printf 'rm -rf -- %q' "$mirror")" EXIT
   printf '%s\n' '-----BEGIN PUBLIC KEY-----' 'MCowBQYDK2VwAyEAXuTCGhW0llFE1Mc4o1AM+Hi7NG7XFqrWxou2vnM0Z8o=' '-----END PUBLIC KEY-----' >"$mirror/delegate.pem"
   for server in iris.radicle.network seed.radicle.garden seed.pipapo.org; do
@@ -241,7 +241,7 @@ sync_release() {
   if [[ ! -d $store ]]; then
     [[ $sources == false ]] || return 0
     until asked=$SECONDS; "$rad" seed --no-fetch --scope followed "rad:$rid" >&2; do
-      ((SECONDS - asked >= 5)) || stop "Could not add PengVIn to Radicle." 20
+      ((SECONDS - asked >= 5)) || stop "Could not add AKAMKD to Radicle." 20
       ((SECONDS < give_up)) || stop "Radicle is still catching up with its network. Try again in a few minutes." 20
     done
   fi
@@ -256,7 +256,7 @@ sync_release() {
   # Every run looks up the seeds again, so one found since the last run gets its turn.
   until timeout -k 3 "$limit" "$rad" sync --fetch --replicas 1 "${peers[@]}" --timeout 10s --signed-refs-feature-level parent "rad:$rid" >&2 && [[ -d $store ]]; do
     peers=()
-    ((SECONDS < give_up)) || stop "Could not sync PengVIn. Check your connections with '$rad_shown node status'." 20
+    ((SECONDS < give_up)) || stop "Could not sync AKAMKD. Check your connections with '$rad_shown node status'." 20
     sleep 3
   done
 }
@@ -341,20 +341,20 @@ fetch_source() {
   local head other channel=main
   head=$(installed_commit) || return 0
   # A build installed from another host need not be in Radicle's history: the release replaces it.
-  [[ -z $(git -C "$src" for-each-ref --points-at "$head" refs/pengvin-host/) ]] || return 0
+  [[ -z $(git -C "$src" for-each-ref --points-at "$head" refs/akamkd-host/) ]] || return 0
   if [[ $head == "$previous" ]] || git -C "$src" merge-base --is-ancestor "$head" "$release"; then
     return
   fi
   if [[ $branch == main ]]; then channel=unstable; fi
-  if ! other=$(git -C "$src" rev-parse --verify -q "refs/pengvin/$channel"); then
+  if ! other=$(git -C "$src" rev-parse --verify -q "refs/akamkd/$channel"); then
     other=$(revision "$channel") || stop "No recent release could be verified for $channel." 20
     git -C "$store" merge-base --is-ancestor "$head" "$other" || stop "The installed build is not in the $channel history." 30
-    git -C "$src" update-ref "refs/pengvin/$channel" "$head" || stop "Cannot save the $channel revision." 30
+    git -C "$src" update-ref "refs/akamkd/$channel" "$head" || stop "Cannot save the $channel revision." 30
     other=$head
   fi
   if [[ $head != "$other" ]]; then
     local restored
-    restored=$(git -C "$src" rev-parse --verify -q refs/pengvin/restored) || restored=
+    restored=$(git -C "$src" rev-parse --verify -q refs/akamkd/restored) || restored=
     [[ $head == "$restored" && -n $other ]] && git -C "$src" merge-base --is-ancestor "$head" "$other" ||
       stop "The release does not follow the installed build." 30
   fi
@@ -372,7 +372,7 @@ EOF
 
 open_installed() {
   local reply pid ready
-  exec {reply}< <(exec setsid "$pengvin" gui --report-opened 0>&1 1>/dev/null 2>&1 9>&-)
+  exec {reply}< <(exec setsid "$akamkd" gui --report-opened 0>&1 1>/dev/null 2>&1 9>&-)
   pid=$!
   if IFS= read -r -n 1 -t 30 ready <&"$reply" && [[ $ready == $'\1' ]]; then
     exec {reply}<&-
@@ -405,7 +405,7 @@ install_release() {
     (build_release) || code=$?
   fi
   progress confirm
-  if ((code == 0)) && installed && "$pengvin" --version >/dev/null; then
+  if ((code == 0)) && installed && "$akamkd" --version >/dev/null; then
     if $legacy; then
       if [[ -n $restore ]]; then
         git -C "$src" checkout -q --detach "$release" || code=30
@@ -438,7 +438,7 @@ install_release() {
 
 build_release() {
   progress build
-  step "Building PengVIn"
+  step "Building AKAMKD"
   local jobs=() count
   if [[ $installer == true && -z ${CARGO_BUILD_JOBS:-} ]]; then
     count=$(awk '/^MemAvailable:/ {print int($2 / 2097152)}' /proc/meminfo)
@@ -446,20 +446,20 @@ build_release() {
     if ((count > 8)); then count=8; fi
     if ((count < $(nproc))); then jobs=(--jobs "$count"); fi
   fi
-  (cd "$build" && CARGO_TARGET_DIR=$target cargo build --release --locked -p pengvin "${jobs[@]}") || stop "Build failed." 40
-  "$target/release/pengvin" --version >/dev/null || stop "The new build does not start." 40
+  (cd "$build" && CARGO_TARGET_DIR=$target cargo build --release --locked -p akamkd "${jobs[@]}") || stop "Build failed." 40
+  "$target/release/akamkd" --version >/dev/null || stop "The new build does not start." 40
   progress install
   # Cheat Menu and Villain Wear build here only when switched on; the launcher builds the others
   # when a player switches them on.
-  if [[ $("$target/release/pengvin" install --help 2>/dev/null) == *--source* ]]; then
-    "$target/release/pengvin" install --source "$build" || stop "Installation failed." 40
+  if [[ $("$target/release/akamkd" install --help 2>/dev/null) == *--source* ]]; then
+    "$target/release/akamkd" install --source "$build" || stop "Installation failed." 40
   else
     install_older
   fi
 }
 
-# Cargo keeps every earlier build of PengVIn's own crates in the target folder, and each update adds
-# another. With --clean-builds cargo removes them first; the crates PengVIn uses from crates.io stay.
+# Cargo keeps every earlier build of AKAMKD's own crates in the target folder, and each update adds
+# another. With --clean-builds cargo removes them first; the crates AKAMKD uses from crates.io stay.
 # A failed clean leaves at most part of them, which the build makes again, so the update goes on.
 clean_builds() {
   local folder command
@@ -485,7 +485,7 @@ install_older() {
   if [[ -f $build/mods/kerosene/Cargo.toml ]] && build_kerosene; then
     kerosene=(--kerosene "$build/mods/kerosene")
   fi
-  "$target/release/pengvin" install ${kerosene[@]+"${kerosene[@]}"} || stop "Installation failed." 40
+  "$target/release/akamkd" install ${kerosene[@]+"${kerosene[@]}"} || stop "Installation failed." 40
 }
 
 build_kerosene() {
@@ -517,18 +517,18 @@ record_channel() {
 installed() {
   local current
   current=$(readlink -f "$data/current") || return 1
-  [[ -x $pengvin && ${current##*/} == "${release:0:12}-"* ]]
+  [[ -x $akamkd && ${current##*/} == "${release:0:12}-"* ]]
 }
 
 main() {
-  [[ $(uname -sm) == 'Linux x86_64' ]] || stop "PengVIn runs on x86-64 Linux, and this is $(uname -sm)"
+  [[ $(uname -sm) == 'Linux x86_64' ]] || stop "AKAMKD runs on x86-64 Linux, and this is $(uname -sm)"
   [[ $(id -u) != 0 ]] || stop "Run this as your own user, not as root."
   local data=${XDG_DATA_HOME:-}
   [[ $data == /* ]] || data=$HOME/.local/share
-  data=$data/PengVIn
-  local src=$data/src build=$data/staging/source target=$data/staging/target pengvin=$data/current/pengvin mode=install report= tool release
+  data=$data/AKAMKD
+  local src=$data/src build=$data/staging/source target=$data/staging/target akamkd=$data/current/akamkd mode=install report= tool release
   local branch=main option tip restore= history=false sources=false refresh=false synced=false opened=false store signed previous
-  local rad rad_shown typed clean=false host= fetch=git refs=refs/pengvin installer=false mirror= rad_store=
+  local rad rad_shown typed clean=false host= fetch=git refs=refs/akamkd installer=false mirror= rad_store=
   local args=("$@") boxed=false
   case ${1:-} in
     install | --check | --update) mode=$1; shift ;;
@@ -573,7 +573,7 @@ main() {
   done
   if [[ -n $host ]]; then
     # Each host has its own mirror, so switching hosts never answers with another host's release.
-    store=$data/mirrors/$(printf %s "$host" | git hash-object --stdin) refs=refs/pengvin-host
+    store=$data/mirrors/$(printf %s "$host" | git hash-object --stdin) refs=refs/akamkd-host
   else
     find_radicle "$typed"
     store=$("$rad" self --home 2>/dev/null)/storage/$rid || stop "Set up Radicle with '$rad_shown auth'."
@@ -591,7 +591,7 @@ main() {
     sync_release
     synced=true
   fi
-  [[ -d $store ]] || stop "Check for updates to download PengVIn." 20
+  [[ -d $store ]] || stop "Check for updates to download AKAMKD." 20
   read_signed
   if [[ $sources == true ]]; then
     printf '%s\0' "$store"
@@ -620,27 +620,27 @@ main() {
     release=$restore
   fi
   if [[ -n $rad_store && ! -e $rad_store && ! -L $rad_store ]]; then
-    mv -nT "$store" "$rad_store" || stop "Cannot save PengVIn in Radicle." 30
+    mv -nT "$store" "$rad_store" || stop "Cannot save AKAMKD in Radicle." 30
   fi
   save_revision
   if ! installed; then
     install_release
   elif [[ $installer == true || $boxed == true && $mode == install ]]; then
-    if ! "$pengvin" --version >/dev/null; then
+    if ! "$akamkd" --version >/dev/null; then
       install_release
-    elif [[ $boxed == true || ! -f ${data%/*}/applications/pengvin.desktop ]]; then
+    elif [[ $boxed == true || ! -f ${data%/*}/applications/akamkd.desktop ]]; then
       progress install
-      "$pengvin" install || stop "Installation failed." 40
+      "$akamkd" install || stop "Installation failed." 40
     fi
   fi
   record_channel
   [[ $mode == install ]] || return 0
   exec 9>&-
   if [[ -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
-    $opened || setsid -f "$pengvin" gui </dev/null >/dev/null 2>&1
-    step "PengVIn is open, and it is in your application menu from now on"
+    $opened || setsid -f "$akamkd" gui </dev/null >/dev/null 2>&1
+    step "AKAMKD is open, and it is in your application menu from now on"
   else
-    step "PengVIn is in your application menu"
+    step "AKAMKD is in your application menu"
   fi
 }
 

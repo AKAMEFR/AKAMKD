@@ -1,6 +1,6 @@
 RICO (Responsive Input Controls Overhaul) - keyboard and mouse bindings, RDR2-style
 
-On by default with pengvin run (input.keyboard_mouse = false in config.toml turns RICO off and keeps host keys, buttons, wheel and look from the title).
+On by default with akamkd run (input.keyboard_mouse = false in config.toml turns RICO off and keeps host keys, buttons, wheel and look from the title).
 Change them in config/key-binds.rdr2.txt (ACTION = Key), or input.key_binds = "<file>" in config.toml for another file;
 restart the game after editing. Mouse tuning: config/mouse-tune.txt (read again while playing).
 A controller works alongside: prompts and bindings follow the device used last.
@@ -49,7 +49,7 @@ KEYS
   F1                Interact with feed message
   F9                Drop weapon
   F10               Drop ammo
-  F12               Mark this moment in the recording (pengvin run --profiling only)
+  F12               Mark this moment in the recording (akamkd run --profiling only)
   Enter             Menus: accept | Skip cutscene | Minigame action | Phone: accept call
   Backspace         Menus / phone: back | Phone: decline / hang up | Quit minigame | Release (grapple / carry)
   Comma             Previous radio station

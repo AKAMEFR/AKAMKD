@@ -1,7 +1,7 @@
-//! PengVIn ABI v1.1 script-thread host for Villain Wear.
+//! AKAMKD ABI v1.1 script-thread host for Villain Wear.
 //!
 //! Registers a per-script-thread observer via `host.memory_ext().register_script_observer(...)`
-//! rather than patching `SCRIPT_INTERPRET` directly (which `pengvin-loader::script_hook` owns),
+//! rather than patching `SCRIPT_INTERPRET` directly (which `akamkd-loader::script_hook` owns),
 //! and invokes natives directly through `host.natives().invoke(...)` using the host's live native
 //! table (no external `profiles/natives.1.0.2.1.json` required).
 
@@ -219,9 +219,9 @@ pub fn install_native_host(game: usize) {
             OBSERVER_HANDLE.store(handle, Release);
             ATTACHED.store(true, Release);
             crate::log(&format!(
-                "vise_link: PengVIn ABI script observer active (handle={handle}, live host natives)"
+                "vise_link: AKAMKD ABI script observer active (handle={handle}, live host natives)"
             ));
-            crate::preview_copy::note("vise_attached", "pengvin_abi_observer");
+            crate::preview_copy::note("vise_attached", "akamkd_abi_observer");
         }
         None => {
             crate::log("vise_link: register_script_observer failed; script host stays off");

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
-use pengvin_mod::input::{
+use akamkd_mod::input::{
     PAD_A, PAD_B, PAD_DPAD_DOWN, PAD_DPAD_LEFT, PAD_DPAD_RIGHT, PAD_DPAD_UP, VK_A, VK_BACK,
     VK_CONTROL, VK_D, VK_DOWN, VK_F10, VK_F11, VK_LCONTROL, VK_LEFT, VK_LSHIFT, VK_RCONTROL,
     VK_RETURN, VK_RIGHT, VK_RSHIFT, VK_S, VK_SHIFT, VK_SPACE, VK_UP, VK_W,
@@ -516,7 +516,7 @@ const SUBMENU_HINT_PAD: &str = "DPAD MOVE/CHANGE   A RUN   B BACK   DOWN+Y CLOSE
 const SPAWN_HINT: &str = "UP/DOWN MOVE   ENTER SPAWN   LEFT/BS BACK   F11 CLOSE";
 const SPAWN_HINT_PAD: &str = "DPAD MOVE   A SPAWN   B BACK   DOWN+Y CLOSE";
 const SUBMENU_WINDOW: usize = 11;
-const MENU_PARENT: &str = "PENGVIN  ·  MOD MENU";
+const MENU_PARENT: &str = "AKAMKD  ·  MOD MENU";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum MainRow {
@@ -1005,7 +1005,7 @@ impl MenuState {
                 };
                 return Shown {
                     screen: Screen::Submenu {
-                        parent: "PENGVIN  ·  SPAWN VEHICLE",
+                        parent: "AKAMKD  ·  SPAWN VEHICLE",
                         category: category.label(),
                         position,
                         action_label: "Spawn",
@@ -1708,7 +1708,7 @@ impl MenuState {
         None
     }
 
-    /// Processes one gamepad poll (`buttons` in `pengvin_mod::input::PAD_*`, `chord` when a single
+    /// Processes one gamepad poll (`buttons` in `akamkd_mod::input::PAD_*`, `chord` when a single
     /// pad holds `PAD_DPAD_DOWN | PAD_Y` together).
     pub fn poll_pad(&mut self, buttons: u32, chord: bool) -> PadPollOutcome {
         let prev_buttons = std::mem::replace(&mut self.pad_held, buttons);
@@ -1768,7 +1768,7 @@ impl MenuState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pengvin_mod::input::{PAD_Y, VK_E};
+    use akamkd_mod::input::{PAD_Y, VK_E};
 
     fn make_state() -> (MenuState, Arc<NoclipShared>) {
         let noclip = Arc::new(NoclipShared::new());
@@ -1954,7 +1954,7 @@ mod tests {
         assert_eq!(submenus, ["Player", "Vehicle", "Character", "Weather"]);
         assert!(
             shown.items.iter().all(|i| i.label != "Run benchmark"),
-            "benchmark row belongs to Pause -> Settings -> PengVIn"
+            "benchmark row belongs to Pause -> Settings -> AKAMKD"
         );
     }
 

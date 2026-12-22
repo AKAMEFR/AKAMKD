@@ -26,31 +26,31 @@ publish = false
 [workspace.dependencies]
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "instr_info", "fast_fmt"] }
 # Internal crates
-pengvin-link = { path = "crates/pengvin-link", default-features = false }
-pengvin-experiments = { path = "crates/pengvin-experiments" }
-pengvin-canvas = { path = "crates/pengvin-canvas" }
-pengvin-core = { path = "crates/pengvin-core" }
-pengvin-pe = { path = "crates/pengvin-pe" }
-pengvin-loader = { path = "crates/pengvin-loader" }
-pengvin-runtime = { path = "crates/pengvin-runtime" }
-pengvin-mod = { path = "crates/pengvin-mod" }
-pengvin-hle = { path = "crates/pengvin-hle" }
-pengvin-gpu = { path = "crates/pengvin-gpu" }
-pengvin-vk = { path = "crates/pengvin-vk" }
-pengvin-shader = { path = "crates/pengvin-shader" }
-pengvin-formats = { path = "crates/pengvin-formats" }
-pengvin-game = { path = "crates/pengvin-game" }
-pengvin-win32 = { path = "crates/pengvin-win32" }
-pengvin-linux = { path = "crates/pengvin-linux" }
+akamkd-link = { path = "crates/akamkd-link", default-features = false }
+akamkd-experiments = { path = "crates/akamkd-experiments" }
+akamkd-canvas = { path = "crates/akamkd-canvas" }
+akamkd-core = { path = "crates/akamkd-core" }
+akamkd-pe = { path = "crates/akamkd-pe" }
+akamkd-loader = { path = "crates/akamkd-loader" }
+akamkd-runtime = { path = "crates/akamkd-runtime" }
+akamkd-mod = { path = "crates/akamkd-mod" }
+akamkd-hle = { path = "crates/akamkd-hle" }
+akamkd-gpu = { path = "crates/akamkd-gpu" }
+akamkd-vk = { path = "crates/akamkd-vk" }
+akamkd-shader = { path = "crates/akamkd-shader" }
+akamkd-formats = { path = "crates/akamkd-formats" }
+akamkd-game = { path = "crates/akamkd-game" }
+akamkd-win32 = { path = "crates/akamkd-win32" }
+akamkd-linux = { path = "crates/akamkd-linux" }
 rico = { path = "crates/rico" }
-pengvin-probe = { path = "crates/pengvin-probe" }
-pengvin-profile = { path = "crates/pengvin-profile" }
-pengvin-gui = { path = "crates/pengvin-gui" }
+akamkd-probe = { path = "crates/akamkd-probe" }
+akamkd-profile = { path = "crates/akamkd-profile" }
+akamkd-gui = { path = "crates/akamkd-gui" }
 
 # External crates
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
 # Pure-Rust font outlines for the DirectWrite slice's text rasterization
-# (pengvin-win32); already transitive via the GUI stack.
+# (akamkd-win32); already transitive via the GUI stack.
 ab_glyph = "0.2"
 bytemuck = { version = "1.25", features = ["derive"] }
 anyhow = "1.0.104"
@@ -79,7 +79,7 @@ fast-bcpack = "=0.2.0"
 # The splash logo; text and raster images off, it is paths only.
 resvg = { version = "0.49", default-features = false }
 walkdir = "2.5.1"
-# Native Linux memory, threads and files (pengvin-win32, the no-wine track).
+# Native Linux memory, threads and files (akamkd-win32, the no-wine track).
 libc = "0.2.191"
 # Reading .eh_frame to walk our own frames in a stack dump (#1196 `N25a`): read only.
 gimli = { version = "0.34.0", default-features = false, features = ["read"] }

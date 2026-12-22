@@ -1,5 +1,5 @@
 //! The player character's eye colour: the menu's Eyes tab and the DLL meet here (villain-wear `eye_colour.rs` dresses
-//! the character in a private eye item and draws the colour into its private eye texture through PengVIn's texture
+//! the character in a private eye item and draws the colour into its private eye texture through AKAMKD's texture
 //! override, so NPC eyes never change). The DLL publishes whether eye colour works and whose eyes the menu's character
 //! has; the menu writes a colour (or `None`, the character's own) and bumps `rev`; the DLL applies and saves each new
 //! `rev`, kept per character model.

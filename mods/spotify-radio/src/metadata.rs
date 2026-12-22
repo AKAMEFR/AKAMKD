@@ -5,7 +5,7 @@ use crate::{
     backend::{Info, now, radio_on},
     title::HOOK_GATE,
 };
-use pengvin_mod::{Install, Regs};
+use akamkd_mod::{Install, Regs};
 use std::{
     cell::{Cell, RefCell},
     sync::Mutex,

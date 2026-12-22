@@ -2144,7 +2144,7 @@ fn calm(h: H, player: H) {
     note_with("calm", || format!("events_blocked group={}", group.map_or("unread".into(), |g| format!("{g:08x}"))));
 }
 
-const SET_PED_CAN_RAGDOLL: u64 = 0xA95A_B1D5_4ED7_C88F; // (Ped, BOOL), pengvin-loader native_catalog
+const SET_PED_CAN_RAGDOLL: u64 = 0xA95A_B1D5_4ED7_C88F; // (Ped, BOOL), akamkd-loader native_catalog
 const IS_ENTITY_VISIBLE: u64 = 0x805B_FB35_0036_9134; // (Entity) -> BOOL, vi-natives corroborated
 const SET_ENTITY_COLLISION: u64 = 0xF6BA_C473_0990_7DF6; // (Entity, BOOL, BOOL, BOOL), vi-natives corroborated
 

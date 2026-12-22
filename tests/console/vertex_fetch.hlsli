@@ -4,7 +4,7 @@ struct Between
     nointerpolation uint marker : MARKER;
 };
 
-#ifdef PENGVIN_PC_REFERENCE
+#ifdef AKAMKD_PC_REFERENCE
 StructuredBuffer<uint> words : register(t0);
 Between vertex(uint id : SV_VertexID)
 {

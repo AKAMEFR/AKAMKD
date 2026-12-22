@@ -1,4 +1,4 @@
-//! Minimal `d3d12` mode enum shim for PengVIn (actual compositing runs on Vulkan via `pengvin-gpu`).
+//! Minimal `d3d12` mode enum shim for AKAMKD (actual compositing runs on Vulkan via `akamkd-gpu`).
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {

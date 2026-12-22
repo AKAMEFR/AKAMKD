@@ -1,4 +1,4 @@
-//! PengVIn ABI v1.1 fault-safe reads, writes, and address-space queries for Villain Wear.
+//! AKAMKD ABI v1.1 fault-safe reads, writes, and address-space queries for Villain Wear.
 
 use std::sync::OnceLock;
 use std::time::Instant;

@@ -1,7 +1,7 @@
 //! Direct wallet cash injection ported over ABI v1.1 `Memory` and `MemoryExt::run_guarded`.
 
-use pengvin_mod::{Host, LogLevel};
-use pengvin_mod::hooks::Memory;
+use akamkd_mod::{Host, LogLevel};
+use akamkd_mod::hooks::Memory;
 
 const CASH_ITEM: u32 = 0x7C40_7083;
 const WALLET_BUCKET: u32 = 0x96F2_DE61;

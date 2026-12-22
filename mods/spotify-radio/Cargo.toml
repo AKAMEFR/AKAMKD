@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 # The ABI 2.5 adapter uses the host's compatibility layer, not the current SDK.
-pengvin-mod = { package = "spotify-radio-legacy-sdk", path = "vendor/pengvin-mod" }
+akamkd-mod = { package = "spotify-radio-legacy-sdk", path = "vendor/akamkd-mod" }
 
 [build-dependencies]
 cc = { version = "1.11.3", features = ["parallel"] }

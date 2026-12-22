@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use pengvin_mod::input::{
+use akamkd_mod::input::{
     PAD_A, PAD_ALL_BUTTONS, PAD_B, PAD_DPAD_DOWN, PAD_DPAD_LEFT, PAD_DPAD_RIGHT, PAD_DPAD_UP,
     PAD_RIGHT_SHOULDER, PAD_Y, Pad,
 };
@@ -207,7 +207,7 @@ impl ModMenuPadFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pengvin_mod::input::{
+    use akamkd_mod::input::{
         PAD_A, PAD_B, PAD_DPAD_LEFT, PAD_DPAD_RIGHT, PAD_DPAD_UP, PAD_LEFT_SHOULDER,
         PAD_LEFT_THUMB, PAD_MENU, PAD_RIGHT_SHOULDER, PAD_RIGHT_THUMB, PAD_VIEW, PAD_X,
     };

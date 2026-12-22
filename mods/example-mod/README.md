@@ -1,6 +1,6 @@
 # example-mod
 
-Minimal native Linux mod built against `pengvin-mod` (ABI v1). It draws a small status badge in a screen corner, tracks whether the player is ready on `tick`, exposes live settings (`Show badge`, `Badge scale`, `Corner`, `Send test toast`) in the title's **Settings → PengVIn → Mods** tab, and binds `Ctrl+F7` to toggle the badge with a corner toast.
+Minimal native Linux mod built against `akamkd-mod` (ABI v1). It draws a small status badge in a screen corner, tracks whether the player is ready on `tick`, exposes live settings (`Show badge`, `Badge scale`, `Corner`, `Send test toast`) in the title's **Settings → AKAMKD → Mods** tab, and binds `Ctrl+F7` to toggle the badge with a corner toast.
 
 ## Build
 
@@ -23,7 +23,7 @@ This writes `mods/example-mod/target/release/libexample_mod.so`. The crate is st
    `icon.svg` is the mod's tile on the Mods page. A `README.md` and an `images/` folder beside them
    would show there too: see [Icon, README and pictures](../mods.md#icon-readme-and-pictures).
 
-2. Point PengVIn at `/path/to/mods` in the **PengVIn Launcher → Mods** tab, in `~/.config/PengVIn/config.toml`:
+2. Point AKAMKD at `/path/to/mods` in the **AKAMKD Launcher → Mods** tab, in `~/.config/AKAMKD/config.toml`:
 
    ```toml
    [title]
@@ -32,6 +32,6 @@ This writes `mods/example-mod/target/release/libexample_mod.so`. The crate is st
 
    or for one run with `--set title.mods=/path/to/mods`.
 
-3. Enable **Example Mod** in the **PengVIn Launcher → Mods** tab (mods start disabled by default), then launch the title:
+3. Enable **Example Mod** in the **AKAMKD Launcher → Mods** tab (mods start disabled by default), then launch the title:
    - Press `Ctrl+F7` to toggle the badge.
-   - Open **Pause → Settings → PengVIn → Mods** to edit settings live or rebind `Ctrl+F7`.
+   - Open **Pause → Settings → AKAMKD → Mods** to edit settings live or rebind `Ctrl+F7`.

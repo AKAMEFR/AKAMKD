@@ -31,9 +31,9 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use pengvin_mod::gate::Gate;
-use pengvin_mod::hooks::{Memory, Regs};
-use pengvin_mod::{Host, LogLevel, NativeMod, declare_mod, native_hook};
+use akamkd_mod::gate::Gate;
+use akamkd_mod::hooks::{Memory, Regs};
+use akamkd_mod::{Host, LogLevel, NativeMod, declare_mod, native_hook};
 
 /// `HUD::_CREATE_EMPTY_LOCALIZED_TEXT`'s handler, and its first instructions:
 /// `push rsi; push rdi; push rbx; sub rsp, 0x30`.

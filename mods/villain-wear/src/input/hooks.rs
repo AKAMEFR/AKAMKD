@@ -1,4 +1,4 @@
-//! PengVIn ABI v1.1 native input bridge for Villain Wear.
+//! AKAMKD ABI v1.1 native input bridge for Villain Wear.
 
 #![allow(dead_code)]
 
@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 pub use cac_input_pure::InputSink;
 use cac_input_pure::{raw, xinput::PadState as XPad};
 use cac_render::{Focus, Owner};
-use pengvin_mod::input::{
+use akamkd_mod::input::{
     BLOCK_ALL_PAD, BLOCK_KEYBOARD, BLOCK_MOUSE, MOD_SHIFT, PAD_A, PAD_B, PAD_DPAD_DOWN,
     PAD_DPAD_LEFT, PAD_DPAD_RIGHT, PAD_DPAD_UP, PAD_LEFT_SHOULDER, PAD_LEFT_THUMB, PAD_MENU,
     PAD_RIGHT_SHOULDER, PAD_RIGHT_THUMB, PAD_VIEW, PAD_X, PAD_Y, Pad, PadVendor,
@@ -333,16 +333,16 @@ pub(crate) fn handle_gamepad(slot: u32, connected: bool, pad: &mut Pad) -> u32 {
 pub fn install(focus: &'static Focus, sink: &'static InputSink) -> Result<String, String> {
     let _ = FOCUS.set(focus);
     // Disable legacy hardcoded open-key detection inside `InputSink::feed_key`;
-    // toggling is routed through PengVIn's Hotkey Editor `"toggle_studio"` action.
+    // toggling is routed through AKAMKD's Hotkey Editor `"toggle_studio"` action.
     sink.set_open_key(0);
     let _ = SINK.set(sink);
     let binding = crate::hotkeys::format_toggle_studio_binding()
         .unwrap_or_else(|| "F5 / RB+DPadLeft".to_owned());
-    Ok(format!("pengvin ABI v1.1 input bridge installed ({binding})"))
+    Ok(format!("akamkd ABI v1.1 input bridge installed ({binding})"))
 }
 
 pub fn stats_line() -> String {
-    "pengvin-abi-input".to_owned()
+    "akamkd-abi-input".to_owned()
 }
 
 pub fn pointer_debug() -> String {

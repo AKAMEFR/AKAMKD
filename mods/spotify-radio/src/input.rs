@@ -34,7 +34,7 @@ impl Input {
         }
     }
     pub fn pad(&mut self, buttons: u32, now: u64) {
-        // PengVIn GameInput: A=bit 2, B=bit 3, X=bit 4.
+        // AKAMKD GameInput: A=bit 2, B=bit 3, X=bit 4.
         self.power = buttons & (1 << 2) != 0;
         for (i, mask) in [1 << 3, 1 << 4].into_iter().enumerate() {
             let down = buttons & mask != 0;

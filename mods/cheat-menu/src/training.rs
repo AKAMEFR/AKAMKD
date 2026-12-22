@@ -5,8 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use pengvin_mod::Host;
-use pengvin_mod::hooks::Memory;
+use akamkd_mod::Host;
+use akamkd_mod::hooks::Memory;
 
 use crate::natives::{NativeWorld, World};
 use crate::state::top_level;

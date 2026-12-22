@@ -45,7 +45,7 @@ const MODEL_FAVS_FILE: &str = "villain-wear-model-favourites.txt";
 
 static LEVEL: OnceLock<Level> = OnceLock::new();
 
-pub(crate) fn register_actions(host: pengvin_mod::Host, text: &str) {
+pub(crate) fn register_actions(host: akamkd_mod::Host, text: &str) {
     let level = match crate::wears_logic::parse_value(text, "mode").as_deref() {
         Some("observe") => Level::Observe,
         Some("rect") => Level::Rect,
@@ -381,7 +381,7 @@ fn ui_thread(catalog: Arc<Catalog>, writer: cac_render::Writer, focus: Arc<Focus
     let mut toggle_bound = None;
     let toggle_label = crate::hotkeys::format_toggle_studio_binding()
         .unwrap_or_else(|| "F5 / RB+DPadLeft".to_owned());
-    log(&format!("overlay: UI thread running ({toggle_label} opens the studio; rebindable in Settings -> PengVIn -> Mods)"));
+    log(&format!("overlay: UI thread running ({toggle_label} opens the studio; rebindable in Settings -> AKAMKD -> Mods)"));
     let (mut last, mut was_open) = (hooks::now_ms(), false);
     let (mut pad_prev, mut lt_prev, mut rt_prev) = (0u16, 0u8, 0u8);
     // held arrows / D-pad repeat and speed up (Up, Down, Left, Right)
@@ -821,7 +821,7 @@ fn ui_thread(catalog: Arc<Catalog>, writer: cac_render::Writer, focus: Arc<Focus
             }
             if e.down {
                 if let Some(k) = key_of(e.vk, shift) {
-                    // StudioFocus, Save, and Wear are handled by PengVIn's Hotkey Editor actions
+                    // StudioFocus, Save, and Wear are handled by AKAMKD's Hotkey Editor actions
                     // so rebinding them never double-fires on the old hardcoded keys.
                     if matches!(k, Key::StudioFocus | Key::Save | Key::Wear) {
                         continue;

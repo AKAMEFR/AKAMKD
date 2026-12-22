@@ -11,7 +11,7 @@ const EVERY: Duration = Duration::from_millis(8);
 const NATIVE_KEYS: &str = include_str!("../../../../config/native-keys.default.txt");
 
 static ON: AtomicBool = AtomicBool::new(false);
-static TAPE: pengvin_probe::Mutex<Option<Tape>> = pengvin_probe::Mutex::new(None);
+static TAPE: akamkd_probe::Mutex<Option<Tape>> = akamkd_probe::Mutex::new(None);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -599,8 +599,8 @@ pub fn start(most: Duration, done: impl FnOnce(Recording) + Send + 'static) -> b
         });
     }
     ON.store(true, Ordering::Release);
-    let finishing = pengvin_linux::thread::spawn(
-        pengvin_linux::thread::Class::Background,
+    let finishing = akamkd_linux::thread::spawn(
+        akamkd_linux::thread::Class::Background,
         "controls recording",
         0,
         move || {

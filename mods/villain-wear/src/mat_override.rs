@@ -130,7 +130,7 @@ pub fn set_book(book: MatOverrideBook) {
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(worker));
             });
     }
-    // texture zones and eye colours (parts 16..=18, 20): PengVIn's texture override, not map 19
+    // texture zones and eye colours (parts 16..=18, 20): AKAMKD's texture override, not map 19
     crate::mask_texture::apply(|item, part| book.get(item, part));
     if let Ok(mut lb) = LIVE_BOOK.lock() {
         *lb = Some(book.clone());

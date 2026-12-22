@@ -1,4 +1,4 @@
-# Native Linux ABI v1 mod for PengVIn: the volume line on the car's and the headphones' radio wheel.
+# Native Linux ABI v1 mod for AKAMKD: the volume line on the car's and the headphones' radio wheel.
 # Build from the workspace:
 #   cargo build -p radio-volume
 [package]
@@ -13,7 +13,7 @@ name = "radio_volume"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-pengvin-mod = { path = "../../crates/pengvin-mod" }
+akamkd-mod = { path = "../../crates/akamkd-mod" }
 
 [lints]
 workspace = true

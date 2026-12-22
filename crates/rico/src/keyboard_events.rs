@@ -15,8 +15,8 @@ pub use screen::{Capture, capture};
 pub use typing::{View as TypingView, view as typing_view};
 pub(crate) use typing::{left as typing_left, on as typing_on, screen as typing_screen_up};
 
-use pengvin_linux::title;
-use pengvin_probe::{Mutex, MutexGuard};
+use akamkd_linux::title;
+use akamkd_probe::{Mutex, MutexGuard};
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering::{self, Relaxed};
@@ -3052,7 +3052,7 @@ fn panel_latch(me: Relay, key: u32, kind: u32, menu: bool) -> bool {
         && native_line(key).is_some_and(|line| line.play.first() == Some(&SHOW_SWITCH_CHARACTER));
     // Only latch creation and the panel key's own release need a focus check.
     let needs_focus = is_panel || (kind == 11 && matches!(*panel, PanelLatch::Down { key: k, .. } if k == key));
-    let focused = !needs_focus || pengvin_win32::window::focused();
+    let focused = !needs_focus || akamkd_win32::window::focused();
     let (next, taken, close) = panel.step(key, kind, Instant::now(), is_panel, menu, focused);
     if matches!(next, PanelLatch::Open { .. }) && !matches!(*panel, PanelLatch::Open { .. }) {
         tracing::info!(target: "keyboard_events", key = format_args!("{key:#x}"), "character panel: its key tapped, the panel stays open");
@@ -3073,7 +3073,7 @@ fn panel_poll() {
     let Some(me) = relay_target() else {
         return;
     };
-    if let Some(key) = panel.poll(capture().menu, pengvin_win32::window::focused()) {
+    if let Some(key) = panel.poll(capture().menu, akamkd_win32::window::focused()) {
         panel_close(me, key);
     }
 }
@@ -3629,8 +3629,8 @@ fn release_all_held(into_menu: bool) {
 /// rax, gs:[0x58]`) on the bar's menu opened with E. If the thread does not start,
 /// the release goes with the next key ([`PENDING`]).
 fn release_all_held_into_menu() {
-    let started = pengvin_win32::thread::spawn_with_teb(
-        pengvin_linux::thread::Class::Io,
+    let started = akamkd_win32::thread::spawn_with_teb(
+        akamkd_linux::thread::Class::Io,
         "menu release",
         0,
         || release_all_held(true),
@@ -3889,7 +3889,7 @@ pub(crate) fn note_prompt_picture(number: u32) {
     if counts {
         ROTATE_ASKED_MS.store(now, Relaxed);
     }
-    if pengvin_probe::ON || cfg!(feature = "diagnostics") {
+    if akamkd_probe::ON || cfg!(feature = "diagnostics") {
         static LAST: Mutex<Option<(u64, bool)>> = Mutex::new(None);
         let previous = lock(&LAST).replace((now, counts));
         if previous.is_none_or(|(at, last)| last != counts || now.saturating_sub(at) > ROTATE_PROMPT_HOLD_MS) {
@@ -4019,13 +4019,13 @@ fn typing_screen(walking: bool, script_triggers: bool, pad_in_use: bool) -> bool
 fn report_phase(found: bool, control: bool, menu: bool) {
     static POLLS: AtomicU32 = AtomicU32::new(0);
     static FOCUSED: AtomicBool = AtomicBool::new(true);
-    if !pengvin_core::diagnostics::perf::title::on() {
+    if !akamkd_core::diagnostics::perf::title::on() {
         return;
     }
     if POLLS.fetch_add(1, Relaxed).is_multiple_of(4) {
-        FOCUSED.store(pengvin_win32::window::focused(), Relaxed);
+        FOCUSED.store(akamkd_win32::window::focused(), Relaxed);
     }
-    pengvin_core::diagnostics::perf::title::input(found, control, menu, FOCUSED.load(Relaxed));
+    akamkd_core::diagnostics::perf::title::input(found, control, menu, FOCUSED.load(Relaxed));
 }
 
 fn watch_menus() {
@@ -4536,7 +4536,7 @@ fn current_thread_token() -> u64 {
 
 /// An action fires only its **first** binding (seen in the title: INPUT_ATTACK
 /// fires RT with the pad's binding first and left click with the key's first, never both).
-/// `pad_used()` runs on the background `"pengvin-input-poll"` thread, so it only updates the
+/// `pad_used()` runs on the background `"akamkd-input-poll"` thread, so it only updates the
 /// desired-order atomics; actual binding-list pointer swaps are deferred to the title's input-owner
 /// thread (`activate`, and owner-verified `turn::after_aggregate`, `turn::base_eval`, and
 /// `gameinput::current_reading`) serialized with `add_own_binding`.
@@ -4844,7 +4844,7 @@ pub fn start(base: usize) {
         partial = toggle;
     }
     *lock(&KEY_MAP) = map.into_iter().map(|line| Line { key: swapped(line.key, toggle, partial), ..line }).collect();
-    let _ = pengvin_linux::thread::spawn(pengvin_linux::thread::Class::Io, "menu watch", 0, watch_menus);
+    let _ = akamkd_linux::thread::spawn(akamkd_linux::thread::Class::Io, "menu watch", 0, watch_menus);
     let binds = match deep {
         Some(binds) => {
             let mut result = KeyProfile::default();
@@ -4884,7 +4884,7 @@ pub fn start(base: usize) {
         unsafe { exclusive::install(base) };
     }
     listen::start(base);
-    let spawned = pengvin_linux::thread::spawn(pengvin_linux::thread::Class::Background, "keyboard events", 0, move || {
+    let spawned = akamkd_linux::thread::spawn(akamkd_linux::thread::Class::Background, "keyboard events", 0, move || {
         let read = |at: usize| -> usize {
             // SAFETY: pointer-sized words of the mapped image or of title objects it points at.
             unsafe { std::ptr::read_volatile(at as *const usize) }
@@ -5305,10 +5305,10 @@ mod tests {
     /// gave a TEB, not on the watch's own (#1823), and lets the keys go.
     #[test]
     fn a_release_into_a_menu_runs_on_a_thread_with_a_teb() {
-        static STARTED: pengvin_probe::Mutex<Vec<std::thread::ThreadId>> =
-            pengvin_probe::Mutex::new(Vec::new());
-        static HANDLED: pengvin_probe::Mutex<Vec<(std::thread::ThreadId, u32, u32)>> =
-            pengvin_probe::Mutex::new(Vec::new());
+        static STARTED: akamkd_probe::Mutex<Vec<std::thread::ThreadId>> =
+            akamkd_probe::Mutex::new(Vec::new());
+        static HANDLED: akamkd_probe::Mutex<Vec<(std::thread::ThreadId, u32, u32)>> =
+            akamkd_probe::Mutex::new(Vec::new());
         fn on_start(_tid: u32, _low: usize, _high: usize) {
             STARTED.lock().unwrap().push(std::thread::current().id());
         }
@@ -5321,7 +5321,7 @@ mod tests {
                 .unwrap()
                 .push((std::thread::current().id(), e.source, e.kind));
         }
-        use pengvin_win32::thread::{ThreadHooks, register_thread_hooks};
+        use akamkd_win32::thread::{ThreadHooks, register_thread_hooks};
         register_thread_hooks(Some(ThreadHooks {
             on_thread_start: on_start,
             on_thread_exit: on_exit,
@@ -5805,7 +5805,7 @@ mod tests {
     #[test]
     fn only_a_direct_hold_on_the_hud_key_takes_it_from_the_camera() {
         let key = 0x5a;
-        let held = pengvin_probe::Mutex::new(Vec::new());
+        let held = akamkd_probe::Mutex::new(Vec::new());
         let mut keys = held.lock().unwrap();
         apply_press(&mut keys, DIRECT_MARK | 0x43, 0x3005, false, 1.0, |_, _, _| {});
         assert!(!hud_key_available(&held, key), "the press is still being sent");

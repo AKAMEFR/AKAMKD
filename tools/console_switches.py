@@ -340,7 +340,7 @@ def reserve_session():
     state = Path(os.environ.get("XDG_STATE_HOME", ""))
     if not state.is_absolute():
         state = Path.home() / ".local/state"
-    lock = state / "PengVIn/run.lock"
+    lock = state / "AKAMKD/run.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     held = lock.open("ab")
     try:
@@ -363,7 +363,7 @@ def seed_saves(source, data):
             continue
         require(not title.is_symlink() and not saves.is_symlink() and
                 not any(p.is_symlink() for p in saves.rglob("*")), "expected a standalone save tree")
-        shutil.copytree(saves, data / "PengVIn/saves" / title.name / "saves")
+        shutil.copytree(saves, data / "AKAMKD/saves" / title.name / "saves")
         copied = True
     require(copied, "expected a saves directory containing TITLE_ID/saves")
 
@@ -395,7 +395,7 @@ def launch(args, run, records, pad):
     for name in ("config", "data", "tmp", "logs", "shots"):
         (work / name).mkdir()
     seed_saves(args.saves, work / "data")
-    socket = work / "PengVIn/console/commands.sock"
+    socket = work / "AKAMKD/console/commands.sock"
     require(len(os.fsencode(socket)) < 108, "output path too long for a Unix socket")
     # CLI --set pins a value against live edits. Seed each launch in a fresh
     # profile instead, so the title can save without changing later references.
@@ -407,7 +407,7 @@ def launch(args, run, records, pad):
     cmd = ["bwrap", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
            "--dev-bind", "/dev/dri", "/dev/dri", "--tmpfs", "/run/udev", *pad,
            "--bind", root, root, "--ro-bind", args.game, args.game, "--chdir", work,
-           args.pengvin, "run", "--config", work / "config.toml", "--profile", "switches",
+           args.akamkd, "run", "--config", work / "config.toml", "--profile", "switches",
            "--game", args.game, "--scene", work / "scene.txt", "--precompile", "first",
            "--set", "dev.console_socket=true", "--set", "input.keyboard_mouse=false",
            "--set", "title.achievement_popups=false", "--set", "audio.mute=true", "--set", f"paths.deps={args.deps}",
@@ -420,7 +420,7 @@ def launch(args, run, records, pad):
 
         def command(*words):
             require(proc.poll() is None and socket.is_socket(), "lost private title console")
-            cli = subprocess.run([args.pengvin, "console", "--json", *words], cwd=work, env=env,
+            cli = subprocess.run([args.akamkd, "console", "--json", *words], cwd=work, env=env,
                                  capture_output=True, text=True, stdin=subprocess.DEVNULL)
             emit(trace, dict(at_ns=time.monotonic_ns(), command=words, status=cli.returncode,
                              out=cli.stdout, err=cli.stderr))
@@ -458,7 +458,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--replay", type=Path, help="rescore samples.jsonl offline")
     mode.add_argument("--launch", action="store_true", help="run new titles with bwrap and accept set alerts")
-    for name in ("pengvin", "output", "game", "deps"):
+    for name in ("akamkd", "output", "game", "deps"):
         parser.add_argument("--" + name, type=Path, help="required with --launch")
     parser.add_argument("--saves", type=Path, help="copy this save root into each test profile (required with --launch)")
     args = parser.parse_args()
@@ -466,7 +466,7 @@ def main():
     config = tomllib.loads(source)
     runs = plan(config, args.only)
     if args.launch:
-        for key in ("pengvin", "output", "game", "deps", "saves"):
+        for key in ("akamkd", "output", "game", "deps", "saves"):
             path = getattr(args, key)
             require(path is not None, f"--launch requires --{key}")
             setattr(args, key, path.absolute() if key == "output" else path.resolve(strict=True))
@@ -477,7 +477,7 @@ def main():
         root.mkdir(mode=0o700)
         (root / "cache").mkdir()
         (root / "sequences.toml").write_text(source)
-        with args.pengvin.open("rb") as binary:
+        with args.akamkd.open("rb") as binary:
             (root / "sha256").write_text(hashlib.file_digest(binary, "sha256").hexdigest())
         pad = joystick()
         args.replay = root / "samples.jsonl"

@@ -8,6 +8,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # The Windows memory build and the naming migration draft only package the EXE.
+  COMPILE_ONLY: ${{ github.ref == 'refs/heads/build/akamkd-memory' || (github.head_ref == 'chore/akamkd-workspace' && github.event.pull_request.draft) }}
 
 jobs:
   build-windows-msvc:
@@ -52,14 +54,14 @@ jobs:
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "8"
           CARGO_PROFILE_RELEASE_DEBUG: "0"
           CARGO_BUILD_JOBS: "3"
-        run: cargo build --locked --keep-going --release --target x86_64-pc-windows-msvc -p pengvin
+        run: cargo build --locked --keep-going --release --target x86_64-pc-windows-msvc -p akamkd
 
       - name: Package AKAMKD Windows NVIDIA bundle
         shell: pwsh
         run: |
           $out = "dist/AKAMKD-Windows-NVIDIA-x64"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Copy-Item "target/x86_64-pc-windows-msvc/release/pengvin.exe" "$out/AKAMKD.exe"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/akamkd.exe" "$out/AKAMKD.exe"
           Copy-Item "config.windows-nvidia.example.toml" "$out/config.windows-nvidia.example.toml"
           Copy-Item "build-windows-nvidia.ps1" "$out/build-windows-nvidia.ps1"
           Copy-Item -LiteralPath "presets" -Destination "$out/presets" -Recurse
@@ -69,7 +71,7 @@ jobs:
           }
 
       - name: Check packaged version
-        if: github.ref != 'refs/heads/build/akamkd-memory'
+        if: env.COMPILE_ONLY != 'true'
         shell: pwsh
         run: |
           $out = "dist/AKAMKD-Windows-NVIDIA-x64"
@@ -92,7 +94,7 @@ jobs:
           retention-days: 30
 
       - name: Render launcher pages offscreen with sample hardware
-        if: github.ref != 'refs/heads/build/akamkd-memory'
+        if: env.COMPILE_ONLY != 'true'
         shell: pwsh
         timeout-minutes: 3
         run: |

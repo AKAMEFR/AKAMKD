@@ -19,8 +19,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use pengvin_mod::hooks::Regs;
-use pengvin_mod::{Host, LogLevel};
+use akamkd_mod::hooks::Regs;
+use akamkd_mod::{Host, LogLevel};
 
 use crate::natives::joaat;
 use crate::state::{self, WEATHERS, WeatherMode, WeatherSettings};
