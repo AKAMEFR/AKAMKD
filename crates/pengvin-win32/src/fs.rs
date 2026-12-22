@@ -400,7 +400,7 @@ fn canonical_root(root: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         let s = abs.to_string_lossy();
-        let trimmed = s.trim_end_matches(['/', '\']);
+        let trimmed = s.trim_end_matches(['/', '\\']);
         if trimmed.is_empty() || (trimmed.len() == 2 && trimmed.ends_with(':')) {
             abs
         } else {
