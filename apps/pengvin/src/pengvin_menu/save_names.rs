@@ -560,6 +560,12 @@ static BOOT_SLOT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::n
 
 /// The boot screen's SAVES: a picker of every playthrough and its saves. The one picked becomes the active
 /// playthrough, and the title starts from it instead of the newest save.
+#[cfg(not(feature = "launcher"))]
+pub(super) fn pick_at_boot() {
+    tracing::warn!("Save selection requires the launcher feature");
+}
+
+#[cfg(feature = "launcher")]
 pub(super) fn pick_at_boot() {
     if ASKING.swap(true, Ordering::SeqCst) {
         return;
@@ -630,6 +636,15 @@ fn slot_index(slot: &str) -> Option<u32> {
 }
 
 /// Asks for a name in the text entry window, off the title's thread, and applies it.
+#[cfg(not(feature = "launcher"))]
+fn ask(hash: u32) -> bool {
+    if is_action(hash) {
+        tracing::warn!("Save dialogs require the launcher feature");
+    }
+    false
+}
+
+#[cfg(feature = "launcher")]
 fn ask(hash: u32) -> bool {
     if !is_action(hash) {
         return false;

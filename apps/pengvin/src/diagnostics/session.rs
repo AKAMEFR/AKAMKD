@@ -36,10 +36,14 @@ fn device_fault(title: &Title) {
 
 impl Handoff {
     pub fn install(self) {
-        if let Some(fd) = self.frames
-            && let Err(error) = perf::attach(fd)
-        {
-            tracing::warn!(%error,"Performance capture unavailable");
+        if let Some(fd) = self.frames {
+            #[cfg(unix)]
+            let result = perf::attach(fd);
+            #[cfg(windows)]
+            let result = perf::attach_handle(fd as isize as *mut std::ffi::c_void);
+            if let Err(error) = result {
+                tracing::warn!(%error, "Performance capture unavailable");
+            }
         }
         if self.stability || self.frames.is_some() {
             environment::install();
@@ -420,7 +424,10 @@ impl Recorder {
             collector.observe_startup();
         }
         let handoff = Handoff {
+            #[cfg(unix)]
             frames: frames.as_ref().map(|c| c.fd()),
+            #[cfg(windows)]
+            frames: frames.as_ref().and_then(|c| RawFd::try_from(c.raw_handle() as isize).ok()),
             crash: self.crash.as_ref().map(|c| c.fd()),
             stability,
         };

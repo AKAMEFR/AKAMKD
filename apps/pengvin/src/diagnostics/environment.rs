@@ -216,7 +216,7 @@ fn system(settings: &crate::settings::Settings, family: crate::settings::Family)
     #[cfg(windows)]
     let (cpuinfo, (cores, threads), kernel) = {
         let model = crate::benchmark::provenance::win_reg_sz(
-            "HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
             "ProcessorNameString",
         )
         .or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok())
@@ -231,7 +231,7 @@ fn system(settings: &crate::settings::Settings, family: crate::settings::Family)
             .map(|n| n.get().min(u16::MAX as usize) as u16)
             .unwrap_or(1);
         let cores = threads;
-        let subkey = "SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        let subkey = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
         let major = crate::benchmark::provenance::win_reg_dword(subkey, "CurrentMajorVersionNumber")
             .unwrap_or(10);
         let minor = crate::benchmark::provenance::win_reg_dword(subkey, "CurrentMinorVersionNumber")

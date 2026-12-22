@@ -131,7 +131,7 @@ impl Downloads {
             unsafe { libc::kill(pid as i32, libc::SIGKILL) };
         }
         #[cfg(not(unix))]
-        let _ = running;
+        drop(running);
     }
 
     fn run(&self, command: &mut Command) -> Option<(ExitStatus, String)> {

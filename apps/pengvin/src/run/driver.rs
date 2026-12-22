@@ -87,10 +87,12 @@ impl Ngx {
             return self.core && wanted.is_none_or(|card| card.vendor == NVIDIA);
         }
         #[cfg(not(target_os = "windows"))]
-        // SR 310.9.16 requires driver 470.0. Without a pin, any visible NVIDIA card may be selected.
-        self.core && self.driver >= 470 && match wanted {
-            Some(card) => card.vendor == NVIDIA && self.cards.contains(&(card.device, true)),
-            None => !self.cards.is_empty() && self.cards.iter().all(|&(_, rtx)| rtx),
+        {
+            // SR 310.9.16 requires driver 470.0. Without a pin, any visible NVIDIA card may be selected.
+            self.core && self.driver >= 470 && match wanted {
+                Some(card) => card.vendor == NVIDIA && self.cards.contains(&(card.device, true)),
+                None => !self.cards.is_empty() && self.cards.iter().all(|&(_, rtx)| rtx),
+            }
         }
     }
 }

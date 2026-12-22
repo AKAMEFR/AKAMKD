@@ -4,6 +4,8 @@
 
 use std::fs;
 use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 use std::process::Command;
 
 use pengvin_hle::modules::fidelityfx::{FRAMEGEN_DLL, MFG_DLL};

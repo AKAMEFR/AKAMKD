@@ -743,7 +743,7 @@ fn host_cpu_name() -> Option<String> {
     #[cfg(windows)]
     {
         let raw = win_reg_sz(
-            "HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
             "ProcessorNameString",
         )
         .or_else(|| std::env::var("PROCESSOR_IDENTIFIER").ok())?;
@@ -771,7 +771,7 @@ fn kernel_release() -> Option<String> {
 
 #[cfg(windows)]
 fn kernel_release() -> Option<String> {
-    let subkey = "SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let subkey = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
     let major = win_reg_dword(subkey, "CurrentMajorVersionNumber").unwrap_or(10);
     let minor = win_reg_dword(subkey, "CurrentMinorVersionNumber").unwrap_or(0);
     let build = win_reg_sz(subkey, "CurrentBuildNumber")?;

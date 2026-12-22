@@ -263,7 +263,15 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    match dispatch(Cli::parse().command) {
+    #[cfg(all(windows, feature = "launcher"))]
+    let cli = if std::env::args_os().len() == 1 {
+        Cli::parse_from(["AKAMKD.exe", "gui"])
+    } else {
+        Cli::parse()
+    };
+    #[cfg(not(all(windows, feature = "launcher")))]
+    let cli = Cli::parse();
+    match dispatch(cli.command) {
         Ok(code) => code,
         Err(error) => {
             eprintln!("pengvin: {error:#}");
@@ -529,6 +537,7 @@ fn dispatch(command: Command) -> Result<ExitCode> {
             }
             pengvin_gpu::splash::set_commit(revision::SHORT.to_owned());
             // The title started straight away, without the launcher, also turns the Christmas theme on on December 25.
+            #[cfg(feature = "launcher")]
             pengvin_gpu::splash::set_christmas(gui::preferences::Preferences::load().is_ok_and(|mut preferences| {
                 if let Err(failure) = preferences.christmas_day(gui::local_date()) {
                     tracing::warn!(why = %failure.message(), "christmas theme not saved");
