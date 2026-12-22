@@ -269,9 +269,19 @@ fn host_errno() -> c_int {
 }
 
 fn open_fd(fd: c_int) -> bool {
+    #[cfg(unix)]
     // SAFETY: `F_GETFD` only reads the descriptor's flags.
     if fd >= 0 && unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1 {
         return true;
+    }
+    #[cfg(windows)]
+    {
+        unsafe extern "C" {
+            fn _get_osfhandle(fd: c_int) -> isize;
+        }
+        if fd >= 0 && unsafe { _get_osfhandle(fd) } != -1 {
+            return true;
+        }
     }
     refuse(libc::EBADF, false)
 }
@@ -433,7 +443,7 @@ pub fn resolve(_dll: &str, name: &str) -> Option<usize> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::crt::{_set_errno, errno};

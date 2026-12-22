@@ -10,7 +10,40 @@ use crate::crt::{WinTm, invalid_parameter, refuse};
 
 unsafe extern "C" {
     fn lroundf(x: c_float) -> c_long;
+    #[cfg(unix)]
     fn timegm(tm: *mut libc::tm) -> libc::time_t;
+    #[cfg(windows)]
+    #[link_name = "_localtime64_s"]
+    fn win_localtime64_s(tm: *mut libc::tm, timer: *const libc::time_t) -> c_int;
+    #[cfg(windows)]
+    #[link_name = "_gmtime64_s"]
+    fn win_gmtime64_s(tm: *mut libc::tm, timer: *const libc::time_t) -> c_int;
+    #[cfg(windows)]
+    #[link_name = "_mktime64"]
+    fn win_mktime64(tm: *mut libc::tm) -> libc::time_t;
+    #[cfg(windows)]
+    #[link_name = "_mkgmtime64"]
+    fn win_mkgmtime64(tm: *mut libc::tm) -> libc::time_t;
+    #[cfg(windows)]
+    #[link_name = "strftime"]
+    fn win_host_strftime(
+        buf: *mut c_char,
+        max: usize,
+        format: *const c_char,
+        tm: *const libc::tm,
+    ) -> usize;
+}
+
+#[cfg(windows)]
+unsafe extern "C" fn gmtime_r_compat(
+    timer: *const libc::time_t,
+    out: *mut libc::tm,
+) -> *mut libc::tm {
+    if unsafe { win_gmtime64_s(out, timer) } == 0 {
+        out
+    } else {
+        null_mut()
+    }
 }
 
 crate::crt::host_calls! {
@@ -362,16 +395,25 @@ pub(crate) unsafe extern "win64" fn _ftime64(out: *mut Timeb64) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
-    // SAFETY: zeroed `tm` filled by `localtime_r`.
+    // SAFETY: zeroed `tm` filled by host localtime.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     let secs = now.as_secs() as libc::time_t;
-    unsafe { libc::localtime_r(&secs, &mut tm) };
+    #[cfg(unix)]
+    let tz_min = {
+        unsafe { libc::localtime_r(&secs, &mut tm) };
+        (-tm.tm_gmtoff / 60) as i16
+    };
+    #[cfg(windows)]
+    let tz_min = {
+        let _ = unsafe { win_localtime64_s(&mut tm, &secs) };
+        (-crate::time::local_offset_secs() / 60) as i16
+    };
     // SAFETY: the caller's struct.
     unsafe {
         *out = Timeb64 {
             time: now.as_secs() as i64,
             millitm: now.subsec_millis() as u16,
-            timezone: (-tm.tm_gmtoff / 60) as i16,
+            timezone: tz_min,
             dstflag: (tm.tm_isdst > 0) as i16,
         };
     }
@@ -386,7 +428,11 @@ pub(crate) unsafe extern "win64" fn _gmtime64(timer: *const i64) -> *mut WinTm {
         invalid_parameter();
         return null_mut();
     }
-    let Some(tm) = (unsafe { crate::crt::broken_down(timer, libc::gmtime_r) }) else {
+    #[cfg(unix)]
+    let gm_fn = libc::gmtime_r;
+    #[cfg(windows)]
+    let gm_fn = gmtime_r_compat;
+    let Some(tm) = (unsafe { crate::crt::broken_down(timer, gm_fn) }) else {
         crate::crt::set_host_errno(libc::EINVAL);
         return null_mut();
     };
@@ -415,11 +461,17 @@ unsafe fn normalized(
 }
 
 pub(crate) unsafe extern "win64" fn _mktime64(tm: *mut WinTm) -> i64 {
-    unsafe { normalized(tm, libc::mktime) }
+    #[cfg(unix)]
+    { unsafe { normalized(tm, libc::mktime) } }
+    #[cfg(windows)]
+    { unsafe { normalized(tm, win_mktime64) } }
 }
 
 pub(crate) unsafe extern "win64" fn _mkgmtime64(tm: *mut WinTm) -> i64 {
-    unsafe { normalized(tm, timegm) }
+    #[cfg(unix)]
+    { unsafe { normalized(tm, timegm) } }
+    #[cfg(windows)]
+    { unsafe { normalized(tm, win_mkgmtime64) } }
 }
 
 /// The format with MSVC's `#` flag (alternate forms) dropped: glibc's alternate forms differ.
@@ -450,7 +502,11 @@ pub(crate) unsafe extern "win64" fn win_strftime(
     unsafe {
         let fmt = c_time_format(CStr::from_ptr(format).to_bytes());
         let t = (*tm).host();
-        crate::crt::in_c_locale(|| libc::strftime(buf, max, fmt.as_ptr(), &t))
+        #[cfg(unix)]
+        let res = crate::crt::in_c_locale(|| libc::strftime(buf, max, fmt.as_ptr(), &t));
+        #[cfg(windows)]
+        let res = crate::crt::in_c_locale(|| win_host_strftime(buf, max, fmt.as_ptr(), &t));
+        res
     }
 }
 
@@ -472,8 +528,13 @@ pub(crate) unsafe extern "win64" fn _Wcsftime(
     // SAFETY: the caller's `tm`.
     let t = unsafe { (*tm).host() };
     // SAFETY: our buffer of `narrow.len()` bytes.
+    #[cfg(unix)]
     let n = crate::crt::in_c_locale(|| unsafe {
         libc::strftime(narrow.as_mut_ptr().cast(), narrow.len(), fmt.as_ptr(), &t)
+    });
+    #[cfg(windows)]
+    let n = crate::crt::in_c_locale(|| unsafe {
+        win_host_strftime(narrow.as_mut_ptr().cast(), narrow.len(), fmt.as_ptr(), &t)
     });
     let text: Vec<u16> = String::from_utf8_lossy(&narrow[..n]).encode_utf16().collect();
     if text.len() >= max {
