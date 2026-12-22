@@ -1,0 +1,60 @@
+name: AKAMKD repository maintenance
+on:
+  push:
+    branches: [ chore/akamkd-inventory ]
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.repository == 'AKAMEFR/AKAMKD' && github.actor == 'AKAMEFR'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6246e2a61d0c93161fb49e3d2c7757eeb0db3510
+          persist-credentials: false
+      - name: Review tracked names and compatibility boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from collections import Counter
+          import re, subprocess, pathlib
+          paths=subprocess.check_output(['git','ls-files','-z']).decode().strip('\0').split('\0')
+          old=re.compile('pengvin',re.I)
+          names=Counter()
+          kinds=Counter()
+          examples={}
+          for name in paths:
+              p=pathlib.Path(name)
+              if p.is_symlink():
+                  print('symlink',name,p.readlink())
+                  continue
+              data=p.read_bytes()
+              if not old.search(data.decode('utf-8','ignore')): continue
+              if b'\0' in data:
+                  print('binary',name); continue
+              try: s=data.decode('utf8')
+              except UnicodeError: print('other',name); continue
+              kinds[p.suffix]+=1
+              names.update(old.findall(s))
+              for i,line in enumerate(s.splitlines(),1):
+                  if not old.search(line): continue
+                  tests={
+                    'url':r'(?i)https?://\S*pengvin|git@\S*pengvin|[\w.]*pengvin[\w.-]*\.(io|org|com|net|dev|gg|app|xyz)\b',
+                    'copyright':r'(?i)copyright|SPDX|©|derived from|originally|attribution',
+                    'fixed':r'(?i)b"[^"]*pengvin|(?:const|static).*(?:magic|header|tag).*pengvin|(?:magic|header|tag).*"pengvin|\.len\(\).*"pengvin',
+                    'ffi':r'(?i)(export_name|no_mangle|link_name|extern "[Ccr]|dlsym|GetProcAddress).*pengvin',
+                    'compat':r'(?i)(legacy|compatib|migrat|old.name|fallback).*(pengvin)|pengvin.*(legacy|compatib|migrat)',
+                    'packages':r'^\s*name\s*=\s*"(?i:pengvin[^"]*)"'
+                  }
+                  for kind,rx in tests.items():
+                      if kind=='packages' and p.name!='Cargo.toml':continue
+                      if re.search(rx,line):
+                          examples.setdefault(kind,[]).append(f'{name}:{i} {line.strip()[:170]}')
+          print('files',kinds,'occurrences',names)
+          for kind,lines in examples.items():
+              print(kind,len(lines))
+              for line in lines[:130]: print('sample',kind,line)
+          PY
