@@ -186,8 +186,23 @@ pub(crate) unsafe extern "win64" fn realloc(ptr: *mut c_void, size: usize) -> *m
     unsafe { libc::realloc(ptr, size) }
 }
 
+#[cfg(windows)]
+unsafe fn host_usable_size(ptr: *mut c_void) -> usize {
+    if ptr.is_null() {
+        return 0;
+    }
+    unsafe extern "C" {
+        #[link_name = "_msize"]
+        fn host_msize(ptr: *mut c_void) -> usize;
+    }
+    unsafe { host_msize(ptr) }
+}
+
 pub(crate) unsafe fn resize(ptr: *mut c_void, size: usize, zero_growth: bool) -> *mut c_void {
+    #[cfg(unix)]
     let old = unsafe { libc::malloc_usable_size(ptr) };
+    #[cfg(windows)]
+    let old = unsafe { host_usable_size(ptr) };
     let next = unsafe { libc::realloc(ptr, size.max(1)) };
     if zero_growth && !next.is_null() && size > old {
         unsafe { std::ptr::write_bytes(next.cast::<u8>().add(old), 0, size - old) };
@@ -215,7 +230,14 @@ pub(crate) unsafe extern "win64" fn _msize(ptr: *mut c_void) -> usize {
         return 0;
     }
     // SAFETY: caller passes a live heap allocation.
-    unsafe { libc::malloc_usable_size(ptr) }
+    #[cfg(unix)]
+    {
+        unsafe { libc::malloc_usable_size(ptr) }
+    }
+    #[cfg(windows)]
+    {
+        unsafe { host_usable_size(ptr) }
+    }
 }
 
 /// Header stored immediately before the aligned pointer returned by `_aligned_malloc`.
@@ -454,12 +476,23 @@ unsafe fn length<T: Text>(s: *const T, max: usize) -> usize {
 unsafe fn compare<T: Text>(a: *const T, b: *const T, n: usize, ignore_case: bool) -> c_int {
     if size_of::<T>() == 1 {
         let (a, b) = (a.cast(), b.cast());
+        #[cfg(windows)]
+        unsafe extern "C" {
+            fn _stricmp(a: *const c_char, b: *const c_char) -> c_int;
+            fn _strnicmp(a: *const c_char, b: *const c_char, n: usize) -> c_int;
+        }
         return unsafe {
             match (ignore_case, n) {
                 (false, usize::MAX) => libc::strcmp(a, b),
+                #[cfg(unix)]
                 (true, usize::MAX) => libc::strcasecmp(a, b),
+                #[cfg(windows)]
+                (true, usize::MAX) => _stricmp(a, b),
                 (false, _) => libc::strncmp(a, b, n),
+                #[cfg(unix)]
                 (true, _) => libc::strncasecmp(a, b, n),
+                #[cfg(windows)]
+                (true, _) => _strnicmp(a, b, n),
             }
         };
     }
@@ -728,12 +761,14 @@ text_pairs! {
 
 pub(crate) use wide_exports::wcslen;
 
+#[cfg(unix)]
 unsafe extern "C" {
     fn strtod_l(s: *const c_char, end: *mut *mut c_char, locale: libc::locale_t) -> c_double;
     fn strtof_l(s: *const c_char, end: *mut *mut c_char, locale: libc::locale_t) -> c_float;
 }
 
 /// The title's CRT is always in "C", so host number and date calls use it, not the process locale.
+#[cfg(unix)]
 pub(crate) fn c_locale() -> libc::locale_t {
     static C: OnceLock<usize> = OnceLock::new();
     // SAFETY: `newlocale` with no base locale; the result is kept for the process.
@@ -742,6 +777,7 @@ pub(crate) fn c_locale() -> libc::locale_t {
     ) as libc::locale_t
 }
 
+#[cfg(unix)]
 pub(crate) fn in_c_locale<R>(f: impl FnOnce() -> R) -> R {
     let c = c_locale();
     if c.is_null() {
@@ -755,8 +791,14 @@ pub(crate) fn in_c_locale<R>(f: impl FnOnce() -> R) -> R {
     result
 }
 
+#[cfg(windows)]
+pub(crate) fn in_c_locale<R>(f: impl FnOnce() -> R) -> R {
+    f()
+}
+
 /// # Safety
 /// `s` is null or NUL-terminated; `end` is null or writable.
+#[cfg(unix)]
 unsafe fn read_float<T: Default>(
     s: *const c_char,
     end: *mut *mut c_char,
@@ -789,14 +831,57 @@ unsafe fn read_float<T: Default>(
     }
 }
 
+#[cfg(windows)]
+unsafe fn read_float_win<T: Default>(
+    s: *const c_char,
+    end: *mut *mut c_char,
+    plain: unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> T,
+) -> T {
+    if !end.is_null() {
+        unsafe { *end = s.cast_mut() };
+    }
+    if s.is_null() {
+        return refuse(libc::EINVAL, T::default());
+    }
+    unsafe extern "C" {
+        #[link_name = "_errno"]
+        fn host_errno() -> *mut c_int;
+    }
+    unsafe {
+        let host = host_errno();
+        let saved = *host;
+        *host = 0;
+        let value = plain(s, end);
+        if *host == libc::ERANGE {
+            CRT_ERRNO.with(|e| e.set(libc::ERANGE));
+        }
+        *host = saved;
+        value
+    }
+}
+
 pub(crate) unsafe extern "win64" fn strtod(s: *const c_char, end: *mut *mut c_char) -> c_double {
     // SAFETY: the caller's string and out pointer.
-    unsafe { read_float(s, end, strtod_l, libc::strtod) }
+    #[cfg(unix)]
+    {
+        unsafe { read_float(s, end, strtod_l, libc::strtod) }
+    }
+    #[cfg(windows)]
+    {
+        unsafe { read_float_win(s, end, libc::strtod) }
+    }
 }
 
 pub(crate) unsafe extern "win64" fn strtof(s: *const c_char, end: *mut *mut c_char) -> c_float {
     // SAFETY: the caller's string and out pointer.
-    unsafe { read_float(s, end, strtof_l, libc::strtof) }
+    #[cfg(unix)]
+    {
+        unsafe { read_float(s, end, strtof_l, libc::strtof) }
+    }
+    #[cfg(windows)]
+    {
+        unsafe { read_float_win(s, end, libc::strtof) }
+    }
 }
 
 pub(crate) unsafe extern "win64" fn atof(s: *const c_char) -> c_double {
@@ -1588,12 +1673,54 @@ unsafe fn time_s(out: *mut WinTm, timer: *const i64, convert: BrokenDown) -> c_i
     }
 }
 
+#[cfg(windows)]
+unsafe extern "C" fn win_gmtime_r(t: *const libc::time_t, tm: *mut libc::tm) -> *mut libc::tm {
+    unsafe extern "C" {
+        #[link_name = "_gmtime64_s"]
+        fn host_gmtime64_s(tm: *mut libc::tm, time: *const i64) -> c_int;
+    }
+    let secs = unsafe { *t } as i64;
+    if unsafe { host_gmtime64_s(tm, &secs) } == 0 {
+        tm
+    } else {
+        null_mut()
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "C" fn win_localtime_r(t: *const libc::time_t, tm: *mut libc::tm) -> *mut libc::tm {
+    unsafe extern "C" {
+        #[link_name = "_localtime64_s"]
+        fn host_localtime64_s(tm: *mut libc::tm, time: *const i64) -> c_int;
+    }
+    let secs = unsafe { *t } as i64;
+    if unsafe { host_localtime64_s(tm, &secs) } == 0 {
+        tm
+    } else {
+        null_mut()
+    }
+}
+
 pub(crate) unsafe extern "win64" fn _gmtime64_s(out: *mut WinTm, timer: *const i64) -> c_int {
-    unsafe { time_s(out, timer, libc::gmtime_r) }
+    #[cfg(unix)]
+    {
+        unsafe { time_s(out, timer, libc::gmtime_r) }
+    }
+    #[cfg(windows)]
+    {
+        unsafe { time_s(out, timer, win_gmtime_r) }
+    }
 }
 
 pub(crate) unsafe extern "win64" fn _localtime64_s(out: *mut WinTm, timer: *const i64) -> c_int {
-    unsafe { time_s(out, timer, libc::localtime_r) }
+    #[cfg(unix)]
+    {
+        unsafe { time_s(out, timer, libc::localtime_r) }
+    }
+    #[cfg(windows)]
+    {
+        unsafe { time_s(out, timer, win_localtime_r) }
+    }
 }
 
 static PROCESS_START: LazyLock<Instant> = LazyLock::new(Instant::now);
@@ -1620,10 +1747,23 @@ pub(crate) unsafe extern "win64" fn rand_s(out: *mut c_uint) -> c_int {
         return libc::EINVAL;
     }
     let mut val = 0u32;
-    // SAFETY: 4-byte stack buffer passed to Linux `getrandom`.
-    let n = unsafe { libc::getrandom((&raw mut val).cast(), 4, 0) };
-    if n != 4 {
-        return libc::EIO;
+    #[cfg(unix)]
+    {
+        // SAFETY: 4-byte stack buffer passed to Linux `getrandom`.
+        let n = unsafe { libc::getrandom((&raw mut val).cast(), 4, 0) };
+        if n != 4 {
+            return libc::EIO;
+        }
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn SystemFunction036(buf: *mut c_void, len: u32) -> u8;
+        }
+        if unsafe { SystemFunction036((&raw mut val).cast(), 4) } == 0 {
+            return libc::EIO;
+        }
     }
     // SAFETY: caller's writable pointer.
     unsafe { *out = val };
