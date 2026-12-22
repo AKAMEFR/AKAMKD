@@ -3895,8 +3895,8 @@ fn pe_info_at(
                 iov_base: addr as *mut c_void,
                 iov_len: std::mem::size_of::<T>(),
             };
-            unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) }
-                == std::mem::size_of::<T>() as isize
+            let copied = unsafe { libc::process_vm_readv(libc::getpid(), &local, 1, &remote, 1, 0) };
+            copied == std::mem::size_of::<T>() as isize
         };
         #[cfg(windows)]
         let ok = {
