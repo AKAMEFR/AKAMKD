@@ -343,7 +343,7 @@ pub unsafe fn replay_install(functions: &[(usize, usize, u32)]) -> Vec<(usize, D
             ) -> i32;
         }
         let mut old_prot = 0u32;
-        unsafe { VirtualProtect(stubs_ptr, bytes, 0x20, &raw mut old_prot) } == 0
+        (unsafe { VirtualProtect(stubs_ptr, bytes, 0x20, &raw mut old_prot) }) == 0
     };
     if protect_failed {
         #[cfg(unix)]

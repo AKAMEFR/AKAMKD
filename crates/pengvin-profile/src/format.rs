@@ -503,7 +503,9 @@ impl Reader {
 
     fn index(&mut self) -> bool {
         let data = self.data();
-        let trailer = &data[self.len - TRAILER..];
+        let Some(trailer) = data.last_chunk::<TRAILER>() else {
+            return false;
+        };
         if &trailer[8..] != TRAILER_MAGIC {
             return false;
         }
@@ -571,7 +573,7 @@ impl Reader {
     }
 
     pub fn bytes(&self) -> u64 {
-        self.len as u64
+        self.data().len() as u64
     }
 
     pub fn held(&self) -> Vec<(String, usize, u64, u64)> {

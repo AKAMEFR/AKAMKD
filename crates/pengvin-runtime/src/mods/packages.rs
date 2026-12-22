@@ -1,3 +1,6 @@
+//! Declarative native mod package discovery, manifest validation, enabled-state persistence,
+//! and dependency-ordered load planning with per-mod fault isolation.
+
 #[cfg(windows)]
 const NATIVE_LIB_EXT: &str = "dll";
 #[cfg(not(windows))]
@@ -10,9 +13,6 @@ const NATIVE_LIB_SUFFIX: &str = ".so";
 const NATIVE_LIB_DISABLED_SUFFIX: &str = ".dll.disabled";
 #[cfg(not(windows))]
 const NATIVE_LIB_DISABLED_SUFFIX: &str = ".so.disabled";
-
-//! Declarative native mod package discovery, manifest validation, enabled-state persistence,
-//! and dependency-ordered load planning with per-mod fault isolation.
 
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;

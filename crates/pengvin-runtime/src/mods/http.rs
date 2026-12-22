@@ -87,26 +87,26 @@ impl Requests {
             return -i64::from(libc::ENOSYS);
         }
         #[cfg(unix)]
-        let socket = match helper.get(&get) {
-            Ok(socket) => socket,
-            Err(e) => return -i64::from(e.raw_os_error().unwrap_or(libc::EIO)),
-        };
-        #[cfg(unix)]
-        let handle = NEXT.fetch_add(1, Ordering::Relaxed);
-        #[cfg(unix)]
-        let request = Arc::new(Live { socket, phase: Mutex::new(Phase::Waiting), changed: Condvar::new() });
-        gets.live.insert(handle, request.clone());
-        let table = self.live.clone();
-        let spawned = pengvin_linux::thread::spawn(pengvin_linux::thread::Class::Background, "pengvin mod http", 0, move || {
-            answer(&request, handle, &done);
-            // Only now: until `done` has returned, a cancel from any thread must find it to wait.
-            table.lock().unwrap_or_else(|e| e.into_inner()).live.remove(&handle);
-        });
-        if let Err(e) = spawned {
-            gets.live.remove(&handle);
-            return -i64::from(e.raw_os_error().unwrap_or(libc::EAGAIN));
+        {
+            let socket = match helper.get(&get) {
+                Ok(socket) => socket,
+                Err(e) => return -i64::from(e.raw_os_error().unwrap_or(libc::EIO)),
+            };
+            let handle = NEXT.fetch_add(1, Ordering::Relaxed);
+            let request = Arc::new(Live { socket, phase: Mutex::new(Phase::Waiting), changed: Condvar::new() });
+            gets.live.insert(handle, request.clone());
+            let table = self.live.clone();
+            let spawned = pengvin_linux::thread::spawn(pengvin_linux::thread::Class::Background, "pengvin mod http", 0, move || {
+                answer(&request, handle, &done);
+                // Only now: until `done` has returned, a cancel from any thread must find it to wait.
+                table.lock().unwrap_or_else(|e| e.into_inner()).live.remove(&handle);
+            });
+            if let Err(e) = spawned {
+                gets.live.remove(&handle);
+                return -i64::from(e.raw_os_error().unwrap_or(libc::EAGAIN));
+            }
+            handle
         }
-        handle
     }
 
     /// Cancels `handle`: once this returns its `done` is not called, and is not running unless on
@@ -148,6 +148,7 @@ impl Requests {
 }
 
 /// Waits for `request`'s answer and gives it to `done`, unless it was cancelled first.
+#[cfg(unix)]
 fn answer(request: &Live, handle: i64, done: &Callback<HttpDoneFn>) {
     let made = host_fetch::receive_answer(request.socket.as_raw_fd());
     {

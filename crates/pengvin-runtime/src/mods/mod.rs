@@ -2284,7 +2284,7 @@ fn library_copy(path: &Path) -> std::io::Result<Option<tempfile::NamedTempFile>>
     use std::os::unix::fs::OpenOptionsExt;
 
     #[cfg(not(unix))]
-    if fs::symlink_metadata(path)?.file_type().is_symlink() {
+    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
         return Err(io::Error::from(ErrorKind::InvalidInput));
     }
     let mut opts = OpenOptions::new();
