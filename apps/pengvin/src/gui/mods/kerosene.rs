@@ -98,7 +98,7 @@ pub(super) struct Settings {
 
 /// A file named in the folder the page lists is Kerosene's build, by the API and metadata it carries.
 pub(super) fn is_kerosene(label: &str, meta: &Metadata) -> bool {
-    label == "PengVIn Native" && carries_kerosene(meta)
+    label == "AKAMKD Native" && carries_kerosene(meta)
 }
 
 pub(super) fn carries_kerosene(meta: &Metadata) -> bool {
@@ -177,7 +177,7 @@ fn read(folder: &Path) -> io::Result<Vec<u8>> {
 fn write(folder: &Path, text: &[u8]) -> Result<()> {
     // As the host makes it: a local folder, not a link to another.
     let data_dir = folder.parent().context("Kerosene's data folder")?;
-    let state_dir = data_dir.parent().context("PengVIn's state folder")?;
+    let state_dir = data_dir.parent().context("AKAMKD's state folder")?;
     for dir in [state_dir, data_dir, folder] {
         match fs::create_dir(dir) {
             Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error).context(dir.display().to_string()),

@@ -296,12 +296,12 @@ impl Trouble {
                 format!("Dependency: {}\n", step.title()),
             ),
             None if target.is_empty() => (
-                "PengVIn update error".to_owned(),
+                "AKAMKD update error".to_owned(),
                 "pengvin-update-error.txt",
                 String::new(),
             ),
             None => (
-                "PengVIn update error".to_owned(),
+                "AKAMKD update error".to_owned(),
                 "pengvin-update-error.txt",
                 format!("Update to: {target}\n"),
             ),
@@ -885,7 +885,7 @@ impl App {
                 .iter()
                 .any(|file| file.kind == "Controls capture");
         reports.set_hint(s(if missing {
-            "No controls capture yet. Record one from the PengVIn menu during play."
+            "No controls capture yet. Record one from the AKAMKD menu during play."
         } else {
             ""
         }));

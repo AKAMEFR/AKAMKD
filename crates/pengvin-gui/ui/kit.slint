@@ -41,11 +41,11 @@ export global Ink {
     in-out property <bool> controller-active;
     // Set by Rust from the saved preference.
     in-out property <Theme> theme: Theme.original;
-    out property <InkColours> original: { page: #070a12, raised: #0f1626, selected: #132842, well: #04060b, control: #152036, control-hover: #1d2d4a, text: #f4f7fb, muted: #94a3b8, disabled: #64748b, line: #20314f, line-soft: #141f33, accent: #00d4ff, accent-hover: #47e3ff, on-accent: #03101c, link: #38bdf8, ok: #76b900, warn: #f59e0b, warn-text: #fcd34d, focus: #00e5ff, hover-wash: #ffffff };
-    out property <InkColours> light: { page: #f1f5f9, raised: #ffffff, selected: #e0f2fe, well: #f8fafc, control: #e2e8f0, control-hover: #cbd5e1, text: #0f172a, muted: #475569, disabled: #94a3b8, line: #cbd5e1, line-soft: #e2e8f0, accent: #0284c7, accent-hover: #0369a1, on-accent: #ffffff, link: #0284c7, ok: #4d7c0f, warn: #b45309, warn-text: #92400e, focus: #0284c7, hover-wash: #000000 };
+    out property <InkColours> original: { page: #0d0e15, raised: #191a24, selected: #382328, well: #090a10, control: #22232f, control-hover: #303241, text: #fbf8f4, muted: #b9bac9, disabled: #87889b, line: #393a4b, line-soft: #282937, accent: #ff7159, accent-hover: #ffab77, on-accent: #200d0a, link: #ff947e, ok: #60d6af, warn: #ffc568, warn-text: #ffd495, focus: #ff9678, hover-wash: #ffffff };
+    out property <InkColours> light: { page: #f5f4f1, raised: #ffffff, selected: #ffe1d9, well: #edeae5, control: #e9e6e3, control-hover: #dedbd7, text: #201c25, muted: #565566, disabled: #757385, line: #cbc8ce, line-soft: #dddbe0, accent: #b33324, accent-hover: #93251b, on-accent: #ffffff, link: #953729, ok: #146b50, warn: #a45800, warn-text: #7c4703, focus: #a92c21, hover-wash: #000000 };
     // A calm red, with green taking the accent's place.
-    out property <InkColours> christmas: { page: #341316, raised: #41181d, selected: #5a222a, well: #270d11, control: #52212a, control-hover: #5f2831, text: #fbf2ee, muted: #dcbcb8, disabled: #a07f7d, line: #6b3038, line-soft: #55242b, accent: #2f9e5c, accent-hover: #3bb46b, on-accent: #ffffff, link: #8fe0ae, ok: #7fdc9f, warn: #ffc04d, warn-text: #ffd27a, focus: #ffc04d, hover-wash: #ffffff };
-    out property <InkColours> dark: { page: #0b0e14, raised: #131823, selected: #19291a, well: #06080d, control: #1a2130, control-hover: #232c40, text: #f8fafc, muted: #94a3b8, disabled: #64748b, line: #253047, line-soft: #1a2233, accent: #76b900, accent-hover: #8cd400, on-accent: #071200, link: #a3e635, ok: #76b900, warn: #f59e0b, warn-text: #fcd34d, focus: #76b900, hover-wash: #ffffff };
+    out property <InkColours> christmas: { page: #17121d, raised: #281e30, selected: #442839, well: #110e16, control: #36263a, control-hover: #483048, text: #fff6ed, muted: #d5bfd3, disabled: #9f859e, line: #59405b, line-soft: #382941, accent: #ffa86c, accent-hover: #ffceb2, on-accent: #281123, link: #ff8787, ok: #70dbba, warn: #f6c560, warn-text: #ffe2a8, focus: #ffbd79, hover-wash: #ffffff };
+    out property <InkColours> dark: { page: #05070a, raised: #10151b, selected: #153135, well: #030407, control: #192029, control-hover: #24313a, text: #f3fafc, muted: #a8bbc2, disabled: #809097, line: #32424b, line-soft: #1c2931, accent: #53e2c7, accent-hover: #98ffe7, on-accent: #05231f, link: #71bdfa, ok: #62e19b, warn: #ffb75c, warn-text: #ffd18a, focus: #98ffe7, hover-wash: #ffffff };
     public pure function colours-of(which: Theme) -> InkColours {
         return which == Theme.light ? root.light : which == Theme.dark ? root.dark : which == Theme.christmas ? root.christmas : root.original;
     }
@@ -120,16 +120,16 @@ export global Ink {
     out property <length> pill-height: 36px;
     out property <length> icon-size: 16px;
     out property <length> icon-size-large: 20px;
-    out property <length> control-radius: 10px;
+    out property <length> control-radius: 6px;
     // Tiles that have no picture of their own, such as a mod without an icon: mid tones that read
     // in every theme. Rust picks one by index (gui/mods/icon.rs, TINTS).
     out property <[color]> tints: [#00c8ff, #76b900, #3b82f6, #a855f7, #06b6d4, #10b981];
-    out property <length> card-radius: 16px;
+    out property <length> card-radius: 10px;
     // Off for offscreen captures, so every frame shows a settled state.
     in-out property <bool> motion: true;
     // The window's corners: round while it floats, square when it fills the screen. The window sets it.
     in-out property <bool> window-maximized;
-    out property <length> window-radius: root.window-maximized ? 0px : 24px;
+    out property <length> window-radius: root.window-maximized ? 0px : 12px;
     // Active popup tracking so dropdown triggers keep their hover fill while open without getting stuck.
     in-out property <int> active-popup: 0;
     // The window's size, for popups that cover it.
@@ -145,28 +145,11 @@ export global Motion {
     out property <duration> press: 90ms;
     out property <duration> quick: 150ms;
     out property <duration> moderate: 200ms;
-    // The opening, in place on Home, short enough that the launcher feels quicker than a page that is simply there
-    // (about 1 s, every part 430 ms or less): the first frame already shows a faint sun with the palms, and
-    // it rises the rest of the way into place; the horizon draws out leftward from it; the penguin lands on the sun
-    // a moment after it starts; then the top bar, text, buttons and links fade up one after another, and the card
-    // last, once the horizon is drawn. Controls take clicks and keys from the first frame. Slint itself skips every
-    // animation where the system asks for reduced motion.
-    out property <duration> intro-sun: 420ms;
-    out property <float> intro-from: 0.12;
-    out property <length> intro-rise: 12px;
-    out property <duration> intro-bands-at: 130ms;
-    out property <duration> intro-bands: 420ms;
-    out property <duration> intro-penguin-at: 180ms;
-    out property <duration> intro-penguin: 430ms;
-    out property <length> intro-penguin-rise: 10px;
-    out property <float> intro-penguin-scale: 0.97;
-    out property <duration> intro-ui-at: 300ms;
-    out property <duration> intro-ui: 380ms;
-    // The top bar spans the window, so it fades a little slower than the rest of the interface.
-    out property <duration> intro-bar: 430ms;
-    out property <duration> intro-stagger: 80ms;
-    // The opening on any other page: the launcher just fades in.
-    out property <duration> shell-in: 250ms;
+    out property <duration> intro-ui-at: 0ms;
+    out property <duration> intro-ui: 170ms;
+    out property <duration> intro-bar: 130ms;
+    out property <duration> intro-stagger: 24ms;
+    out property <duration> shell-in: 145ms;
     out property <easing> ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     out property <easing> ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     // The opening's curve: ease-in-out (sine), speeding up and then settling, so nothing snaps in or stops dead.

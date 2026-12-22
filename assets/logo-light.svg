@@ -1,15 +1,1 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="443 -28 1795 1506">
-  <defs>
-    <linearGradient id="ak-spl" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0284c7"/>
-      <stop offset="100%" stop-color="#4d7c0f"/>
-    </linearGradient>
-  </defs>
-  <polygon points="1340,120 1710,335 1710,765 1340,980 970,765 970,335" fill="#f1f5f9" stroke="url(#ak-spl)" stroke-width="16"/>
-  <g transform="translate(1090,260) scale(0.83)">
-    <path fill="#0f172a" fill-rule="evenodd" d="M 300 40 L 560 700 L 456 700 L 398 548 L 202 548 L 144 700 L 40 700 Z M 300 228 L 236 452 L 364 452 Z"/>
-    <path fill="url(#ak-spl)" d="M 164 584 L 436 584 L 462 648 L 138 648 Z"/>
-  </g>
-  <g transform="translate(620,1080) scale(1.0)"><g transform="translate(0,0)"><path fill="#0f172a" fill-rule="evenodd" d="M 0 300 L 76 0 L 124 0 L 200 300 L 150 300 L 134 232 L 66 232 L 50 300 Z M 78 186 L 122 186 L 100 84 Z"/></g><g transform="translate(235,0)"><path fill="#0f172a" fill-rule="evenodd" d="M 0 0 L 48 0 L 48 126 L 146 0 L 204 0 L 102 134 L 210 300 L 152 300 L 68 170 L 48 196 L 48 300 L 0 300 Z"/></g><g transform="translate(475,0)"><path fill="#0f172a" fill-rule="evenodd" d="M 0 300 L 76 0 L 124 0 L 200 300 L 150 300 L 134 232 L 66 232 L 50 300 Z M 78 186 L 122 186 L 100 84 Z"/></g><g transform="translate(710,0)"><path fill="#0f172a" fill-rule="evenodd" d="M 0 300 L 0 0 L 52 0 L 110 156 L 168 0 L 220 0 L 220 300 L 174 300 L 174 106 L 126 230 L 94 230 L 46 106 L 46 300 Z"/></g><g transform="translate(968,0)"><path fill="#0f172a" fill-rule="evenodd" d="M 0 0 L 48 0 L 48 126 L 146 0 L 204 0 L 102 134 L 210 300 L 152 300 L 68 170 L 48 196 L 48 300 L 0 300 Z"/></g><g transform="translate(1208,0)"><path fill="#0f172a" fill-rule="evenodd" d="M 0 0 L 126 0 L 176 42 L 198 102 L 198 198 L 176 258 L 126 300 L 0 300 Z M 48 46 L 48 254 L 114 254 L 140 230 L 150 188 L 150 112 L 140 70 L 114 46 Z"/></g></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1795 1506" width="1795" height="1506"><path transform="translate(378 70) scale(10)" fill="#d01b33" d="M12 85 48 15H64L29 85ZM66 29 92 85H74L57 49ZM48 66H61L69 82H40Z"/><path transform="translate(205 1060) scale(4)" fill="#131621" fill-rule="evenodd" d="M0 50 21 0H34L55 50H41L28 16 14 50ZM22 48 27 35H34L39 48ZM61 0H74V20L93 0H110L86 24 111 50H93L74 30V50H61ZM110 50 131 0H144L165 50H151L138 16 124 50ZM132 48 137 35H144L149 48ZM171 50V0H185L200 24 215 0H229V50H216V21L200 45 184 21V50ZM239 0H252V20L271 0H288L264 24 289 50H271L252 30V50H239ZM294 0H319Q346 0 346 25T319 50H294ZM307 12V38H319Q333 38 333 25T319 12Z"/></svg>

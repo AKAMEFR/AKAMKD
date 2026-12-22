@@ -1244,10 +1244,10 @@ impl App {
         self.state.borrow_mut().shaders.reset(&app, false);
         let (shown, job, name) = match activity {
             Activity::Idle => (Shown::Idle, "", app.get_output_name().to_string()),
-            Activity::Playing => (Shown::Playing, "Starting…", "pengvin run".to_owned()),
-            Activity::SettingUp(step) => (Shown::SettingUp, "Installing…", format!("pengvin setup {}", step.name())),
-            Activity::Updating => (Shown::Updating, "Syncing with Radicle", "pengvin update".to_owned()),
-            Activity::Benchmarking(_) => (Shown::Benchmarking, "Starting benchmark…", "pengvin benchmark".to_owned()),
+            Activity::Playing => (Shown::Playing, "Starting…", "AKAMKD run".to_owned()),
+            Activity::SettingUp(step) => (Shown::SettingUp, "Installing…", format!("AKAMKD setup {}", step.name())),
+            Activity::Updating => (Shown::Updating, "Syncing with Radicle", "AKAMKD update".to_owned()),
+            Activity::Benchmarking(_) => (Shown::Benchmarking, "Starting benchmark…", "AKAMKD benchmark".to_owned()),
         };
         app.set_stopping(false);
         app.set_force_available(false);

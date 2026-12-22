@@ -660,19 +660,14 @@ component ProfileSwitcher inherits Pressable {
 // near-black letters on the light theme. Its size is its height.
 component Wordmark inherits Rectangle {
     in property <length> size: Ink.display-size;
-    height: self.size; width: self.size * 2166 / 577;
+    width: root.size * 3.85; height: root.size;
     preferred-width: self.width; preferred-height: self.height;
-    Image {
-        // Under the Christmas wordmark, which fades over it: crossfading both would show the page through them.
-        width: parent.width; height: parent.height; opacity: Ink.festive >= 1 ? 0 : 1;
-        source: Ink.theme == Theme.light || (Ink.fade < 1 && Ink.from-theme == Theme.light) ? @image-url("../assets/pengvin-wordmark-ink.svg") : @image-url("../assets/brand/wordmark-pengvin.svg");
-        image-fit: contain; accessible-role: AccessibleRole.none;
-    }
-    // Christmas: the I turns green.
-    if Ink.festive > 0: Image {
-        width: parent.width; height: parent.height; opacity: Ink.festive;
-        source: @image-url("../assets/brand/wordmark-pengvin-xmas.svg");
-        image-fit: contain; accessible-role: AccessibleRole.none;
+    Path {
+        width: parent.width; height: self.width * 50 / 346;
+        y: (parent.height - self.height) / 2;
+        viewbox-width: 346; viewbox-height: 50;
+        fill: Ink.text; fill-rule: evenodd;
+        commands: "M0 50 21 0H34L55 50H41L28 16 14 50ZM22 48 27 35H34L39 48ZM61 0H74V20L93 0H110L86 24 111 50H93L74 30V50H61ZM110 50 131 0H144L165 50H151L138 16 124 50ZM132 48 137 35H144L149 48ZM171 50V0H185L200 24 215 0H229V50H216V21L200 45 184 21V50ZM239 0H252V20L271 0H288L264 24 289 50H271L252 30V50H239ZM294 0H319Q346 0 346 25T319 50H294ZM307 12V38H319Q333 38 333 25T319 12Z";
     }
 }
 
@@ -1082,6 +1077,7 @@ component RailItem inherits Pressable {
     accessible-role: AccessibleRole.list-item; accessible-label: root.title; accessible-item-selected: root.selected;
     Rectangle {
         border-radius: Ink.control-radius; background: root.selected ? Ink.selected : transparent;
+        if root.selected: Rectangle { x: 0px; y: 7px; height: parent.height - 14px; width: 3px; background: Ink.accent; border-radius: 1.5px; }
         animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
         HorizontalLayout {
             padding-left: Ink.space-3; padding-right: Ink.space-3; spacing: Ink.space-3;
@@ -1332,161 +1328,54 @@ component ShaderProgress inherits ShaderCard {
 }
 
 component HomePage inherits Rectangle {
-    // The page's own fade in, for the penguin: drawn scaled, it does not take the fade of the page around it.
-    property <bool> entered;
-    property <float> enter: self.entered ? 1 : 0;
-    animate enter { duration: 280ms; easing: Motion.ease-out; enabled: Ink.motion; }
-    init => { let seen = self.enter; self.entered = true; }
-    // The opening's progress, each 0 to 1 and 1 once it is over: the sun with the penguin and palms, the horizon,
-    // and the text, the buttons and the card.
-    in property <float> sun: 1;
-    in property <float> penguin: 1;
-    in property <float> bands: 1;
     in property <float> words: 1;
     in property <float> actions: 1;
     in property <float> card: 1;
-    // The artwork's height in the scene; all of it shows, palms included, inside the right page padding.
-    // Its place is snapped to whole pixels.
     scene := Rectangle {
         width: parent.width; height: parent.height;
         clip: true;
-        // Its size stays anchored inside the bottom-right padding so the penguin shows down to its feet at every size.
-        property <length> art-height: round(min(self.height * 0.81, self.width * 0.56) / 1px) * 1px;
-        property <length> art-width: self.art-height * 1860 / 1274;
-        property <length> art-y: round((self.height - self.art-height - Ink.space-5) / 1px) * 1px;
-        property <length> art-x: round((self.width - self.art-width - Ink.space-5) / 1px) * 1px;
-        property <length> band-top: self.art-y + (625.56 - 78) / 1274 * self.art-height;
-            // The brand lockup in two layers on one viewBox, so they register exactly: the sun with the palms and its
-            // bands, then the penguin on it. The sun rises into place first in the opening.
-            Rectangle {
-                y: (1 - root.sun) * Motion.intro-rise; width: parent.width; height: parent.height;
-                Image {
-                    x: scene.art-x; y: scene.art-y; width: scene.art-width; height: scene.art-height;
-                    // The moon keeps the sun's outline, so the horizon and the wash fit either.
-                    source: App.on-unstable ? @image-url("../assets/brand/lockup-moon.svg") : @image-url("../assets/brand/lockup-sun.svg");
-                    image-fit: contain;
-                    // Under the Christmas sun, which fades over it; it leaves in the last third, as its palms show through the trees.
-                    opacity: min(1, (1 - Ink.festive) * 3);
-                    accessible-role: AccessibleRole.none;
-                }
-                // Christmas: the sun's bands alternate red and white.
-                if Ink.festive > 0: Image {
-                    x: scene.art-x; y: scene.art-y; width: scene.art-width; height: scene.art-height;
-                    source: @image-url("../assets/brand/lockup-sun-xmas.svg");
-                    image-fit: contain; opacity: Ink.festive;
-                    accessible-role: AccessibleRole.none;
-                }
-                // The sun fades towards its left under a light wash of the page colour, so it sits back behind the
-                // text while the left palm still reads against it. The wash covers only the sun's disc (in the lockup's units, viewBox 480 78 1860 1274) and ends
-                // a quarter of the way into the artwork, short of the penguin, so the page around it stays untouched.
-                Path {
-                    x: scene.art-x; y: scene.art-y; width: scene.art-width * 0.26; height: scene.art-height;
-                    viewbox-x: 480; viewbox-y: 78; viewbox-width: 1860 * 0.26; viewbox-height: 1274;
-                    clip: true;
-                    fill: @linear-gradient(90deg, Ink.page.transparentize(30%) 0%, Ink.page.transparentize(45%) 40%,
-                        Ink.page.transparentize(75%) 75%, Ink.page.transparentize(100%) 100%);
-                    commands: "M1410.14 86.32A925.3 925.3 0 0 0 1410.14 1936.92A925.3 925.3 0 0 0 1410.14 86.32Z";
-                    accessible-role: AccessibleRole.none;
-                }
+        background: @linear-gradient(112deg, Ink.page 0%, Ink.page 41%, Ink.raised 100%);
+        // Keep the decorative mark clear of the launch controls on smaller screens.
+        artwork := Rectangle {
+            width: min(parent.width * 0.48, parent.height * 0.83);
+            height: self.width;
+            x: parent.width - self.width - parent.width * 0.035;
+            y: (parent.height - self.height) * 0.43;
+            opacity: root.words;
+            for k in 5: Rectangle {
+                width: parent.width * (1 - k * 0.105);
+                height: self.width;
+                x: (parent.width - self.width) / 2;
+                y: self.x;
+                border-radius: self.width / 2;
+                border-width: 1px;
+                border-color: Ink.accent.transparentize(88% - k * 2%);
             }
-            // The horizon bands, in the lockup's units (viewBox 480 78 1860 1274): each lies level with one of the
-            // sun's own bands and runs from the page's left edge (x0 in these units) to an arc around the sun, a
-            // fixed gap wider than its radius, so a thin curved gap of page colour parts them from it. They fade in
-            // from the left, are strongest under the middle of the text and ease off a little towards the sun, so they
-            // meet the gap softly. The horizon draws out leftward from the sun in the opening.
-            Rectangle {
-                property <length> from: scene.art-x + (bands.sun-x - bands.ring - 480) / 1860 * scene.art-width;
-                x: self.from * (1 - root.bands); width: bands.width - self.x;
-                y: 0; height: parent.height;
-                clip: true;
-                bands := Path {
-                    property <float> x0: 480 - scene.art-x / scene.art-width * 1860;
-                    // The sun's circle, fitted to the lockup's outline to within two units.
-                    property <float> sun-x: 1410.14;
-                    property <float> sun-y: 1011.62;
-                    property <float> sun-r: 923.3;
-                    // The gap, a whole number of pixels, as a radius in these units.
-                    property <float> ring: self.sun-r + 5px / scene.art-width * 1860;
-                    // Where the arc lies furthest left, as a share of this shape's width.
-                    property <float> arc: (self.sun-x - self.ring - self.x0) / (1860 + 480 - self.x0);
-                    x: -parent.x; y: scene.art-y; width: scene.art-x + scene.art-width; height: scene.art-height;
-                    opacity: root.bands;
-                    viewbox-x: self.x0; viewbox-y: 78; viewbox-width: 1860 + 480 - self.x0; viewbox-height: 1274;
-                    // The colour of the sun, or of the moon's darker side.
-                    property <color> tone: App.on-unstable ? #8495b8 : #d11430;
-                    fill: @linear-gradient(90deg, self.tone.transparentize(96%) 0%, self.tone.transparentize(80%) self.arc * 45%,
-                        self.tone.transparentize(86%) self.arc * 100%, self.tone.transparentize(86%) 100%);
-                    commands: self.band(936.35, 1035.42);
-                    // A band from y1 to y2, ending on the ring's left side.
-                    pure function band(y1: float, y2: float) -> string {
-                        "M\{self.x0} \{y1}L\{self.ring-x(y1)} \{y1}A\{self.ring} \{self.ring} 0 0 0 \{self.ring-x(y2)} \{y2}L\{self.x0} \{y2}Z"
-                    }
-                    pure function ring-x(y: float) -> float {
-                        self.sun-x - sqrt(self.ring * self.ring - (y - self.sun-y) * (y - self.sun-y))
-                    }
-                    accessible-role: AccessibleRole.none;
-                }
-                // At Christmas the lines follow the sun's under its red crescent: green, white, red, green, white.
-                Path {
-                    x: bands.x; y: bands.y; width: bands.width; height: bands.height; opacity: bands.opacity;
-                    viewbox-x: bands.viewbox-x; viewbox-y: 78; viewbox-width: bands.viewbox-width; viewbox-height: 1274;
-                    property <color> tone: bands.tone.mix(#2fa35e, 1 - Ink.festive);
-                    fill: @linear-gradient(90deg, self.tone.transparentize(96%) 0%, self.tone.transparentize(80%) bands.arc * 45%,
-                        self.tone.transparentize(86%) bands.arc * 100%, self.tone.transparentize(86%) 100%);
-                    commands: bands.band(625.56, 737.55) + bands.band(1112.99, 1183.1);
-                    accessible-role: AccessibleRole.none;
-                }
-                // The white lines.
-                Path {
-                    x: bands.x; y: bands.y; width: bands.width; height: bands.height; opacity: bands.opacity;
-                    viewbox-x: bands.viewbox-x; viewbox-y: 78; viewbox-width: bands.viewbox-width; viewbox-height: 1274;
-                    property <color> tone: bands.tone.mix(#f4efe8, 1 - Ink.festive);
-                    fill: @linear-gradient(90deg, self.tone.transparentize(96%) 0%, self.tone.transparentize(80%) bands.arc * 45%,
-                        self.tone.transparentize(86%) bands.arc * 100%, self.tone.transparentize(86%) 100%);
-                    commands: bands.band(777.44, 876.51) + bands.band(1273.9, 1344);
-                    accessible-role: AccessibleRole.none;
-                }
+            Path {
+                x: parent.width * 0.09; y: self.x;
+                width: parent.width * 0.82; height: self.width;
+                viewbox-width: 104; viewbox-height: 104;
+                commands: "M12 85 48 15H64L29 85ZM66 29 92 85H74L57 49ZM48 66H61L69 82H40Z";
+                fill: @linear-gradient(145deg, Ink.accent-hover 0%, Ink.accent 68%, Ink.link 100%);
             }
-            // The sun fades up under a cover of the page colour rather than through its own opacity: the page under
-            // it is plain, so this looks the same, and its wash and the band tips fade with it.
-            if root.sun < 1: Rectangle {
-                x: scene.art-x; width: scene.art-width; y: scene.art-y; height: parent.height - self.y;
-                background: Ink.page;
-                opacity: 1 - root.sun;
-            }
-            // The penguin lands on the sun a moment later: it drops a few pixels into place, grows to full size from
-            // its feet and fades in, as one image.
-            Image {
-                x: scene.art-x; y: scene.art-y - (1 - root.penguin) * Motion.intro-penguin-rise;
-                width: scene.art-width; height: scene.art-height;
-                // Light flips the penguin: white body, dark belly.
-                source: Ink.theme == Theme.light ? @image-url("../assets/pengvin-penguin-inverse.svg") : @image-url("../assets/brand/lockup-penguin.svg");
-                image-fit: contain;
-                // Under the penguin in the hat, which fades over it: crossfading both would show the sun through him.
-                opacity: root.penguin * root.enter * (Ink.festive >= 1 ? 0 : 1);
-                transform-scale: Motion.intro-penguin-scale + (1 - Motion.intro-penguin-scale) * root.penguin;
-                transform-origin: { x: self.width * 0.5, y: self.height };
-                accessible-role: AccessibleRole.none;
-            }
-            // Christmas: the penguin in a Santa hat, in the same place.
-            if Ink.festive > 0: Image {
-                x: scene.art-x; y: scene.art-y - (1 - root.penguin) * Motion.intro-penguin-rise;
-                width: scene.art-width; height: scene.art-height;
-                source: @image-url("../assets/brand/lockup-penguin-xmas.svg");
-                image-fit: contain;
-                opacity: root.penguin * root.enter * Ink.festive;
-                transform-scale: Motion.intro-penguin-scale + (1 - Motion.intro-penguin-scale) * root.penguin;
-                transform-origin: { x: self.width * 0.5, y: self.height };
-                accessible-role: AccessibleRole.none;
-            }
-            VerticalLayout {
-                x: Ink.page-padding;
-                y: max(Ink.space-4, round((scene.band-top - self.preferred-height - Ink.space-3) / 1px) * 1px);
+        }
+        VerticalLayout {
+                x: Ink.page-padding * 1.5;
+                y: max(Ink.space-4, (scene.height - self.preferred-height) * 0.41);
                 width: min(480px, parent.width - Ink.page-padding * 2);
                 height: self.preferred-height;
                 spacing: 0px;
                 Rise { t: root.words;
-                    HorizontalLayout { alignment: start; Wordmark { accessible-role: AccessibleRole.none; } }
+                    VerticalLayout {
+                        spacing: Ink.space-2;
+                        HorizontalLayout {
+                            alignment: start; spacing: Ink.space-2;
+                            Rectangle { width: 26px; height: 2px; background: Ink.accent; }
+                            Text { text: "LAUNCHER"; color: Ink.accent; font-size: Ink.caption-size; font-weight: Ink.semibold; letter-spacing: 1.5px; }
+                        }
+                        HorizontalLayout { alignment: start; Wordmark { size: 96px; accessible-role: AccessibleRole.none; } }
+                        Text { text: Locale.t("Profile") + "   /   " + App.profile; color: Ink.muted; font-size: Ink.body-size; overflow: elide; }
+                    }
                 }
                 Rectangle { height: Ink.space-5; }
                 if App.preparing && App.activity == Activity.playing: ShaderProgress { controls: true; }
@@ -1512,8 +1401,8 @@ component HomePage inherits Rectangle {
                                     height: stats-inner.preferred-height;
                                     background: @linear-gradient(180deg, Ink.control.transparentize(28%) 0%, Ink.raised.transparentize(38%) 100%);
                                     border-radius: Ink.control-radius + 2px;
-                                    drop-shadow-blur: 24px;
-                                    drop-shadow-offset-y: 8px;
+                                    drop-shadow-blur: 8px;
+                                    drop-shadow-offset-y: 3px;
                                     drop-shadow-color: #00000060;
                                     stats-inner := HorizontalLayout {
                                         padding: 4px;
@@ -1648,7 +1537,7 @@ component HomePage inherits Rectangle {
                                 Rectangle {
                                     y: Ink.space-2; height: last-card.preferred-height;
                                     background: Ink.raised; border-radius: Ink.control-radius + 2px;
-                                    drop-shadow-blur: 24px; drop-shadow-offset-y: 8px; drop-shadow-color: #00000060;
+                                    drop-shadow-blur: 8px; drop-shadow-offset-y: 3px; drop-shadow-color: #00000060;
                                     last-card := HorizontalLayout {
                                         padding: Ink.space-3; padding-left: Ink.space-4; padding-right: Ink.space-4;
                                         spacing: Ink.space-3;
@@ -2704,7 +2593,7 @@ component ChecksModal inherits Modal {
 
 component SetupModal inherits Modal {
     property <bool> show-log;
-    property <bool> has-log: App.output-name.starts-with("pengvin setup") && App.output != "";
+    property <bool> has-log: App.output-name.starts-with("AKAMKD setup") && App.output != "";
     TouchArea { clicked => { root.leave(); } }
     FocusScope {
         init => { self.focus(); }
@@ -3152,7 +3041,7 @@ component PreviousBuilds inherits Card {
 
 component UpdatesPage inherits Rectangle {
     property <bool> busy: App.activity == Activity.updating;
-    property <bool> has-log: App.output-name == "pengvin update" && App.output != "";
+    property <bool> has-log: App.output-name == "AKAMKD update" && App.output != "";
     property <bool> hide-log;
     property <bool> show-log: root.has-log && !root.hide-log;
     property <string> error: App.update-error != "" ? App.update-error : App.check-error;
@@ -3667,9 +3556,9 @@ component BenchmarkPage inherits Rectangle {
         // The page's name and its actions, as on Mods.
         HorizontalLayout { height: Ink.control-height; spacing: Ink.space-3;
             PageTitle { text: "Benchmarks"; vertical-alignment: center; }
-            if App.benchmark-runs.length > 0 && (root.width >= 1180px || App.output-name != "pengvin benchmark"): Text { text: App.benchmark-runs.length + (App.benchmark-runs.length == 1 ? " run" : " runs"); color: Ink.muted; font-size: Ink.body-size; vertical-alignment: center; }
+            if App.benchmark-runs.length > 0 && (root.width >= 1180px || App.output-name != "AKAMKD benchmark"): Text { text: App.benchmark-runs.length + (App.benchmark-runs.length == 1 ? " run" : " runs"); color: Ink.muted; font-size: Ink.body-size; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
-            if App.output != "" && App.output-name == "pengvin benchmark": Action { kind: ActionKind.quiet; icon: "terminal"; label: root.show-log ? "Hide log" : "Show log"; activate => { root.show-log = !root.show-log; } }
+            if App.output != "" && App.output-name == "AKAMKD benchmark": Action { kind: ActionKind.quiet; icon: "terminal"; label: root.show-log ? "Hide log" : "Show log"; activate => { root.show-log = !root.show-log; } }
             Action { label: "Open folder"; icon: "folder"; enabled: App.benchmark-folder != ""; activate => { App.open(App.benchmark-folder); } }
             if !App.benchmarking: Segmented {
                 width: 278px; label: "Benchmark mode"; model: ["Performance", "Frame replay"]; current: App.frame-options ? 1 : 0; enabled: App.free;
@@ -3721,7 +3610,7 @@ component BenchmarkPage inherits Rectangle {
                 }
             }
         }
-        if root.show-log && App.output != "" && App.output-name == "pengvin benchmark": LogPane { height: 180px; name: "Benchmark log"; text: App.output; source: App.output-source; }
+        if root.show-log && App.output != "" && App.output-name == "AKAMKD benchmark": LogPane { height: 180px; name: "Benchmark log"; text: App.output; source: App.output-source; }
     }
 }
 
@@ -4419,11 +4308,7 @@ export component AppWindow inherits FramedWindow {
     title: "AKAMKD Launcher";
     preferred-width: 1360px; preferred-height: 860px;
     min-width: 1100px; min-height: 700px;
-    // The opening, started by Rust once the first frame shows. On Home it plays in place: the sun with the penguin
-    // and palms rises into place, the horizon draws out leftward from it, then the top bar, text and buttons fade up
-    // one after another, and the card last, once the horizon is drawn. On any other page the launcher just fades in. A
-    // click or a key ends it at once, and the click still reaches what it lands on; it never plays again and nothing
-    // moves afterwards.
+    // The transition can be skipped on the first input.
     public function play-intro() { root.intro-started = true; intro-keys.focus(); }
     public function skip-intro() { root.intro-done = true; }
     out property <bool> intro-over: root.intro-done || (root.intro-home ? root.card-run >= 1 : root.shell-run >= 1);
@@ -4432,12 +4317,6 @@ export component AppWindow inherits FramedWindow {
     // Whether the opening began on Home, fixed when it starts.
     property <bool> intro-home: true;
     changed intro-started => { root.intro-home = App.page == Page.home; }
-    property <float> sun-run: root.intro-started ? 1 : 0;
-    animate sun-run { duration: Motion.intro-sun; easing: Motion.ease-intro; enabled: Ink.motion; }
-    property <float> penguin-run: root.intro-started ? 1 : 0;
-    animate penguin-run { delay: Motion.intro-penguin-at; duration: Motion.intro-penguin; easing: Motion.ease-intro; enabled: Ink.motion; }
-    property <float> bands-run: root.intro-started ? 1 : 0;
-    animate bands-run { delay: Motion.intro-bands-at; duration: Motion.intro-bands; easing: Motion.ease-intro; enabled: Ink.motion; }
     property <float> bar-run: root.intro-started ? 1 : 0;
     animate bar-run { delay: Motion.intro-ui-at; duration: Motion.intro-bar; easing: Motion.ease-intro; enabled: Ink.motion; }
     property <float> words-run: root.intro-started ? 1 : 0;
@@ -4510,7 +4389,7 @@ export component AppWindow inherits FramedWindow {
             opacity: Nav.leaving ? 0 : 1;
             animate opacity { duration: 220ms; easing: Motion.ease-out; enabled: Ink.motion; }
             if App.page == Page.home: PageIn { HomePage {
-                sun: Motion.intro-from + (1 - Motion.intro-from) * root.part(root.sun-run); penguin: root.part(root.penguin-run); bands: root.part(root.bands-run); words: root.part(root.words-run);
+                words: root.part(root.words-run);
                 actions: root.part(root.actions-run); card: root.part(root.card-run);
             } }
             if App.page == Page.mods: PageIn { ModsPage {

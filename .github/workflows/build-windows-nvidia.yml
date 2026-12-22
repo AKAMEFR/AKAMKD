@@ -61,6 +61,16 @@ jobs:
           if ((Get-Item -LiteralPath "$out/AKAMKD.exe").Length -eq 0) {
             throw "Empty AKAMKD.exe"
           }
+          Push-Location $out
+          try {
+            $version = & .\AKAMKD.exe --version
+            if ($LASTEXITCODE -ne 0 -or "$version" -notmatch '^akamkd\s+\d') {
+              throw "AKAMKD version check failed (exit $LASTEXITCODE)"
+            }
+            Write-Host $version
+          } finally {
+            Pop-Location
+          }
 
       - name: Upload Windows artifact for community testing
         uses: actions/upload-artifact@v4

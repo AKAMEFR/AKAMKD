@@ -110,7 +110,7 @@ fn inspect(file: File, path: &Path) -> Result<(&'static str, Metadata)> {
         }
         let label = match api {
             Some(at) => APIS[at].1,
-            None if legacy => bail!("Built for an old AKAMKD/PengVIn and will not load."),
+            None if legacy => bail!("Built for an old AKAMKD and will not load."),
             None => bail!("Not a mod the title can load."),
         };
         let meta = pe.section_by_name(".pengvin.mod")
@@ -135,7 +135,7 @@ fn inspect(file: File, path: &Path) -> Result<(&'static str, Metadata)> {
     }
     let label = match api {
         Some(at) => APIS[at].1,
-        None if legacy => bail!("Built for an old AKAMKD/PengVIn and will not load."),
+        None if legacy => bail!("Built for an old AKAMKD and will not load."),
         None => bail!("Not a mod the title can load."),
     };
     let meta = elf.section_by_name(".pengvin.mod")

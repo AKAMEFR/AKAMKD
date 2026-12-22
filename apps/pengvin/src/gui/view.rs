@@ -348,7 +348,7 @@ fn entries(resolved: &Resolved, mut entries: Vec<Entry>, connectors: &[pengvin_l
                 entry.help = match display.upscaler {
                     Upscaler::Off => "Requires upscaling.",
                     Upscaler::Title if display.render_scale.is_some() => "Overridden by render scale.",
-                    Upscaler::Title if !resolved.settings.title.menu => "Requires the PengVIn page in the pause menu (General).",
+                    Upscaler::Title if !resolved.settings.title.menu => "Requires the AKAMKD page in the pause menu (General).",
                     _ => "",
                 };
             }
@@ -597,7 +597,7 @@ pub fn checks(snapshot: &Snapshot) -> Vec<CheckItem> {
                 ("Vulkan driver", "Patched RADV not installed.".to_owned(), CheckAction::Setup)
             }
             Failure::Driver(_) => ("Vulkan driver", readable(problem.message(), &home), CheckAction::None),
-            _ => ("PengVIn", readable(problem.message(), &home), CheckAction::None),
+            _ => ("AKAMKD", readable(problem.message(), &home), CheckAction::None),
         };
         check(title, detail, Mark::Problem, action)
     }).collect();
@@ -1354,17 +1354,17 @@ mod tests {
             progress: 0.0,
         };
         let failure = Failure::Packages(Box::new(crate::run::failure::MissingPackages {
-            message: "mesa: install first: c++\n  Run PengVIn in a Distrobox (install.sh sets one up).".into(),
+            message: "mesa: install first: c++\n  Run AKAMKD in a Distrobox (install.sh sets one up).".into(),
             names: "c++, ninja".into(),
             command: None,
-            note: Some("Run PengVIn in a Distrobox (install.sh sets one up).".into()),
+            note: Some("Run AKAMKD in a Distrobox (install.sh sets one up).".into()),
         }));
         setup_failure(&mut step, &failure);
         assert_eq!(step.state, StepState::Failed);
         assert_eq!(step.install_command.as_str(), "");
         assert_eq!(
             step.meta.as_str(),
-            "Missing: c++, ninja\nRun PengVIn in a Distrobox (install.sh sets one up)."
+            "Missing: c++, ninja\nRun AKAMKD in a Distrobox (install.sh sets one up)."
         );
     }
 }
