@@ -41,11 +41,11 @@ export global Ink {
     in-out property <bool> controller-active;
     // Set by Rust from the saved preference.
     in-out property <Theme> theme: Theme.original;
-    out property <InkColours> original: { page: #0d0e15, raised: #191a24, selected: #382328, well: #090a10, control: #22232f, control-hover: #303241, text: #fbf8f4, muted: #b9bac9, disabled: #87889b, line: #393a4b, line-soft: #282937, accent: #ff7159, accent-hover: #ffab77, on-accent: #200d0a, link: #ff947e, ok: #60d6af, warn: #ffc568, warn-text: #ffd495, focus: #ff9678, hover-wash: #ffffff };
-    out property <InkColours> light: { page: #f5f4f1, raised: #ffffff, selected: #ffe1d9, well: #edeae5, control: #e9e6e3, control-hover: #dedbd7, text: #201c25, muted: #565566, disabled: #757385, line: #cbc8ce, line-soft: #dddbe0, accent: #b33324, accent-hover: #93251b, on-accent: #ffffff, link: #953729, ok: #146b50, warn: #a45800, warn-text: #7c4703, focus: #a92c21, hover-wash: #000000 };
+    out property <InkColours> original: { page: #0d101b, raised: #171c2a, selected: #393124, well: #0a0d16, control: #242b3d, control-hover: #30394f, text: #f6f7ff, muted: #acb6cb, disabled: #828fa8, line: #374155, line-soft: #293247, accent: #ffbd51, accent-hover: #ffd487, on-accent: #21160b, link: #ffcb75, ok: #64e1bd, warn: #ff9878, warn-text: #ffb79b, focus: #ffe3a2, hover-wash: #ffffff };
+    out property <InkColours> light: { page: #f5f4f0, raised: #ffffff, selected: #ffebc8, well: #edeae4, control: #eae8e2, control-hover: #e0ddd3, text: #1c2231, muted: #535c70, disabled: #727b8b, line: #c8c9cd, line-soft: #e0deda, accent: #964408, accent-hover: #783204, on-accent: #ffffff, link: #92420a, ok: #08735d, warn: #a03c23, warn-text: #9e341c, focus: #a2540e, hover-wash: #000000 };
     // A calm red, with green taking the accent's place.
     out property <InkColours> christmas: { page: #17121d, raised: #281e30, selected: #442839, well: #110e16, control: #36263a, control-hover: #483048, text: #fff6ed, muted: #d5bfd3, disabled: #9f859e, line: #59405b, line-soft: #382941, accent: #ffa86c, accent-hover: #ffceb2, on-accent: #281123, link: #ff8787, ok: #70dbba, warn: #f6c560, warn-text: #ffe2a8, focus: #ffbd79, hover-wash: #ffffff };
-    out property <InkColours> dark: { page: #05070a, raised: #10151b, selected: #153135, well: #030407, control: #192029, control-hover: #24313a, text: #f3fafc, muted: #a8bbc2, disabled: #809097, line: #32424b, line-soft: #1c2931, accent: #53e2c7, accent-hover: #98ffe7, on-accent: #05231f, link: #71bdfa, ok: #62e19b, warn: #ffb75c, warn-text: #ffd18a, focus: #98ffe7, hover-wash: #ffffff };
+    out property <InkColours> dark: { page: #04060e, raised: #101523, selected: #132f44, well: #02030a, control: #192335, control-hover: #253348, text: #f0f7ff, muted: #a6bacc, disabled: #7e92a9, line: #31425b, line-soft: #1c2a3e, accent: #74ddff, accent-hover: #adefff, on-accent: #06182c, link: #93e1ff, ok: #61e8cb, warn: #ffa382, warn-text: #ffc3a2, focus: #9deaef, hover-wash: #ffffff };
     public pure function colours-of(which: Theme) -> InkColours {
         return which == Theme.light ? root.light : which == Theme.dark ? root.dark : which == Theme.christmas ? root.christmas : root.original;
     }
@@ -107,7 +107,7 @@ export global Ink {
     out property <length> space-7: 40px;
     out property <length> space-8: 48px;
     out property <length> page-padding: 40px;
-    out property <length> card-padding: 32px;
+    out property <length> card-padding: 24px;
     out property <length> row-height: 56px;
     out property <length> row-height-help: 64px;
     out property <length> control-height: 44px;
@@ -120,11 +120,11 @@ export global Ink {
     out property <length> pill-height: 36px;
     out property <length> icon-size: 16px;
     out property <length> icon-size-large: 20px;
-    out property <length> control-radius: 6px;
+    out property <length> control-radius: 8px;
     // Tiles that have no picture of their own, such as a mod without an icon: mid tones that read
     // in every theme. Rust picks one by index (gui/mods/icon.rs, TINTS).
     out property <[color]> tints: [#00c8ff, #76b900, #3b82f6, #a855f7, #06b6d4, #10b981];
-    out property <length> card-radius: 10px;
+    out property <length> card-radius: 14px;
     // Off for offscreen captures, so every frame shows a settled state.
     in-out property <bool> motion: true;
     // The window's corners: round while it floats, square when it fills the screen. The window sets it.
@@ -208,7 +208,10 @@ export component Glyph inherits Path {
     stroke: root.colour; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
     // Play and Stop read as solid shapes, as on media controls.
     fill: root.name == "play" || root.name == "stop" ? root.colour : transparent;
-    commands: root.name == "arrow-left" ? "M 19 12 L 5 12 M 12 19 L 5 12 L 12 5"
+    commands: root.name == "home" ? "M3 11 12 3 21 11V21H15V14H9V21H3Z"
+        : root.name == "clock" ? "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14"
+        : root.name == "trophy" ? "M6 3H18V9A6 6 0 0 1 6 9ZM6 5H2V7Q2 12 7 12M18 5H22V7Q22 12 17 12M12 15V21M7 21H17"
+        : root.name == "arrow-left" ? "M 19 12 L 5 12 M 12 19 L 5 12 L 12 5"
         : root.name == "arrow-right" ? "M 5 12 L 19 12 M 12 5 L 19 12 L 12 19"
         : root.name == "arrow-up-right" ? "M 7 7 H 17 V 17 M 7 17 L 17 7"
         : root.name == "play" ? "M 7 4 L 20 12 L 7 20 Z"
@@ -464,6 +467,7 @@ export component ListView inherits ScrollView {
 }
 
 export component Card inherits Rectangle {
+    border-width: 1px; border-color: Ink.line-soft;
     background: Ink.raised;
     border-radius: Ink.card-radius;
     @children

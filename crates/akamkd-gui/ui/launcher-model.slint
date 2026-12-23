@@ -1,0 +1,407 @@
+// The Rust-facing data contract and navigation requests live independently of page layout.
+import { Theme } from "kit.slint";
+import { Mods } from "mods.slint";
+import { Replay } from "replay.slint";
+import { ShaderTotals } from "shaders.slint";
+import { RunStat, RunFact, RunScene, FrameBand } from "details.slint";
+
+export enum Page { home, mods, profiles, settings, logs, setup, updates, benchmark, details, bindings, captures, experiments, privacy, reports, photos }
+export enum Activity { idle, playing, setting-up, updating, benchmarking }
+export enum ControllerFamily { disconnected, xbox, play-station, nintendo }
+export global Nav {
+    in property <ControllerFamily> controller-family;
+    in-out property <int> cancel;
+    // The width of the sidebar beside Settings and the launcher's own pages: the controller starts on the page beside it.
+    out property <length> sidebar-width: 272px;
+    // Where a tab switch lands, and whether the page is fading out before it.
+    in-out property <Page> target;
+    in-out property <bool> leaving;
+    // Goes to a page through the same fade as the header's tabs: the window acts on each request.
+    in-out property <int> requests;
+    in-out property <Page> asked;
+    public function go(page: Page) { root.asked = page; root.requests += 1; }
+    out property <string> left-shoulder: root.controller-family == ControllerFamily.play-station ? "L1" : root.controller-family == ControllerFamily.nintendo ? "L" : "LB";
+    out property <string> right-shoulder: root.controller-family == ControllerFamily.play-station ? "R1" : root.controller-family == ControllerFamily.nintendo ? "R" : "RB";
+}
+export struct PreviousBuild { id: string, short: string, date: string, subject: string }
+export enum UpdateStage { sync, verify, build, install }
+export struct UpdateProgress { stage: UpdateStage, detail: string, count: string, target: string }
+export enum Mark { ok, problem, note }
+export enum CheckAction { none, choose-game, setup, settings, bindings, lanes }
+export enum StepState { done, needed, optional, skipped, running, failed }
+export enum Component { mesa, fsr4, fsr-mfg, ray-regeneration, dlss, dlssg, xess, xefg, apex-nr, dlssnr }
+export enum SettingKind { toggle, choice, text, path, bindings, slider }
+
+export struct ProfileItem { name: string, colour: color, active: bool, overrides: int }
+// One of the things a check row sums up, shown when the row is opened.
+export struct CheckPart { title: string, detail: string, mark: Mark }
+export struct CheckItem { title: string, detail: string, mark: Mark, action: CheckAction, parts: [CheckPart], command: string }
+export struct StepItem { component: Component, title: string, state: StepState, meta: string, install-command: string, progress: float }
+export struct SettingItem { key: string, section: string, section-note: string, title: string, help: string, problem: string, kind: SettingKind, on: bool, number: float, low: float, high: float, step: float, text: string, placeholder: string, choices: [string], chosen: int, shown: string, open: bool, here: bool, resettable: bool, unavailable: bool, warn: bool }
+export struct Place { label: string, icon: string, shown: string, path: string }
+// A row of the export and import picker: a group's heading (`some` when only part of it is on), or one setting of an
+// open group.
+export struct TransferItem { group: string, key: string, title: string, detail: string, heading: bool, on: bool, some: bool, open: bool }
+export struct Override { key: string, title: string, value: string }
+export struct LogItem { name: string, path: string, when: string, live: bool }
+// A photo the title's photo mode saved: its picture small, empty until it is read.
+// `own` for a file photo mode saved, which the launcher may delete; the phone camera's photos are the title's.
+export struct PhotoItem { path: string, when: string, thumb: image, own: bool }
+export struct BenchmarkSummary { shown: bool, fps: string, low: string, when: string, setup: string, best: string, best-when: string }
+export struct BenchmarkRunItem { id: string, name: string, when: string, preset: string, output: string, fps: string, low: string, delta: string, baseline: string, problem: string, instrumented: bool, replay: bool }
+
+
+// One label of the Controls drawing and the button it points at, in drawing units. Align: 0 left, 1 centre, 2 right.
+export struct Callout { label: string, x: float, y: float, align: int, dot-x: float, dot-y: float }
+export struct ControlsLayout { width: float, height: float, glyph-x: float, glyph-y: float, glyph-width: float, glyph-height: float, lines: string, callouts: [Callout] }
+// A key of the Controls keyboard, in drawing units. Name is what the bindings file calls it, empty when it takes no
+// actions; chosen holds the rebind card's picks, as places in key-actions.
+export struct KeyCap { id: string, name: string, x: float, y: float, width: float, height: float, count: int, summary: string, chosen: [int], more: int }
+export struct BindingRow { index: int, action: string, context: string, key: string, choice: int }
+export struct AchievementItem { id: string, name: string, description: string, gamerscore: int, unlocked: bool, unlocked-at: string, progress: int, hidden: bool, revealed: bool, has-icon: bool, icon: image }
+
+export global App {
+    // How many of the groups are the title's own; the rest are developer settings.
+    in property <int> title-groups;
+    in property <[BindingRow]> binding-rows;
+    // The Controls section, kept out of sight until rebinding comes with it.
+    in property <bool> controls-ready;
+    in property <[ControlsLayout]> controls;
+    in-out property <int> controls-device;
+    in property <[KeyCap]> key-caps;
+    // Every action a key can take, after "None".
+    in property <[string]> key-actions;
+    // Gives a key, by name, the actions at these places in key-actions.
+    callback bind-key(string, [int]);
+    in property <[string]> keys;
+    in property <bool> bindings-dirty;
+    callback edit-bindings();
+    callback search-bindings(string);
+    callback rebind(int, int);
+    callback capture-binding(int, string);
+    callback save-bindings();
+    callback discard-bindings();
+    in-out property <Page> page;
+    out property <int> main-tab: root.page == Page.experiments ? 0 : root.page == Page.mods ? 3 : root.page == Page.benchmark || root.page == Page.details ? 4 : root.page == Page.home || root.page == Page.photos ? 2 : 1;
+    in property <Activity> activity;
+    in property <bool> switching-profile;
+    out property <bool> free: root.activity == Activity.idle && !Replay.busy && !root.switching-profile && !Mods.assets-busy && !Mods.build-busy && !root.cleaning;
+    // What earlier builds and old run logs take on disk, as "18.1 GB"; "" when there is nothing to remove.
+    in property <string> space-builds;
+    in property <string> space-logs;
+    in property <string> space-error;
+    in property <bool> space-measuring;
+    // A cleanup waiting for the player: what it removes, and the exact commands it runs on Remove.
+    in property <bool> cleanup-open;
+    in property <string> cleanup-title;
+    in property <string> cleanup-detail;
+    in property <string> cleanup-commands;
+    in property <string> cleanup-error;
+    in property <bool> cleaning;
+    // 0: earlier builds, 1: old run logs.
+    callback review-cleanup(int);
+    callback confirm-cleanup();
+    callback cancel-cleanup();
+    in property <[ProfileItem]> profiles;
+    in property <string> profile;
+    in property <bool> default-profile: true;
+    in property <string> config-shown;
+    in property <string> config-path;
+    // Whether config.toml is there yet; a first launch runs on the defaults without it.
+    in property <bool> config-exists;
+    in property <string> config-error;
+    in property <string> repair-key;
+    callback repair-config();
+    in-out property <string> success;
+    changed message => { if root.message != "" { root.success = ""; } }
+    in property <bool> ready;
+    in property <Mark> checks-mark;
+    in property <string> headline;
+    /// What is wrong with the graphics card and how to fix it, shown above every page; empty when nothing is.
+    in property <string> card-warning;
+    in property <string> card-fix;
+    // The card's link as AKAMKD read it, why it is narrow, and whether it still carries enough for the title.
+    in property <string> card-link;
+    in property <string> card-cause;
+    in property <bool> card-plenty;
+    in property <string> caption;
+    in property <[CheckItem]> checks;
+    in-out property <bool> checks-open;
+    in-out property <bool> lanes-open;
+    in-out property <bool> update-open;
+    // The first run, held in AKAMKD until Finish: the title folder, saves to bring, and the graphics Quick settings
+    // holds.
+    in-out property <bool> welcome-open;
+    in-out property <int> welcome-step;
+    in property <string> welcome-game;
+    in property <string> welcome-game-note;
+    in property <bool> welcome-game-ok;
+    in property <[string]> welcome-saves;
+    in property <int> welcome-gpu;
+    in property <int> welcome-monitor;
+    in property <[string]> welcome-resolutions;
+    in property <int> welcome-resolution;
+    in property <int> welcome-console: 1;
+    callback welcome-pick-game();
+    callback welcome-add-saves();
+    callback welcome-remove-saves(int);
+    callback welcome-pick-gpu(int);
+    callback welcome-pick-monitor(int);
+    callback welcome-pick-resolution(int);
+    callback welcome-pick-console(int);
+    callback welcome-finish();
+    in-out property <bool> setup-open;
+    // The warning shown before Load ray tracing is turned off.
+    in-out property <bool> rt-warning-open;
+    in property <string> fluxer-url: "https://fluxer.gg/eP3RLDyP";
+    in-out property <bool> fluxer-open;
+    callback open-checks();
+    callback open-setup();
+    callback open-fluxer();
+    callback dismiss-card-warning();
+    callback hide-card-warning();
+    in property <string> last-title;
+    in property <string> last-detail;
+    in property <bool> last-bad;
+    in property <bool> has-last;
+    // The profile's time played and when it last ran, as Steam shows them.
+    in property <string> play-time;
+    in property <string> last-played;
+    in property <string> achievements-count;
+    in property <string> achievements-detail;
+    in property <float> achievements-ratio;
+    in property <bool> achievements-populated;
+    in-out property <bool> achievements-open;
+    in-out property <bool> achievements-edit;
+    in-out property <bool> achievements-reset-confirm;
+    in-out property <int> achievements-reset-seconds: 3;
+    in-out property <bool> achievements-populate-open;
+    in-out property <string> achievements-api-key;
+    in-out property <bool> achievements-syncing;
+    in-out property <string> achievements-sync-error;
+    in-out property <int> achievements-filter;
+    in property <[AchievementItem]> unlocked-achievements;
+    in property <[AchievementItem]> locked-achievements;
+    in property <[AchievementItem]> hidden-achievements;
+    in property <bool> has-platinum;
+    in property <AchievementItem> platinum-achievement;
+    callback open-achievements();
+    callback close-achievements();
+    callback toggle-achievements-edit();
+    callback toggle-achievement(string);
+    callback reveal-achievement(string);
+    callback set-achievements-filter(int);
+    callback ask-reset-achievements();
+    callback cancel-reset-achievements();
+    callback confirm-reset-achievements();
+    callback open-populate-achievements();
+    callback cancel-populate-achievements();
+    callback submit-populate-achievements(string);
+    in property <[Place]> places;
+    in property <[Override]> overrides;
+    in property <[StepItem]> steps;
+    // How many of `steps` are installed and current.
+    in property <int> steps-installed;
+    // What a job printed, a line per text line.
+    in property <string> output;
+    // Changes when output starts over for a new job, rather than growing.
+    in property <int> output-source;
+    in property <string> output-name;
+    in property <string> job;
+    in property <float> job-progress;
+    in property <string> shader-stage;
+    in property <string> shader-count;
+    in property <ShaderTotals> shader-totals;
+    in property <string> shader-time;
+    in property <string> shader-percent;
+    out property <bool> preparing: root.shader-stage != "";
+    in property <string> installed;
+    // The installed build came from the unstable channel: the home page shows a moon in place of the sun.
+    in property <bool> on-unstable;
+    in property <string> running;
+    in property <bool> restart-offered;
+    in property <bool> has-install;
+    in property <bool> stopping;
+    in property <bool> force-available;
+    in property <string> update-message;
+    in property <bool> notify-updates;
+    in property <bool> unstable-updates;
+    in property <string> update-offer;
+    in property <string> update-notes;
+    in-out property <string> dismissed-update;
+    out property <bool> announce-update: root.update-offer != "" && root.update-offer != root.dismissed-update;
+    in property <[PreviousBuild]> previous-builds;
+    in property <UpdateProgress> update-progress;
+    in property <string> update-elapsed;
+    in property <string> update-error;
+    in property <string> check-error;
+    in property <bool> checking;
+    in property <bool> up-to-date;
+    in-out property <string> message;
+    // A change that replaces others waits under this question for Apply or Cancel.
+    in property <string> confirm;
+    in property <string> confirm-action;
+    callback accept-confirm();
+    callback cancel-confirm();
+    in property <[string]> groups;
+    in property <string> group;
+    // What Settings shows: 0 a group of settings (or a search), 1 Appearance, 2 Import and export.
+    in-out property <int> settings-section;
+    // Incremented on settings write error so SettingRow clears its flipped/pick state.
+    in-out property <int> settings-reset: 0;
+    // Where `group` sits in `groups`, -1 when it is not there.
+    in property <int> group-index: -1;
+    in property <[SettingItem]> settings;
+    in property <string> settings-place;
+    in property <bool> show-diagnostics;
+    // The Settings search; while it holds a word, `settings` holds the matching rows of every group shown.
+    in-out property <string> settings-query;
+    // Whether the query holds a word, as Rust reads it: spaces alone are no search.
+    in property <bool> settings-searching;
+    in property <[LogItem]> logs;
+    in property <string> logs-folder;
+    in property <bool> reading-history;
+    in property <[BenchmarkRunItem]> benchmark-runs;
+    in property <BenchmarkSummary> benchmark-summary;
+    in property <string> benchmark-folder;
+    in property <string> benchmark-status;
+    out property <bool> benchmarking: root.activity == Activity.benchmarking;
+    in property <string> benchmark-detail-id;
+    in property <string> benchmark-detail-meta;
+    in property <string> benchmark-detail-name;
+    in property <string> benchmark-detail-error;
+    in property <[RunStat]> benchmark-detail-fps;
+    in property <[RunScene]> benchmark-detail-scenes;
+    in property <[RunFact]> benchmark-detail-frames;
+    in property <[RunFact]> benchmark-detail-work;
+    in-out property <bool> frame-options;
+    in property <[FrameBand]> benchmark-detail-bands;
+    in property <string> benchmark-detail-graph-note;
+    in property <string> benchmark-detail-graph-max;
+    in property <string> benchmark-detail-peak;
+    in property <[RunFact]> benchmark-detail-system;
+    in property <[RunFact]> benchmark-detail-settings;
+    in property <bool> performance-history;
+    in property <[LogItem]> captures;
+    in property <string> capture-path;
+    in property <string> capture-title;
+    in property <string> capture-evidence;
+    in property <string> capture-confidence;
+    in property <[RunStat]> capture-stats;
+    in property <[RunFact]> capture-facts;
+    in property <[RunFact]> capture-settings;
+    in property <[FrameBand]> capture-bands;
+    in property <string> capture-duration;
+    in property <float> capture-trigger;
+    in property <string> capture-max;
+    in property <string> capture-peak;
+    callback open-capture(string);
+    callback export-capture();
+    in property <string> photo-count;
+    in property <[PhotoItem]> photos;
+    // Whether any of them is a file in the photos folder.
+    in property <bool> photo-files;
+    // The photo shown large, by its place in the list; none below zero. Its full picture follows once it is read.
+    in property <int> photo-zoomed: -1;
+    in property <image> photo-full;
+    in property <bool> photo-failed;
+    in property <bool> photo-saving;
+    callback show-photo(int);
+    callback save-photo(int);
+    callback delete-photo(int);
+    callback open-photos();
+    in property <string> log-text;
+    in property <string> log-status;
+    // Changes when log-text comes from another log, search or level, rather than from the same one growing.
+    in property <int> log-source;
+    in property <LogItem> log;
+    in property <[string]> log-levels;
+    in property <int> log-level;
+    in-out property <string> log-query;
+    in-out property <string> new-profile-name;
+    // A new profile keeps its saves (and the in-game settings beside them) apart unless this is turned off.
+    in-out property <bool> new-profile-own-saves: true;
+    // The setting a Profiles pencil opened, picked out on Settings.
+    in property <string> focus-key;
+    callback navigate(Page);
+    callback select-profile(int);
+    // The cards Play can run on, best first, and the one it will use: the last one played on, else the best.
+    in property <[string]> gpus;
+    in property <int> gpu;
+    callback select-gpu(int);
+    // Monitors for output display selection ("Automatic" first) and target console mode (0 = Series S, 1 = Series X).
+    in property <[string]> monitors: ["Automatic"];
+    in property <int> monitor;
+    in property <int> console-mode: 1;
+    callback select-monitor(int);
+    callback select-console(int);
+    callback create-profile(string);
+    callback play();
+    callback benchmark();
+    callback record-frames(bool);
+    callback export-benchmark(string);
+    callback open-benchmark(string);
+    callback rename-benchmark(string, string);
+    callback back-to-benchmark();
+    callback stop();
+    callback force-stop();
+    callback setup(Component);
+    callback update();
+    callback restore-build(int);
+    callback check-updates();
+    callback remove-shortcut();
+    callback add-shortcut();
+    in property <bool> has-shortcut;
+    callback restart();
+    callback set-update-notice(bool);
+    callback set-unstable-updates(bool);
+    // Where updates come from: host Radicle, GitHub, GitLab or custom; fetch with git, gh or a command.
+    in property <int> update-host;
+    in property <string> update-address;
+    in property <int> update-fetch;
+    in property <string> update-command;
+    callback set-update-source(int, string, int, string);
+    callback refresh();
+    callback open(string);
+    callback choose-game();
+    // Whether it opens the title rather than the launcher, and the profile it opens to, as an index into
+    // `profiles` (-1 for the one open now).
+    callback add-to-steam(bool, int);
+    in property <bool> adding-to-steam;
+    callback set-switch(string, bool);
+    callback set-text(string, string);
+    callback set-number(string, float);
+    callback choose(string, int);
+    callback clear(string);
+    in property <bool> group-reset;
+    callback reset-group();
+    // The open profile's settings to a file, or a file's into the open profile: each opens the picker.
+    callback export-settings();
+    callback import-settings();
+    callback import-saves();
+    // What an export holds or an import changes, picked by group or one setting at a time.
+    in property <bool> transfer-open;
+    in property <bool> transfer-import;
+    in property <string> transfer-title;
+    in property <string> transfer-source;
+    in property <string> transfer-note;
+    in property <[TransferItem]> transfer-items;
+    in property <int> transfer-picked;
+    callback transfer-toggle(TransferItem, bool);
+    callback transfer-expand(string);
+    callback transfer-all(bool);
+    callback transfer-apply();
+    callback transfer-cancel();
+    callback choose-path(string);
+    callback select-group(string);
+    callback toggle-diagnostics(bool);
+    callback search-settings(string);
+    callback open-log(LogItem);
+    callback filter-log(int);
+    callback search-log(string);
+    callback set-theme(Theme);
+    callback set-snow(bool);
+    callback set-christmas-splash(bool);
+    callback open-run-log();
+    callback edit-setting(string);
+}

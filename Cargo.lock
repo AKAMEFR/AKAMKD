@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "akamkd-experiments",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-canvas"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-mod",
  "image",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-core"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "libc",
  "schemars",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-experiments"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "akamkd-link",
@@ -183,14 +183,14 @@ dependencies = [
 
 [[package]]
 name = "akamkd-formats"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "fast-bcpack",
 ]
 
 [[package]]
 name = "akamkd-game"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "akamkd-linux",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-gpu"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "akamkd-formats",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-gui"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-linux",
  "fontique",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-hle"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "akamkd-formats",
@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-installer"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "libc",
  "slint",
@@ -291,14 +291,14 @@ dependencies = [
 
 [[package]]
 name = "akamkd-kernel"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "akamkd-link"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "anyhow",
@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-linux"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-probe",
  "gimli",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-loader"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "akamkd-linux",
@@ -344,11 +344,11 @@ dependencies = [
 
 [[package]]
 name = "akamkd-mod"
-version = "0.3.2"
+version = "0.3.3"
 
 [[package]]
 name = "akamkd-mod-sdk"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-mod",
  "anyhow",
@@ -360,11 +360,11 @@ dependencies = [
 
 [[package]]
 name = "akamkd-nvml"
-version = "0.3.2"
+version = "0.3.3"
 
 [[package]]
 name = "akamkd-pe"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "object",
  "thiserror 2.0.21",
@@ -372,11 +372,11 @@ dependencies = [
 
 [[package]]
 name = "akamkd-probe"
-version = "0.3.2"
+version = "0.3.3"
 
 [[package]]
 name = "akamkd-profile"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-linux",
  "akamkd-loader",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-runtime"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "akamkd-game",
@@ -421,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-shader"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "blake3",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-vk"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-canvas",
  "akamkd-core",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "akamkd-win32"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "ab_glyph",
  "akamkd-core",
@@ -5608,7 +5608,7 @@ dependencies = [
 
 [[package]]
 name = "rico"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-core",
  "akamkd-linux",
@@ -7337,7 +7337,7 @@ dependencies = [
 
 [[package]]
 name = "vise-bridge"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "akamkd-mod",
  "serde_json",

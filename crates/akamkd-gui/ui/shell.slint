@@ -1,0 +1,286 @@
+// Window chrome and session controls shared across AKAMKD pages.
+import { Ink, Motion, Locale, Pressable, Glyph, Action, ActionKind, TextLink, MenuCard, ScrollView } from "kit.slint";
+import { TitleBar } from "window.slint";
+import { Lab } from "experiment-model.slint";
+import { ShaderCard } from "shaders.slint";
+import { App, Nav, ControllerFamily, Activity, Page } from "launcher-model.slint";
+
+export component Dot inherits Rectangle { in property <color> colour; width: 8px; height: 8px; border-radius: 4px; background: colour; }
+
+// What runs now, with its progress; a click opens the page that shows it.
+component JobPill inherits Pressable {
+    property <string> status: App.stopping ? "Stopping…"
+        : App.preparing && App.shader-percent != "" ? "Shaders " + App.shader-percent
+        : App.activity == Activity.updating && App.update-progress.count != "" ? "Building " + App.update-progress.count : App.job;
+    height: Ink.pill-height;
+    min-width: 120px; preferred-width: min(caption.preferred-width + Ink.space-8, 156px); max-width: 156px; horizontal-stretch: 0;
+    feedback-radius: self.height / 2;
+    accessible-role: button; accessible-label: root.status;
+    activate => {
+        if App.activity == Activity.setting-up {
+            App.open-setup();
+        } else {
+            Nav.go(App.activity == Activity.playing ? (App.preparing ? Page.home : Page.logs) : App.activity == Activity.updating ? Page.updates : Page.benchmark);
+        }
+    }
+    Rectangle {
+        border-radius: parent.height / 2; background: Ink.control; clip: true;
+        Rectangle { x: 0; width: parent.width * App.job-progress; background: Ink.accent.transparentize(78%); animate width { duration: Motion.quick; easing: Motion.ease-out; enabled: Ink.motion; } }
+        HorizontalLayout {
+            padding-left: Ink.space-4; padding-right: Ink.space-4; spacing: Ink.space-2;
+            VerticalLayout { alignment: center; Dot { colour: Ink.accent; } }
+            caption := Text { text: root.status; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.medium; vertical-alignment: center; overflow: elide; }
+        }
+        Tooltip { text: @markdown("\{root.status}"); }
+    }
+}
+
+export component StopAction inherits Action {
+    in property <string> verb: "Cancel";
+    label: App.force-available ? "Force quit" : App.stopping ? "Stopping…" : root.verb;
+    icon: "stop";
+    kind: ActionKind.danger;
+    enabled: !App.stopping || App.force-available;
+    activate => { if App.force-available { App.force-stop(); } else { App.stop(); } }
+}
+
+component ProfileSwitcher inherits Pressable {
+    height: Ink.pill-height;
+    min-width: 100px; horizontal-stretch: 1;
+    property <int> popup-token: -1;
+    property <bool> menu-open: Ink.active-popup != 0 && Ink.active-popup == root.popup-token;
+    feedback: false;
+    focus-ring: false;
+    accessible-role: combobox; accessible-label: "Profile " + App.profile;
+    activate => { root.popup-token = Ink.popup-seq; Ink.popup-seq += 1; Ink.active-popup = root.popup-token; menu.show(); Ink.popup-shown(); }
+    Rectangle {
+        border-radius: 9px;
+        background: parent.hovered || root.menu-open ? Ink.control-hover : Ink.raised.transparentize(6%);
+        border-width: Ink.focus-visible && parent.has-focus ? 2px : 0px;
+        border-color: Ink.focus;
+
+        animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
+        HorizontalLayout {
+            padding-left: Ink.space-3 + 2px; padding-right: Ink.space-3; spacing: Ink.space-2;
+            Rectangle { width: 8px; for p in App.profiles: Dot { visible: p.active; colour: p.colour; y: (parent.height - self.height) / 2; } }
+            name := Text { text: App.profile; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.semibold; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; Glyph { name: "chevron-down"; colour: Ink.muted;
+                transform-rotation: root.menu-open ? 180deg : 0deg; animate transform-rotation { duration: Motion.moderate; easing: Motion.ease-out; enabled: Ink.motion; } } }
+        }
+    }
+    property <bool> leaving;
+    function leave() { if root.leaving { return; } root.leaving = true; gone.running = true; }
+    gone := Timer { interval: Ink.motion ? Motion.quick : 1ms; running: false; triggered => { self.running = false; root.leaving = false; if Ink.active-popup == root.popup-token { Ink.active-popup = 0; } menu.close(); } }
+    menu := PopupWindow {
+        close-policy: PopupClosePolicy.no-auto-close;
+        // Over the whole window: a click outside the card fades it out.
+        x: -root.absolute-position.x; y: -root.absolute-position.y;
+        width: Ink.window-width; height: Ink.window-height;
+        forward-focus: dismiss;
+        // Escape from anywhere in it reaches this scope, which the controller does not stop on.
+        dismiss := FocusScope { focus-on-tab-navigation: false;
+        // Backing out closes it at once, so the next key already reaches the page.
+        key-pressed(event) => { if event.text == Key.Escape { gone.running = false; root.leaving = false; if Ink.active-popup == root.popup-token { Ink.active-popup = 0; } menu.close(); return accept; } reject }
+        TouchArea { clicked => { root.leave(); } }
+        card := MenuCard {
+            width: 280px; height: self.preferred-height;
+            // On whole pixels: its fade draws it on a layer that snaps to them, so it would shift a hair as it ends.
+            x: min(Ink.window-width - self.width - Ink.space-3, round(root.absolute-position.x / 1px) * 1px); y: round((root.absolute-position.y + root.height + Ink.space-2) / 1px) * 1px;
+            grow-x: Ink.space-6; grow-y: 0px; leaving: root.leaving;
+            TouchArea {}
+            VerticalLayout {
+                padding: Ink.space-1 + 2px; spacing: 2px;
+                HorizontalLayout { padding-left: Ink.space-3; height: 30px; Text { text: "Profiles"; color: Ink.muted; font-size: Ink.caption-size; font-weight: Ink.medium; vertical-alignment: center; } }
+                // At most seven at a time, fewer when the window has no room; more profiles scroll, so the popup never
+                // runs past the window. What is around the list: the padding, the title, the line and Manage profiles.
+                ScrollView {
+                    property <length> around: (Ink.space-1 + 2px) * 2 + 30px + 2px * 3 + 1px + 40px;
+                    height: min(min(App.profiles.length, 7) * 42px - 2px, max(40px, Ink.window-height - card.y - Ink.space-4 - self.around));
+                    content-width: self.visible-width;
+                    accessible-role: list;
+                    VerticalLayout {
+                        spacing: 2px; alignment: start;
+                        for p[i] in App.profiles: Pressable {
+                            height: 40px; enabled: App.free;
+                            accessible-role: AccessibleRole.list-item; accessible-label: p.name; accessible-item-selected: p.active;
+                            activate => { root.leave(); App.select-profile(i); }
+                            Rectangle {
+                                border-radius: Ink.control-radius - 2px; background: p.active ? Ink.selected : transparent;
+                                HorizontalLayout {
+                                    padding-left: Ink.space-3; padding-right: Ink.space-3; spacing: Ink.space-3;
+                                    VerticalLayout { alignment: center; Dot { colour: p.colour; } }
+                                    Text { text: p.name; color: App.free ? Ink.text : Ink.disabled; font-size: Ink.label-size; font-weight: p.active ? Ink.semibold : Ink.regular; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    if p.active: VerticalLayout { alignment: center; Glyph { name: "check"; colour: Ink.accent; } }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Ink.line-soft; }
+                Pressable {
+                    height: 40px;
+                    accessible-role: button; accessible-label: "Manage profiles";
+                    activate => { root.leave(); Nav.go(Page.profiles); }
+                    HorizontalLayout {
+                        padding-left: Ink.space-3; padding-right: Ink.space-3; spacing: Ink.space-3;
+                        VerticalLayout { alignment: center; Glyph { name: "sliders"; colour: Ink.muted; width: 14px; height: 14px; } }
+                        Text { text: "Manage profiles"; color: Ink.text; font-size: Ink.label-size; vertical-alignment: center; horizontal-stretch: 1; }
+                    }
+                }
+            }
+        }
+        }
+    }
+}
+
+// The same vector wordmark scales from the navigation bar to the home page.
+export component Wordmark inherits Rectangle {
+    in property <length> size: Ink.display-size;
+    in property <color> ink: Ink.text;
+    width: root.size * 3.85; height: root.size;
+    preferred-width: self.width; preferred-height: self.height;
+    Path {
+        width: parent.width; height: self.width * 50 / 346;
+        y: (parent.height - self.height) / 2;
+        viewbox-width: 346; viewbox-height: 50;
+        fill: root.ink; fill-rule: evenodd;
+        commands: "M0 50 21 0H34L55 50H41L28 16 14 50ZM22 48 27 35H34L39 48ZM61 0H74V20L93 0H110L86 24 111 50H93L74 30V50H61ZM110 50 131 0H144L165 50H151L138 16 124 50ZM132 48 137 35H144L149 48ZM171 50V0H185L200 24 215 0H229V50H216V21L200 45 184 21V50ZM239 0H252V20L271 0H288L264 24 289 50H271L252 30V50H239ZM294 0H319Q346 0 346 25T319 50H294ZM307 12V38H319Q333 38 333 25T319 12Z";
+    }
+}
+
+component ShoulderHint inherits Rectangle {
+    in property <string> label;
+    in property <bool> right;
+    in property <bool> available: true;
+    property <color> ink: root.available ? Ink.muted : Ink.disabled;
+    width: 32px; height: 24px;
+    accessible-role: text;
+    accessible-label: Locale.t(root.right ? "Next tab" : "Previous tab") + ": " + root.label;
+    Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 32; viewbox-height: 24;
+        commands: root.right ? "M 2 6 Q 2 2 6 2 L 24 4 Q 30 5 30 11 V 21 H 2 Z"
+            : "M 2 11 Q 2 5 8 4 L 26 2 Q 30 2 30 6 V 21 H 2 Z";
+        fill: Ink.control; stroke: root.ink; stroke-width: 1px; stroke-line-join: round;
+    }
+    Text { y: 2px; height: parent.height - 2px; text: root.label; color: root.ink; font-size: 11px; font-weight: Ink.semibold; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component UpdateButton inherits Pressable {
+    width: 36px; height: 36px;
+    feedback: false; focus-ring: false;
+    accessible-role: button; accessible-label: App.restart-offered ? "Restart to finish updating" : "Update available";
+    activate => { App.update-open = true; }
+    Rectangle {
+        border-radius: Ink.control-radius;
+        background: root.hovered ? Ink.accent.transparentize(70%) : Ink.accent.transparentize(84%);
+        transform-scale: root.pressed ? Motion.press-scale : 1;
+        animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
+        animate transform-scale { duration: Motion.press; easing: Motion.ease-out; enabled: Ink.motion; }
+        Glyph { name: App.restart-offered ? "refresh" : "download"; colour: Ink.accent; width: 20px; height: 20px; }
+    }
+    property <string> tip: App.restart-offered ? "Restart to finish updating" : "Update available";
+    Tooltip { text: @markdown("\{root.tip}"); }
+}
+
+export component ShaderProgress inherits ShaderCard {
+    in property <bool> controls;
+    stage: App.shader-stage;
+    percent: App.shader-percent;
+    count: App.shader-count;
+    totals: App.shader-totals;
+    time: App.shader-time;
+    fraction: App.job-progress;
+    stopping: App.stopping;
+    if root.controls: HorizontalLayout {
+        spacing: Ink.space-4;
+        TextLink { label: "View log"; activate => { Nav.go(Page.logs); } }
+        Rectangle { horizontal-stretch: 1; }
+        StopAction {}
+    }
+}
+
+
+component DestinationKey inherits Pressable {
+    in property <string> label;
+    in property <string> symbol;
+    in property <bool> current;
+    in property <bool> notify;
+    in property <bool> compact;
+    accessible-role: tab;
+    accessible-label: root.symbol == "home" ? "AKAMKD" : Locale.t(root.label);
+    accessible-item-selected: current;
+    feedback: false;
+    focus-ring: false;
+    height: Ink.header-height;
+    Rectangle {
+        height: 38px; width: parent.width - 4px;
+        border-radius: 9px;
+        background: root.current ? Ink.selected : root.hovered ? Ink.control : transparent;
+        border-color: Ink.focus-visible && root.has-focus ? Ink.focus : root.current ? Ink.accent.transparentize(76%) : transparent;
+        border-width: 1px;
+        animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
+        HorizontalLayout {
+            alignment: center; padding-left: 4px; padding-right: 4px; spacing: 7px;
+            if !root.compact || root.symbol == "home": VerticalLayout {
+                alignment: center;
+                Glyph { name: root.symbol; colour: root.current ? Ink.accent : Ink.muted; }
+            }
+            Text {
+                text: Locale.t(root.label); color: root.current ? Ink.accent : root.hovered ? Ink.text : Ink.muted;
+                font-size: 13px; font-weight: Ink.semibold; vertical-alignment: center; overflow: elide;
+            }
+        }
+        if root.notify: Rectangle { x: parent.width - 7px; y: 1px; width: 6px; height: 6px; border-radius: 3px; background: Ink.ok; }
+    }
+}
+
+export component Header inherits TitleBar {
+    callback switch(Page);
+    height: Ink.header-height;
+    background: Ink.page;
+    border-top-left-radius: Ink.window-radius; border-top-right-radius: Ink.window-radius;
+    property <int> tab: !Nav.leaving ? App.main-tab : Nav.target == Page.experiments ? 0 : Nav.target == Page.mods ? 3
+        : Nav.target == Page.benchmark || Nav.target == Page.details ? 4 : Nav.target == Page.home || Nav.target == Page.photos ? 2 : 1;
+    property <bool> showing-job: (App.page == Page.updates && App.activity == Activity.updating)
+        || (App.setup-open && App.activity == Activity.setting-up)
+        || (App.preparing && ((App.page == Page.home && App.activity == Activity.playing) || (App.page == Page.benchmark && App.benchmarking)));
+    property <bool> busy: App.job != "" && !root.showing-job;
+    property <bool> update: App.has-install && (App.update-offer != "" || App.restart-offered);
+    property <bool> controller: Ink.controller-active && Nav.controller-family != ControllerFamily.disconnected;
+    property <length> pitch: clamp(94px, (root.width - 548px - (root.controller ? 72px : 0px)) / 5, 136px);
+    property <bool> compact: root.pitch < 125px;
+    property <length> edge: (root.width - 5 * root.pitch) / 2;
+    out property <[length]> centres: [root.edge + 0.5 * root.pitch, root.edge + 1.5 * root.pitch,
+        root.edge + 2.5 * root.pitch, root.edge + 3.5 * root.pitch, root.edge + 4.5 * root.pitch];
+    out property <int> chosen: root.tab;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Ink.line-soft; }
+    if !root.busy: HorizontalLayout {
+        x: 24px; width: self.preferred-width; spacing: 9px;
+        VerticalLayout { alignment: center;
+            Path {
+                width: 33px; height: 30px; viewbox-width: 40; viewbox-height: 36; fill: Ink.accent;
+                commands: "M0 33 16 3H25L9 33ZM27 9 40 33H30L22 18ZM20 23 25 33H15Z";
+            }
+        }
+        VerticalLayout { alignment: center; Wordmark { size: 25px; } }
+    }
+    if root.busy: VerticalLayout { x: 20px; width: 156px; alignment: center; JobPill {} }
+    if root.update: UpdateButton { x: 184px; y: (parent.height - self.height) / 2; }
+    if root.controller: ShoulderHint { x: root.edge - 36px; label: Nav.left-shoulder; available: App.main-tab > 0; }
+    HorizontalLayout {
+        x: root.edge; width: 5 * root.pitch; height: parent.height; spacing: 0px;
+        DestinationKey { width: root.pitch; compact: root.compact; symbol: "activity"; label: "Experiments"; notify: Lab.working; current: root.tab == 0; activate => { root.switch(Page.experiments); } }
+        DestinationKey { width: root.pitch; compact: root.compact; symbol: "sliders"; label: "Settings"; notify: App.announce-update; current: root.tab == 1; activate => { root.switch(Page.settings); } }
+        DestinationKey { width: root.pitch; compact: root.compact; symbol: "home"; label: "Home"; current: root.tab == 2; activate => { root.switch(Page.home); } }
+        DestinationKey { width: root.pitch; compact: root.compact; symbol: "layers"; label: "Mods"; current: root.tab == 3; activate => { root.switch(Page.mods); } }
+        DestinationKey { width: root.pitch; compact: root.compact; symbol: "gauge"; label: "Benchmarks"; current: root.tab == 4; activate => { root.switch(Page.benchmark); } }
+    }
+    if root.controller: ShoulderHint { x: root.width - root.edge + 4px; label: Nav.right-shoulder; right: true; available: App.main-tab < 4; }
+    if App.page != Page.bindings: VerticalLayout {
+        alignment: center;
+        width: min(202px, root.edge - root.controls-width - 30px - (root.controller ? 36px : 0px));
+        x: root.width - root.controls-width - self.width - 24px;
+        ProfileSwitcher {}
+    }
+}

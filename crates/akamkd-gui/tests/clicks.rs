@@ -122,7 +122,7 @@ fn a_click_on_the_page_or_a_key_ends_the_opening() {
 }
 
 #[test]
-fn a_click_on_a_control_that_is_off_ends_the_opening() {
+fn review_setup_during_the_opening_does_not_run_the_game() {
     let _surface = Offscreen::new(1280, 800).expect("offscreen window");
     let ui = AppWindow::new().expect("window");
     let played = Rc::new(RefCell::new(0));
@@ -130,9 +130,9 @@ fn a_click_on_a_control_that_is_off_ends_the_opening() {
     ui.global::<App>().on_play(move || *seen.borrow_mut() += 1);
     ui.show().expect("show");
     ui.invoke_play_intro();
-    // Play, off while nothing is ready, on Home's left.
+    // Home routes an unconfigured launcher to setup.
     assert!(!ui.global::<App>().get_ready());
-    let (px, py) = common::button_center(&ui, "Play");
+    let (px, py) = common::button_center(&ui, "Review setup");
     click(&ui, px, py);
     assert_eq!(*played.borrow(), 0, "Play is off");
     assert!(ui.get_intro_over(), "the click falls through to the opening's skip");
