@@ -81,6 +81,12 @@ pub fn button_center(ui: &AppWindow, label: &str) -> (f32, f32) {
 
 /// The text field with this label, as its centre in window coordinates.
 pub fn field_center(ui: &AppWindow, label: &str) -> (f32, f32) {
+    let (x, y, w, h) = field_rect(ui, label);
+    (x + w / 2.0, y + h / 2.0)
+}
+
+/// Field rectangle in window coordinates, including its padding.
+pub fn field_rect(ui: &AppWindow, label: &str) -> (f32, f32, f32, f32) {
     let mut hit = None;
     walk(&root_item(ui), &mut |item| {
         if item.accessible_role() == AccessibleRole::TextInput
@@ -89,7 +95,7 @@ pub fn field_center(ui: &AppWindow, label: &str) -> (f32, f32) {
             let g = item.geometry();
             if g.size.width > 0.0 && g.size.height > 0.0 {
                 let o = item.map_to_window(g.origin);
-                hit = Some((o.x + g.size.width / 2.0, o.y + g.size.height / 2.0));
+                hit = Some((o.x, o.y, g.size.width, g.size.height));
                 return false;
             }
         }

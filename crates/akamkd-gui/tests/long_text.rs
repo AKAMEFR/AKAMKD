@@ -4,9 +4,13 @@ use akamkd_gui::slint::platform::{Key, PointerEventButton, WindowEvent};
 use akamkd_gui::slint::{ComponentHandle, LogicalPosition, SharedString};
 use akamkd_gui::{App, AppWindow, Offscreen, Page};
 
-/// The ends of the Settings search box in a 1280 by 800 window.
-const END: LogicalPosition = LogicalPosition { x: 255.0, y: 118.0 };
-const START: LogicalPosition = LogicalPosition { x: 70.0, y: 118.0 };
+mod common;
+
+fn search_end(ui: &AppWindow) -> LogicalPosition {
+    let (x, y, w, h) = common::field_rect(ui, "Search settings");
+    // Stay inside the clipped text area, just before the right padding and caret.
+    LogicalPosition::new(x + w - 17.0, y + h / 2.0)
+}
 
 fn key(ui: &AppWindow, text: impl Into<SharedString>) {
     let text = text.into();
@@ -22,8 +26,8 @@ fn click(ui: &AppWindow, position: LogicalPosition) {
 }
 
 fn wheel(ui: &AppWindow, delta_x: f32, delta_y: f32) {
-    ui.window().dispatch_event(WindowEvent::PointerMoved { position: END });
-    ui.window().dispatch_event(WindowEvent::PointerScrolled { position: END, delta_x, delta_y });
+    ui.window().dispatch_event(WindowEvent::PointerMoved { position: search_end(ui) });
+    ui.window().dispatch_event(WindowEvent::PointerScrolled { position: search_end(ui), delta_x, delta_y });
 }
 
 /// Where a letter lands when it is typed after a click at the field's right end, from the text's end.
@@ -34,7 +38,7 @@ fn typed_from_the_end(scroll: fn(&AppWindow)) -> usize {
     app.set_settings_query("/home/player/.local/share/AKAMKD/a-folder-with-a-long-name/mods".into());
     ui.show().expect("show");
     scroll(&ui);
-    click(&ui, END);
+    click(&ui, search_end(&ui));
     key(&ui, "@");
     let text = app.get_settings_query();
     text.len() - 1 - text.find('@').expect("the letter was typed")
@@ -68,7 +72,8 @@ fn a_text_longer_than_its_field_scrolls_to_its_end_and_back() {
         (
             "the End key",
             |ui| {
-                click(ui, START);
+                let (x, y) = common::field_center(ui, "Search settings");
+                click(ui, LogicalPosition::new(x, y));
                 key(ui, Key::End);
             },
             0,
@@ -76,7 +81,8 @@ fn a_text_longer_than_its_field_scrolls_to_its_end_and_back() {
         (
             "End, then Home",
             |ui| {
-                click(ui, START);
+                let (x, y) = common::field_center(ui, "Search settings");
+                click(ui, LogicalPosition::new(x, y));
                 key(ui, Key::End);
                 key(ui, Key::Home);
             },

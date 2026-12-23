@@ -276,8 +276,18 @@ fn a_previous_build_is_restored_only_after_it_is_confirmed() {
     surface.frame();
 
     press(&surface, &ui, &[Action::Activate]);
-    press(&surface, &ui, &[DOWN; 11]);
+    // Find the first history entry independently of the controls above the list.
+    for _ in 0..8 {
+        if focused_label(&ui) == "Roll back" {
+            break;
+        }
+        press(&surface, &ui, &[DOWN]);
+    }
+    assert_eq!(focused_label(&ui), "Roll back");
+    press(&surface, &ui, &[DOWN; 9]);
     press(&surface, &ui, &[Action::Activate]);
+    // Confirmation must start on the non-destructive action.
+    assert_eq!(focused_label(&ui), "Cancel");
     let after_selecting = restored.borrow().clone();
     press(&surface, &ui, &[RIGHT, Action::Activate]);
 
