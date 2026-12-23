@@ -72,6 +72,7 @@ fn maintain_caches() {
     let host = (free / 128).clamp(8 * MIB, 64 * MIB);
     let device = room.map_or(64 * MIB, |bytes| (bytes / 8).clamp(8 * MIB, 64 * MIB));
     super::super::buffer_pool::trim_idle(host, device);
+    super::super::streamed::trim_staging(free);
     super::super::streamed_textures::spare::trim_idle((host * 4) as usize);
 }
 

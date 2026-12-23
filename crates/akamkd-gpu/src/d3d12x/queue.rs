@@ -1506,7 +1506,7 @@ fn card_waits_finished() {
     loop {
         let running = {
             let mut order = order();
-            let running = order.gpu_waits_running().to_vec();
+            let running = SmallVec::<[(VkSemaphore, u64); 8]>::from_slice(order.gpu_waits_running());
             if running.is_empty() {
                 order.applying += 1;
                 return;

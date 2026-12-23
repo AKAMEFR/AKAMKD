@@ -23,6 +23,10 @@ Le fichier de configuration par défaut est `%APPDATA%\AKAMKD\config.toml`. Les 
 
 Le lanceur ajuste le nombre de tâches de préparation des shaders selon la RAM disponible. Les réserves de mémoire inutilisées et le travail en arrière-plan diminuent lorsque le système manque de mémoire ou que le rendu prend du retard. Ces ajustements conservent les réglages graphiques choisis.
 
+Depuis la v0.3.2, le gestionnaire de transferts Windows libère progressivement les blocs de mémoire hôte inutilisés après les chargements. Il en rend au plus deux par passage, avec un délai de 6 à 45 secondes selon la RAM disponible. Les blocs actifs et le bloc réservé à la carte graphique sont conservés.
+
+Le gestionnaire Vulkan évite de recompter les pages libres lorsque le stock ne peut pas avoir augmenté. Les envois simples d’une texture évitent aussi la construction d’une table de suivi des accès.
+
 Une compilation réussie confirme la création du paquet. Les performances et la compatibilité dépendent du matériel, des pilotes et de la charge réelle.
 
 ## Compiler depuis les sources

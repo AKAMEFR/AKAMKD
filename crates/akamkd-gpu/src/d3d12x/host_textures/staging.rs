@@ -1,5 +1,8 @@
 //! Each block is [`GUARD`] bytes longer than its ranges: the retiler can read past the last range's end by up to a 64 KiB tile.
 
+#[cfg(any(windows, test))]
+mod idle;
+
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
@@ -118,7 +121,8 @@ pub(super) struct Pool<B: Backing> {
 
 struct Block<M> {
     memory: M,
-    busy: bool,
+    // None while at least one upload still owns a range in this block.
+    idle_since: Option<Instant>,
 }
 
 struct State<M> {
@@ -163,15 +167,16 @@ impl<M> State<M> {
 
     fn give(&mut self, place: Place) -> Vec<M> {
         self.ranges.give(place);
+        let now = Instant::now();
         if self.ranges.is_empty(place.block) {
             let block = self.blocks[place.block]
                 .as_mut()
                 .expect("a range in a live block");
-            debug_assert!(block.busy);
-            block.busy = false;
+            debug_assert!(block.idle_since.is_none());
+            block.idle_since = Some(now);
             self.busy -= 1;
         }
-        self.most.note(self.busy, Instant::now());
+        self.most.note(self.busy, now);
         let keep = self.most.held().max(self.busy + SPARE);
         let mut freed = Vec::new();
         for block in (0..self.blocks.len()).rev() {
@@ -181,7 +186,7 @@ impl<M> State<M> {
             if self.ranges.is_empty(block)
                 && let Some(retired) = self.blocks[block].take()
             {
-                debug_assert!(!retired.busy);
+                debug_assert!(retired.idle_since.is_some());
                 if self.card_block == Some(block) {
                     self.card_block = None;
                 }
@@ -197,8 +202,7 @@ impl<M> State<M> {
         let block = self.blocks[place.block]
             .as_mut()
             .expect("a range is placed in a block that is not retired");
-        if !block.busy {
-            block.busy = true;
+        if block.idle_since.take().is_some() {
             self.busy += 1;
         }
         self.most.note(self.busy, Instant::now());
@@ -291,7 +295,7 @@ impl<B: Backing> Pool<B> {
                 if card {
                     state.card_block = Some(block);
                 }
-                let added = Block { memory, busy: false };
+                let added = Block { memory, idle_since: Some(Instant::now()) };
                 state.live += 1;
                 if block == state.blocks.len() {
                     state.blocks.push(Some(added));
@@ -334,6 +338,42 @@ impl<B: Backing> Pool<B> {
                 self.backing.free(memory);
                 self.frees.fetch_add(1, Relaxed);
             }
+        }
+    }
+
+    /// On the maintenance thread only. Never wait for uploaders or call
+    /// into the driver while holding the allocation lock.
+    #[cfg(any(windows, test))]
+    pub(super) fn trim_idle(&self, available: u64, now: Instant) {
+        let retired = {
+            let Ok(mut state) = self.state.try_lock() else { return };
+            if state.live == state.busy {
+                return;
+            }
+            let candidates = idle::select(
+                available,
+                now,
+                state.blocks.iter().enumerate().filter_map(|(id, slot)| {
+                    if Some(id) == state.card_block {
+                        return None;
+                    }
+                    Some((id, slot.as_ref()?.idle_since?))
+                }),
+            );
+            candidates.map(|entry| {
+                let id = entry?;
+                if !state.ranges.is_empty(id) {
+                    return None;
+                }
+                let block = state.blocks[id].take()?;
+                state.ranges.retire(id);
+                state.live -= 1;
+                Some(block.memory)
+            })
+        };
+        for memory in retired.into_iter().flatten() {
+            self.backing.free(memory);
+            self.frees.fetch_add(1, Relaxed);
         }
     }
 
@@ -414,6 +454,29 @@ mod tests {
         fn address(memory: &Bytes) -> u64 {
             Self::mapped(memory) as u64
         }
+    }
+
+    #[test]
+    fn maintenance_preserves_live_ranges_and_the_card_block() {
+        let host = Arc::new(Host::default());
+        let pool = Pool::new(host.clone());
+        let card = pool.take(ALIGN, 0).unwrap();
+        let card_address = card.address;
+        pool.give(card);
+        let live = pool.take(BLOCK, BLOCK).unwrap();
+        let idle = pool.take(BLOCK, BLOCK).unwrap();
+        pool.give(idle);
+        pool.trim_idle(0, Instant::now());
+        assert_eq!(pool.stats().frees, 0);
+        pool.trim_idle(0, Instant::now() + Duration::from_secs(60));
+        assert_eq!(pool.stats().frees, 1);
+        assert_eq!(pool.stats().used_bytes, BLOCK);
+        let again = pool.take(ALIGN, 0).unwrap();
+        assert_eq!(again.address, card_address);
+        pool.give(again);
+        pool.give(live);
+        pool.trim_idle(0, Instant::now() + Duration::from_secs(60));
+        assert_eq!(pool.stats().blocks, 1);
     }
 
     #[test]

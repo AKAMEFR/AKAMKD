@@ -244,6 +244,11 @@ impl HostTextures {
         self.ctx
     }
 
+    #[cfg(windows)]
+    pub(super) fn trim_staging(&self, available: u64) {
+        self.staging.trim_idle(available, std::time::Instant::now());
+    }
+
     pub fn staging(&self) -> StagingStats {
         self.staging.stats()
     }

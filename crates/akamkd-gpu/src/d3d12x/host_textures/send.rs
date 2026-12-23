@@ -213,6 +213,32 @@ pub(super) fn plan<T, U>(
     ops: &[Op<T, U>],
     mut fresh: impl FnMut(&Arc<T>) -> bool,
 ) -> (Vec<Step>, Vec<Arc<T>>) {
+    // A one-texture upload (including its optional visibility change) has
+    // no inter-texture dependencies. Preserve initialization and the final
+    // barrier, but skip allocating and hashing the access table.
+    let single = match ops {
+        [] => return (Vec::new(), Vec::new()),
+        [Op::Shows { texture, .. }] => Some((texture, false, true)),
+        [Op::Upload { into, .. }] => Some((into, true, false)),
+        [Op::Upload { into, .. }, Op::Shows { texture, .. }] if Arc::ptr_eq(into, texture) => {
+            Some((into, true, true))
+        }
+        _ => None,
+    };
+    if let Some((texture, upload, show)) = single {
+        let mut steps = Vec::with_capacity(ops.len() + 2);
+        if fresh(texture) {
+            steps.push(Step::Init(vec![0]));
+        }
+        if upload {
+            steps.push(Step::Upload(0));
+            steps.push(Step::Barrier);
+        }
+        if show {
+            steps.push(Step::Shows(ops.len() - 1));
+        }
+        return (steps, vec![texture.clone()]);
+    }
     let mut textures = Vec::with_capacity(ops.len());
     let mut copies = 0;
     #[derive(Default)]
@@ -315,7 +341,7 @@ impl HostTextures {
         for step in steps {
             match step {
                 Step::Init(which) => {
-                    let mut barriers = Vec::with_capacity(which.len());
+                    let mut barriers = smallvec::SmallVec::<[_; 4]>::with_capacity(which.len());
                     inited = which;
                     for &i in &inited {
                         let Some(image) = textures[i].image() else {
@@ -640,6 +666,19 @@ mod tests {
         let ops: Ops = vec![copy(&a, &b), copy(&c, &a)];
         let (steps, _) = plan(&ops, |_| false);
         assert_eq!(steps, [Copy(0), Barrier, Copy(1), Barrier]);
+    }
+
+    #[test]
+    fn upload_fast_path_uses_identity_and_keeps_visibility_after_the_barrier() {
+        let (a, b) = (t(1), t(1));
+        let (steps, refs) = plan(&[up(&a), shows(7, &a)], |_| false);
+        assert_eq!(steps, [Step::Upload(0), Step::Barrier, Step::Shows(1)]);
+        assert_eq!(refs.len(), 1);
+        let (steps, refs) = plan(&[up(&a), shows(7, &b)], fresh_all);
+        assert_eq!(steps, [Step::Init(vec![0, 1]), Step::Upload(0), Step::Barrier, Step::Shows(1)]);
+        assert_eq!(refs.len(), 2);
+        let (steps, _) = plan(&[up(&a)], fresh_all);
+        assert_eq!(steps, [Step::Init(vec![0]), Step::Upload(0), Step::Barrier]);
     }
 
     #[test]

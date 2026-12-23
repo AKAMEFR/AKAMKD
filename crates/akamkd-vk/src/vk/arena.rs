@@ -10,6 +10,8 @@ use super::feed::Change;
 use super::ffi::*;
 use super::host::{ArenaFacts, ArenaMissing};
 
+mod reclaim;
+
 pub const SPAN: u64 = akamkd_linux::mem::SPACE.end as u64;
 
 pub const IDLE: Duration = Duration::from_secs(2);
@@ -356,6 +358,7 @@ struct Table {
     free: Vec<Piece>,
     leaving: VecDeque<(u64, Piece)>,
     chunks: HashMap<VkDeviceMemory, usize>,
+    reclaim: reclaim::Scan,
 }
 
 pub(super) struct Grant {
@@ -383,6 +386,7 @@ impl Table {
             free: Vec::new(),
             leaving: VecDeque::new(),
             chunks: HashMap::new(),
+            reclaim: reclaim::Scan::default(),
         }
     }
 
@@ -428,6 +432,7 @@ impl Table {
 
     pub fn stock(&mut self, memory: VkDeviceMemory, bytes: u64) {
         let count = (bytes / self.page) as usize;
+        self.reclaim.stock(count);
         *self.chunks.entry(memory).or_insert(0) += count;
         let pieces = (0..bytes / self.page).rev();
         self.free.extend(pieces.map(|k| Piece {
@@ -441,31 +446,7 @@ impl Table {
     }
 
     pub fn reclaim_chunks(&mut self, keep_spare: usize) -> Vec<VkDeviceMemory> {
-        if self.chunks.len() <= keep_spare {
-            return Vec::new();
-        }
-        let mut counts: HashMap<VkDeviceMemory, usize> = HashMap::new();
-        for piece in &self.free {
-            *counts.entry(piece.memory).or_insert(0) += 1;
-        }
-        let mut empty: Vec<VkDeviceMemory> = self
-            .chunks
-            .iter()
-            .filter_map(|(&mem, &total)| {
-                (total > 0 && counts.get(&mem).copied() == Some(total)).then_some(mem)
-            })
-            .collect();
-        if empty.len() <= keep_spare {
-            return Vec::new();
-        }
-        empty.sort_unstable();
-        let drop_count = empty.len() - keep_spare;
-        let freed: Vec<VkDeviceMemory> = empty.into_iter().take(drop_count).collect();
-        for &mem in &freed {
-            self.chunks.remove(&mem);
-        }
-        self.free.retain(|piece| !freed.contains(&piece.memory));
-        freed
+        self.reclaim.take(&mut self.chunks, &mut self.free, keep_spare, |piece| piece.memory)
     }
 
     pub fn settle(&mut self, reached: u64) {
@@ -474,6 +455,7 @@ impl Table {
                 break;
             }
             self.leaving.pop_front();
+            self.reclaim.returned();
             self.free.push(piece);
         }
     }
@@ -789,6 +771,7 @@ impl Table {
     }
 
     pub fn undo(&mut self, plan: Plan) {
+        let before = self.free.len();
         self.free.extend(
             plan.fresh
                 .into_iter()
@@ -796,6 +779,9 @@ impl Table {
                 .filter(|f| f.allocated)
                 .map(|f| f.piece),
         );
+        if self.free.len() != before {
+            self.reclaim.returned();
+        }
     }
 
     pub fn undo_at(&mut self, plan: Plan, value: u64) {

@@ -1048,21 +1048,35 @@ impl TitleTiming {
         if !complete_window {
             return;
         }
+        // Most presents use just the graphics queue. In that case the
+        // graphics and total measurements cover exactly the same intervals.
+        let total = if self.queries_lost == 0 && self.common_clock {
+            union_timestamps(&self.spans, now_ns)
+        } else {
+            None
+        };
         if !self.gfx_lost {
-            let graphics: Vec<_> = self
-                .spans
-                .iter()
-                .copied()
-                .filter(|span| span.graphics)
-                .collect();
-            if self.common_clock || graphics.len() <= 1 {
-                timing.gfx_busy_ns = union_timestamps(&graphics, now_ns).map(|(busy, _)| busy);
+            if self.spans.iter().all(|span| span.graphics) {
+                if self.common_clock || self.spans.len() <= 1 {
+                    let measured = if self.queries_lost == 0 && self.common_clock {
+                        total
+                    } else {
+                        union_timestamps(&self.spans, now_ns)
+                    };
+                    timing.gfx_busy_ns = measured.map(|(busy, _)| busy);
+                }
+            } else {
+                let graphics: smallvec::SmallVec<[TickSpan; 8]> = self.spans.iter()
+                    .copied().filter(|span| span.graphics).collect();
+                if self.common_clock || graphics.len() <= 1 {
+                    timing.gfx_busy_ns = union_timestamps(&graphics, now_ns).map(|(busy, _)| busy);
+                }
             }
         }
         if self.queries_lost != 0 {
             timing.gpu_status = GpuTimingStatus::MissingQuery;
         } else if self.common_clock {
-            if let Some((busy, span)) = union_timestamps(&self.spans, now_ns) {
+            if let Some((busy, span)) = total {
                 timing.gpu_busy_ns = Some(busy);
                 timing.gpu_span_ns = Some(span);
                 timing.gpu_status = GpuTimingStatus::Measured;
@@ -1095,7 +1109,7 @@ fn union_timestamps(spans: &[TickSpan], now_ns: u64) -> Option<(u64, u64)> {
     if elapsed_ns >= (modulus / 2) as f64 * first.period_ns {
         return None;
     }
-    let mut ordered = Vec::with_capacity(spans.len());
+    let mut ordered = smallvec::SmallVec::<[(i128, i128); 8]>::with_capacity(spans.len());
     for span in spans {
         if span.period_ns != first.period_ns {
             return None;

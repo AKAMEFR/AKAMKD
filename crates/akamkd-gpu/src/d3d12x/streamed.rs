@@ -69,6 +69,13 @@ pub(crate) fn footprint() -> Option<(crate::vk::texture_heap::Stats, u64)> {
     Some((front.heap_stats(), front.model.read_bytes()))
 }
 
+#[cfg(windows)]
+pub(super) fn trim_staging(available: u64) {
+    if let Some(front) = front() {
+        front.hosts.trim_staging(available);
+    }
+}
+
 pub(crate) fn trim_heap(heap: u32, urgent: bool) -> bool {
     front().is_some_and(|front| front.trim_heap(heap, urgent))
 }

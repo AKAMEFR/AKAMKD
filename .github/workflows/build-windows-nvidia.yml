@@ -2,7 +2,7 @@ name: AKAMKD Windows NVIDIA Build
 
 on:
   push:
-    branches: [ main, akamkd-win-nvidia, build/akamkd-memory ]
+    branches: [ main, akamkd-win-nvidia, build/akamkd-memory, 'release/akamkd-v*' ]
   pull_request:
   workflow_dispatch:
 
@@ -23,6 +23,14 @@ jobs:
         uses: dtolnay/rust-toolchain@nightly
         with:
           targets: x86_64-pc-windows-msvc
+
+      - name: Test page reclamation, staging policy and texture ranges
+        shell: pwsh
+        run: |
+          rustc --edition 2024 --test -O tests/memory_policies.rs -o "$env:RUNNER_TEMP\memory-policies.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Memory tests did not compile" }
+          & "$env:RUNNER_TEMP\memory-policies.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Memory tests failed" }
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
@@ -78,7 +86,11 @@ jobs:
           Push-Location $out
           try {
             $version = & .\AKAMKD.exe --version
-            if ($LASTEXITCODE -ne 0 -or "$version" -notmatch '^akamkd\s+\d') {
+            if ($LASTEXITCODE -ne 0) { throw "Version command failed" }
+            $metadata = cargo metadata --no-deps --format-version 1 --manifest-path ../../Cargo.toml | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw "Cannot read workspace version" }
+            $expected = ($metadata.packages | Where-Object name -eq 'akamkd').version
+            if (!$expected -or "$version".Trim() -ne "akamkd $expected") {
               throw "AKAMKD version check failed (exit $LASTEXITCODE)"
             }
             Write-Host $version
