@@ -1,0 +1,25 @@
+name: Compare AKAMKD memory and CPU paths on Windows
+on:
+  push:
+    branches: [verify/akamkd-v0.3.2]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Isolate the same memory and upload functions from both revisions
+        run: python tests/compare_versions.py
+      - name: Check both policies and time isolated CPU work
+        shell: pwsh
+        run: |
+          rustc --version
+          rustc --edition 2024 --test -O comparison.rs -o comparison.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Comparison did not build' }
+          .\comparison.exe --test-threads=1 --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'Comparison failed' }
