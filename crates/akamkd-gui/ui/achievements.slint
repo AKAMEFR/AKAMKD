@@ -1,0 +1,448 @@
+import { Ink, Modal, Locale, Action, ActionKind, TextField, Segmented, IconButton, ScrollView } from "kit.slint";
+import { AchievementItem, App } from "launcher-model.slint";
+
+component AchievementSectionDivider inherits HorizontalLayout {
+    in property <string> label;
+    spacing: Ink.space-3;
+    padding-top: Ink.space-2;
+    padding-bottom: 2px;
+    VerticalLayout {
+        alignment: center; horizontal-stretch: 1;
+        Rectangle { height: 1px; background: Ink.line-soft; }
+    }
+    Text {
+        text: Locale.t(root.label);
+        color: Ink.muted;
+        font-size: Ink.caption-size;
+        font-weight: Ink.semibold;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center; horizontal-stretch: 1;
+        Rectangle { height: 1px; background: Ink.line-soft; }
+    }
+}
+
+component AchievementRow inherits Rectangle {
+    in property <AchievementItem> item;
+    in property <bool> platinum: false;
+    in property <float> anim-phase: 0;
+    property <bool> masked: item.hidden && !item.unlocked && !item.revealed;
+    property <float> pulse: 0.5 + 0.5 * Math.sin(root.anim-phase * 360deg);
+    border-radius: Ink.control-radius + 1px;
+    border-width: 1px;
+    border-color: root.platinum && item.unlocked
+        ? Ink.accent.transparentize(35%)
+        : item.unlocked
+        ? Ink.line
+        : row-ta.has-hover && masked
+        ? Ink.accent.transparentize(45%)
+        : root.platinum
+        ? Ink.accent.transparentize(72%)
+        : Ink.line-soft;
+    background: root.platinum && item.unlocked
+        ? @linear-gradient(90deg, Ink.selected.transparentize(15%) 0%, Ink.control.transparentize(18%) 100%)
+        : item.unlocked
+        ? Ink.control.transparentize(18%)
+        : Ink.raised.transparentize(35%);
+    clip: true;
+    if item.unlocked: Rectangle {
+        x: 0px; y: 0px; width: 3px; height: parent.height;
+        background: Ink.accent;
+    }
+    row-ta := TouchArea {
+        mouse-cursor: masked ? pointer : default;
+        clicked => {
+            if masked { App.reveal-achievement(item.id); }
+        }
+    }
+    HorizontalLayout {
+        padding: Ink.space-3; padding-left: Ink.space-4; spacing: Ink.space-3;
+        // Circular badge (with outward pulsing red glow when Platinum is unlocked)
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 66px; height: 66px;
+                if root.platinum && item.unlocked: Rectangle {
+                    x: 4px; y: 4px;
+                    width: 58px; height: 58px; border-radius: 29px;
+                    background: Ink.accent;
+                    drop-shadow-blur: 14px;
+                    drop-shadow-color: Ink.accent;
+                    opacity: 0.22 + 0.68 * root.pulse;
+                }
+                Rectangle {
+                    x: 4px; y: 4px;
+                    width: 58px; height: 58px; border-radius: 29px;
+                    background: item.unlocked ? Ink.selected : Ink.well;
+                    border-width: 2px;
+                    border-color: item.unlocked ? Ink.accent : root.platinum ? Ink.accent.transparentize(55%) : Ink.line;
+                    Rectangle {
+                        x: 2px; y: 2px;
+                        width: parent.width - 4px;
+                        height: parent.height - 4px;
+                        border-radius: self.width / 2;
+                        clip: true;
+                        if item.has-icon && !masked: Image {
+                            width: 100%; height: 100%;
+                            source: item.icon; image-fit: cover;
+                        }
+                        if !item.has-icon && !masked: Path {
+                            x: (parent.width - 24px) / 2;
+                            y: (parent.height - 24px) / 2;
+                            width: 24px; height: 24px;
+                            viewbox-x: 0; viewbox-y: 0; viewbox-width: 22; viewbox-height: 22;
+                            commands: "M 5.5 3 H 16.5 V 10 C 16.5 13 14 15.5 11 15.5 C 8 15.5 5.5 13 5.5 10 Z M 5.5 5.5 H 3 C 3 9 4.2 11 5.5 11 M 16.5 5.5 H 19 C 19 9 17.8 11 16.5 11 M 11 15.5 V 18.5 M 7.5 19 H 14.5";
+                            stroke: item.unlocked ? Ink.accent : Ink.disabled;
+                            stroke-width: 1.7px; fill: transparent;
+                            stroke-line-cap: round; stroke-line-join: round;
+                        }
+                        if masked: Text {
+                            text: "?"; color: Ink.muted;
+                            font-size: 20px; font-weight: Ink.semibold;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+        // Text column
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 3px; alignment: center;
+            HorizontalLayout {
+                spacing: Ink.space-2; alignment: start;
+                Text {
+                    text: masked ? Locale.t("Hidden Achievement") : item.name;
+                    color: item.unlocked ? Ink.text : masked ? Ink.muted : Ink.text.transparentize(20%);
+                    font-size: Ink.label-size; font-weight: Ink.semibold;
+                    overflow: elide;
+                }
+                Rectangle {
+                    height: 18px; border-radius: 9px;
+                    background: root.platinum && item.unlocked
+                        ? Ink.accent.transparentize(72%)
+                        : item.unlocked
+                        ? Ink.selected
+                        : Ink.well;
+                    border-width: root.platinum ? 1px : 0px;
+                    border-color: item.unlocked ? Ink.accent.transparentize(30%) : Ink.line-soft;
+                    HorizontalLayout {
+                        padding-left: 7px; padding-right: 7px;
+                        Text {
+                            text: root.platinum || item.gamerscore == 0 ? Locale.t("Platinum") : "+" + item.gamerscore + " G";
+                            color: root.platinum && item.unlocked
+                                ? Ink.accent-hover
+                                : item.unlocked
+                                ? Ink.accent-hover
+                                : root.platinum
+                                ? Ink.text.transparentize(25%)
+                                : Ink.muted;
+                            font-size: 11px; font-weight: Ink.semibold;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if item.hidden && !item.unlocked && !masked: Rectangle {
+                    height: 18px; border-radius: 9px; background: Ink.well;
+                    HorizontalLayout {
+                        padding-left: 7px; padding-right: 7px;
+                        Text { text: Locale.t("Hidden"); color: Ink.muted; font-size: 11px; vertical-alignment: center; }
+                    }
+                }
+            }
+            Text {
+                text: masked ? Locale.t("Click to reveal hidden achievement details") : item.description;
+                color: masked ? Ink.accent-hover : Ink.muted;
+                font-size: Ink.caption-size; wrap: word-wrap;
+            }
+            if item.unlocked && item.unlocked-at != "": Text {
+                text: "Unlocked " + item.unlocked-at;
+                color: Ink.muted; font-size: 11px; font-weight: Ink.medium;
+            }
+            if !item.unlocked && item.progress > 0 && !masked: HorizontalLayout {
+                spacing: Ink.space-3; padding-top: 4px;
+                VerticalLayout {
+                    horizontal-stretch: 1; alignment: center;
+                    Rectangle {
+                        height: 6px; border-radius: 3px;
+                        background: Ink.well;
+                        border-width: 1px; border-color: Ink.accent.transparentize(72%);
+                        drop-shadow-blur: 6px;
+                        drop-shadow-color: Ink.accent.transparentize(82%);
+                        Rectangle {
+                            x: 0px; y: 0px; height: parent.height; border-radius: 3px;
+                            width: parent.width * clamp(item.progress / 100, 0, 1);
+                            background: @linear-gradient(90deg, Ink.accent 0%, Ink.accent-hover 100%);
+                        }
+                    }
+                }
+                Text {
+                    text: item.progress + "%";
+                    color: Ink.muted; font-size: 11px; font-weight: Ink.medium;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        // Manual Unlock / Lock button (shown in Edit mode)
+        if App.achievements-edit: VerticalLayout {
+            alignment: center;
+            Action {
+                label: item.unlocked ? "Lock" : "Unlock";
+                kind: item.unlocked ? ActionKind.quiet : ActionKind.secondary;
+                activate => { App.toggle-achievement(item.id); }
+            }
+        }
+    }
+}
+
+export component AchievementsModal inherits Modal {
+    property <float> platinum-phase: 0;
+    Timer {
+        interval: 33ms;
+        running: App.achievements-open && App.has-platinum && App.platinum-achievement.unlocked && Ink.motion;
+        triggered => {
+            root.platinum-phase = Math.mod(root.platinum-phase + 0.005, 1.0);
+        }
+    }
+    TouchArea { clicked => { App.close-achievements(); } }
+    Rectangle {
+        width: min(parent.width - 72px, 720px);
+        height: min(parent.height - 72px, 620px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: @linear-gradient(180deg, Ink.raised.transparentize(3%) 0%, Ink.page.transparentize(2%) 100%);
+        border-radius: Ink.card-radius + 2px;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 14px;
+        drop-shadow-color: #000000b0;
+        // Swallow clicks inside the card so they don't close the modal.
+        TouchArea {}
+        VerticalLayout {
+            padding: Ink.space-5; spacing: Ink.space-4;
+            // Header
+            HorizontalLayout {
+                spacing: Ink.space-3; alignment: space-between;
+                HorizontalLayout {
+                    spacing: Ink.space-3; alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 22px; height: 22px;
+                            Path {
+                                width: 22px; height: 22px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 20; viewbox-height: 20;
+                                commands: "M 5 3 H 15 V 9 C 15 12 12.8 14 10 14 C 7.2 14 5 12 5 9 Z M 5 5 H 2.5 C 2.5 8.5 3.8 10 5 10 M 15 5 H 17.5 C 17.5 8.5 16.2 10 15 10 M 10 14 V 17 M 6.5 17.5 H 13.5";
+                                stroke: Ink.text; stroke-width: 1.7px; fill: transparent;
+                                stroke-line-cap: round; stroke-line-join: round;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 2px; alignment: center;
+                        Text { text: Locale.t("Achievements"); color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; }
+                        Text { text: App.achievements-detail; color: Ink.muted; font-size: Ink.caption-size; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Ink.space-2; alignment: end;
+                    VerticalLayout {
+                        alignment: center;
+                        Action {
+                            label: "Populate Data";
+                            kind: App.achievements-populated ? ActionKind.secondary : ActionKind.primary;
+                            activate => { App.open-populate-achievements(); }
+                        }
+                    }
+                    if App.achievements-edit: VerticalLayout {
+                        alignment: center;
+                        Action { label: "Reset"; kind: ActionKind.danger; activate => { App.ask-reset-achievements(); } }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Action {
+                            label: App.achievements-edit ? "Done" : "Edit";
+                            kind: App.achievements-edit ? ActionKind.primary : ActionKind.secondary;
+                            activate => { App.toggle-achievements-edit(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton { icon: "x"; quiet: true; size: 34px; accessible-label: "Close"; activate => { App.close-achievements(); } }
+                    }
+                }
+            }
+            // Overall progress bar
+            Rectangle {
+                height: 6px; border-radius: 3px;
+                background: Ink.well;
+                border-width: 1px; border-color: Ink.accent.transparentize(72%);
+                drop-shadow-blur: 6px;
+                drop-shadow-color: Ink.accent.transparentize(82%);
+                Rectangle {
+                    x: 0px; y: 0px; height: parent.height; border-radius: 3px;
+                    width: parent.width * clamp(App.achievements-ratio, 0, 1);
+                    background: @linear-gradient(90deg, Ink.accent 0%, Ink.accent-hover 100%);
+                }
+            }
+            // Filter tabs: the thumb moves at once, the list follows.
+            HorizontalLayout { alignment: center;
+                Segmented {
+                    width: 330px; label: "Achievements";
+                    model: ["All", "Unlocked", "Locked"];
+                    current: App.achievements-filter;
+                    picked(idx) => { App.achievements-filter = idx; App.set-achievements-filter(idx); }
+                }
+            }
+            // Scrollable achievement list
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: Ink.space-2; padding-right: Ink.space-2; alignment: start;
+                    if !App.has-platinum && App.unlocked-achievements.length == 0 && App.locked-achievements.length == 0 && App.hidden-achievements.length == 0: VerticalLayout {
+                        padding-top: Ink.space-7; padding-bottom: Ink.space-7; alignment: center;
+                        Text {
+                            text: App.achievements-filter == 1
+                                ? Locale.t("No achievements unlocked yet.")
+                                : App.achievements-filter == 2
+                                ? Locale.t("Every achievement unlocked.")
+                                : Locale.t("No achievements available.");
+                            color: Ink.muted;
+                            font-size: Ink.label-size;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    if App.has-platinum: VerticalLayout {
+                        spacing: Ink.space-2;
+                        AchievementSectionDivider { label: "Platinum"; }
+                        AchievementRow {
+                            item: App.platinum-achievement;
+                            platinum: true;
+                            anim-phase: root.platinum-phase;
+                        }
+                    }
+                    if App.unlocked-achievements.length > 0: VerticalLayout {
+                        spacing: Ink.space-2;
+                        AchievementSectionDivider { label: "Unlocked"; }
+                        for item in App.unlocked-achievements: AchievementRow { item: item; }
+                    }
+                    if App.locked-achievements.length > 0: VerticalLayout {
+                        spacing: Ink.space-2;
+                        AchievementSectionDivider { label: "Locked"; }
+                        for item in App.locked-achievements: AchievementRow { item: item; }
+                    }
+                    if App.hidden-achievements.length > 0: VerticalLayout {
+                        spacing: Ink.space-2;
+                        AchievementSectionDivider { label: "Hidden"; }
+                        for item in App.hidden-achievements: AchievementRow { item: item; }
+                    }
+                }
+            }
+        }
+    }
+    Timer {
+        interval: 1s;
+        running: App.achievements-open && App.achievements-reset-confirm && App.achievements-reset-seconds > 0;
+        triggered => {
+            App.achievements-reset-seconds = max(0, App.achievements-reset-seconds - 1);
+        }
+    }
+    if App.achievements-reset-confirm: Rectangle {
+        width: parent.width; height: parent.height;
+        background: #000000aa;
+        border-radius: Ink.window-radius;
+        TouchArea { clicked => { App.cancel-reset-achievements(); } }
+        Rectangle {
+            width: min(parent.width - 96px, 400px);
+            height: reset-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: @linear-gradient(180deg, Ink.raised 0%, Ink.page 100%);
+            border-radius: Ink.card-radius + 2px;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #000000c0;
+            TouchArea {}
+            reset-layout := VerticalLayout {
+                padding: Ink.space-5; spacing: Ink.space-4;
+                VerticalLayout {
+                    spacing: Ink.space-2;
+                    Text { text: Locale.t("Reset all achievements?"); color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; }
+                    Text {
+                        text: Locale.t("This clears all unlocked achievements, progress, and timestamps for this profile.");
+                        color: Ink.muted; font-size: Ink.label-size; wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Ink.space-2; alignment: end;
+                    Action { label: "Cancel"; kind: ActionKind.secondary; activate => { App.cancel-reset-achievements(); } }
+                    Action {
+                        label: App.achievements-reset-seconds > 0 ? "Confirm (" + App.achievements-reset-seconds + "s)" : "Confirm";
+                        kind: ActionKind.danger;
+                        enabled: App.achievements-reset-seconds <= 0;
+                        activate => { App.confirm-reset-achievements(); }
+                    }
+                }
+            }
+        }
+    }
+    if App.achievements-populate-open: Rectangle {
+        width: parent.width; height: parent.height;
+        background: #000000aa;
+        border-radius: Ink.window-radius;
+        TouchArea { clicked => { App.cancel-populate-achievements(); } }
+        Rectangle {
+            width: min(parent.width - 96px, 440px);
+            height: populate-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: @linear-gradient(180deg, Ink.raised 0%, Ink.page 100%);
+            border-radius: Ink.card-radius + 2px;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #000000c0;
+            TouchArea {}
+            populate-layout := VerticalLayout {
+                padding: Ink.space-5; spacing: Ink.space-4;
+                VerticalLayout {
+                    spacing: Ink.space-2;
+                    Text { text: Locale.t("Populate Data"); color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; }
+                    Text {
+                        text: Locale.t("Enter your OpenXBL API key to download achievement details and icons.");
+                        color: Ink.muted; font-size: Ink.label-size; wrap: word-wrap;
+                    }
+                }
+                TextField {
+                    text <=> App.achievements-api-key;
+                    placeholder: "OpenXBL API key";
+                    label: "OpenXBL API key";
+                    input-type: InputType.password;
+                    mono: true;
+                    enabled: !App.achievements-syncing;
+                    error: App.achievements-sync-error != "";
+                    accepted(value) => { App.submit-populate-achievements(value); }
+                }
+                if App.achievements-sync-error != "": Text {
+                    text: App.achievements-sync-error;
+                    color: Ink.warn;
+                    font-size: Ink.caption-size;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: Ink.space-2; alignment: end;
+                    Action {
+                        label: "Cancel";
+                        kind: ActionKind.secondary;
+                        enabled: !App.achievements-syncing;
+                        activate => { App.cancel-populate-achievements(); }
+                    }
+                    Action {
+                        label: App.achievements-syncing ? "Populating..." : "Populate";
+                        kind: ActionKind.primary;
+                        enabled: !App.achievements-syncing && App.achievements-api-key != "";
+                        activate => { App.submit-populate-achievements(App.achievements-api-key); }
+                    }
+                }
+            }
+        }
+    }
+}

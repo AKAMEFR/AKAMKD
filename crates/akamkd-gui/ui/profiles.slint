@@ -1,0 +1,134 @@
+import { Ink, Glyph, Action, ActionKind, Card, Toggle, Pill, PillVariant, TextLink, MonoText, TextField, IconButton, PageTitle, SectionTitle, Caption, ScrollView } from "kit.slint";
+import { Nav, App } from "launcher-model.slint";
+import { PageHeader, StatusRow, RailItem } from "page-kit.slint";
+
+// A table row of the Profiles card: a label column, a mono value and an optional action at the right.
+component TableRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> key-style;
+    in property <string> action-icon;
+    in property <string> action-label;
+    in property <string> hint;
+    callback action();
+    height: Ink.row-height;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Ink.line-soft; }
+    HorizontalLayout {
+        spacing: Ink.space-4;
+        if root.key-style: MonoText { text: root.label; color: Ink.link; width: 34%; vertical-alignment: center; overflow: elide; }
+        if !root.key-style: Text { text: root.label; color: Ink.muted; font-size: Ink.body-size; width: 34%; vertical-alignment: center; overflow: elide; }
+        MonoText { text: root.value; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        if root.action-icon != "": VerticalLayout { alignment: center;
+            IconButton { icon: root.action-icon; quiet: true; size: 36px; colour: Ink.muted; accessible-label: root.action-label; activate => { root.action(); } } }
+        if root.action-icon == "" && root.hint != "": Text { text: root.hint; color: Ink.disabled; font-size: Ink.caption-size; vertical-alignment: center; }
+    }
+}
+
+export component ProfilesPage inherits Rectangle {
+    property <bool> adding;
+    property <int> cancel: Nav.cancel;
+    changed cancel => { root.adding = false; App.new-profile-name = ""; }
+    // A profile that was added closes the name field.
+    property <int> count: App.profiles.length;
+    changed count => { root.adding = false; }
+    VerticalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
+        spacing: Ink.space-5;
+        PageHeader { title: "Profiles";
+            Action { label: "New profile"; icon: "plus"; enabled: App.free; activate => { root.adding = true; } }
+        }
+        HorizontalLayout {
+            spacing: Ink.space-5; vertical-stretch: 1;
+            Card {
+                width: Ink.rail-width;
+                VerticalLayout {
+                    padding: Ink.space-2; spacing: Ink.space-1;
+                    HorizontalLayout {
+                        height: 46px; padding-left: 12px; padding-right: 12px; spacing: 10px;
+                        VerticalLayout { alignment: center; Glyph { name: "layers"; colour: Ink.accent; } }
+                        Text { text: "Saved profiles"; color: Ink.text; font-size: 15px; font-weight: Ink.semibold; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: root.count; color: Ink.muted; font-size: 14px; vertical-alignment: center; }
+                    }
+                    Rectangle { height: 1px; background: Ink.line-soft; }
+                    if root.adding || App.new-profile-name != "": VerticalLayout {
+                        padding: Ink.space-2; padding-bottom: Ink.space-3; spacing: Ink.space-2;
+                        TextField { text <=> App.new-profile-name; label: "New profile name"; placeholder: "Profile name"; enabled: App.free;
+                            accepted(text) => { if text != "" { App.create-profile(text); } } }
+                        HorizontalLayout { spacing: Ink.space-3; height: Ink.row-height;
+                            VerticalLayout { alignment: center; spacing: 2px; horizontal-stretch: 1;
+                                Text { text: "Own saves"; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.medium; }
+                                Text { text: App.new-profile-own-saves ? "Separate from other profiles" : "Shares the default saves"; color: Ink.muted; font-size: Ink.caption-size; overflow: elide; }
+                            }
+                            VerticalLayout { alignment: center; Toggle { checked: App.new-profile-own-saves; label: "Own saves"; enabled: App.free; toggled(on) => { App.new-profile-own-saves = on; } } }
+                        }
+                        HorizontalLayout { spacing: Ink.space-2;
+                            Action { label: "Cancel"; kind: ActionKind.quiet; horizontal-stretch: 1; activate => { App.new-profile-name = ""; App.new-profile-own-saves = true; root.adding = false; } }
+                            Action { label: "Add"; kind: ActionKind.primary; horizontal-stretch: 1; enabled: App.new-profile-name != "" && App.free; activate => { App.create-profile(App.new-profile-name); } }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout { alignment: start; spacing: Ink.space-1;
+                            for p[i] in App.profiles: RailItem {
+                                title: p.name; show-dot: true; dot: p.colour; selected: p.active; checked: p.active; enabled: App.free;
+                                detail: i == 0 ? (p.overrides == 0 ? "" : p.overrides + " set") : p.overrides == 0 ? "No overrides" : p.overrides == 1 ? "1 override" : p.overrides + " overrides";
+                                activate => { App.select-profile(i); }
+                            }
+                        }
+                    }
+                }
+            }
+            Card {
+                horizontal-stretch: 1;
+                ScrollView {
+                    VerticalLayout {
+                        padding: Ink.card-padding; spacing: 0px; alignment: start;
+                        HorizontalLayout {
+                            spacing: Ink.space-4;
+                            HorizontalLayout {
+                                spacing: Ink.space-3; alignment: start; horizontal-stretch: 1;
+                                VerticalLayout { alignment: center;
+                                    Rectangle { width: 42px; height: 42px; border-radius: 12px; background: Ink.selected;
+                                        Glyph { name: "gamepad"; colour: Ink.accent; width: 24px; height: 24px; }
+                                    }
+                                }
+                                PageTitle { text: App.profile; vertical-alignment: center; overflow: elide; }
+                                VerticalLayout { alignment: center; Pill { label: "Active"; variant: PillVariant.ok; } }
+                            }
+                            VerticalLayout { alignment: start; Action { label: "Open config.toml"; icon: "folder"; enabled: App.config-exists; activate => { App.open(App.config-path); } } }
+                        }
+                        Rectangle { height: Ink.space-7; }
+                        SectionTitle { text: App.default-profile ? "Settings" : "Overrides"; }
+                        Rectangle { height: Ink.space-3; }
+                        Rectangle { height: 1px; background: Ink.line-soft; }
+                        if App.overrides.length == 0: HorizontalLayout { padding-top: Ink.space-4; padding-bottom: Ink.space-4;
+                            Caption { text: App.default-profile ? "Using defaults" : "No overrides"; } }
+                        for kv in App.overrides: TableRow {
+                            label: kv.title; value: kv.value;
+                            action-icon: "pencil"; action-label: "Edit " + kv.title;
+                            action => { App.edit-setting(kv.key); }
+                        }
+                        Rectangle { height: Ink.space-7; }
+                        SectionTitle { text: "Folders"; }
+                        Rectangle { height: Ink.space-3; }
+                        Rectangle { height: 1px; background: Ink.line-soft; }
+                        for place in App.places: TableRow {
+                            label: place.label; value: place.shown;
+                            action-icon: place.path != "" ? "arrow-up-right" : ""; action-label: "Open " + place.label;
+                            hint: "Not created yet";
+                            action => { App.open(place.path); }
+                        }
+                        Rectangle { height: Ink.space-7; }
+                        HorizontalLayout {
+                            SectionTitle { text: "Checks"; horizontal-stretch: 1; vertical-alignment: center; }
+                            TextLink { label: "Refresh"; activate => { App.refresh(); } }
+                        }
+                        Rectangle { height: Ink.space-3; }
+                        Rectangle { height: 1px; background: Ink.line-soft; }
+                        for c[i] in App.checks: StatusRow { item: c; flush: true; }
+                    }
+                }
+            }
+        }
+    }
+}

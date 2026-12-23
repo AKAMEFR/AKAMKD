@@ -1,0 +1,574 @@
+import { Ink, Motion, Theme, Pressable, Glyph, Action, ActionKind, Card, Toggle, Select, MenuCard, Slider, TextLink, TextField, Segmented, Row, IconButton, PageTitle, SectionTitle, BodyText, Caption, ScrollView, ListView } from "kit.slint";
+import { Page, Nav, SettingKind, SettingItem, ControlsLayout, KeyCap, App } from "launcher-model.slint";
+import { Dot } from "shell.slint";
+import { PageHeader } from "page-kit.slint";
+
+// A text field over a stored setting.
+component SavedField inherits TextField {
+    in property <string> saved;
+    text: root.saved;
+    // Typing ends the binding above, so a later save by anyone else is taken over here unless a draft is open.
+    changed saved => { if !root.dirty { root.text = root.saved; } }
+}
+
+// One setting: title with its layer, one help line, and the control in the fixed right-hand column. The row grows
+// for a custom value or a wide path field.
+component SettingRow inherits Rectangle {
+    in property <SettingItem> item;
+    in property <bool> divider: true;
+    in property <bool> picked;
+    in property <int> settings-reset: 0;
+    property <bool> custom;
+    property <int> cancel: Nav.cancel;
+    changed cancel => { root.custom = false; }
+    // A switch or a pick shows at once; the page reads the file back a moment later and these give way to it.
+    property <bool> flipped;
+    property <int> pick: -1;
+    property <bool> saved-on: root.item.on;
+    property <int> saved-choice: root.item.chosen;
+    changed saved-on => { root.flipped = false; }
+    changed saved-choice => { root.pick = -1; }
+    // On settings write error, App.settings-reset increments: clear flipped/pick so they don't stay stuck.
+    changed settings-reset => { root.flipped = false; root.pick = -1; }
+    property <bool> on: root.flipped ? !root.item.on : root.item.on;
+    property <bool> resettable: root.item.resettable || root.flipped || root.pick >= 0;
+    property <bool> wide: root.item.kind == SettingKind.path || root.item.kind == SettingKind.bindings;
+    property <bool> editable: App.free && !root.item.unavailable;
+    property <length> control-width: root.wide ? Ink.control-column-width + Ink.space-8 * 2 : Ink.control-column-width;
+    Rectangle {
+        x: -Ink.space-4; width: parent.width + Ink.space-4 * 2; border-radius: Ink.control-radius;
+        background: root.picked ? Ink.selected : transparent;
+    }
+    if root.divider: Rectangle { y: parent.height - 1px; height: 1px; background: Ink.line-soft; }
+    // The text spans the row with room kept for the control, so a wrapped help line measures its height at the
+    // width it really has; the control column sits over that room.
+    HorizontalLayout {
+      spacing: 0px;
+      // The row's least height: the shared row height, or the control column's.
+      Rectangle { width: 0px; min-height: max(root.item.help != "" ? Ink.row-height-help : Ink.row-height, controls.preferred-height + Ink.space-3 * 2); }
+      VerticalLayout {
+        padding-top: Ink.space-3; padding-bottom: Ink.space-3; padding-right: root.control-width + Ink.space-5 + 24px + Ink.space-2;
+        alignment: center; spacing: 2px; horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: Ink.space-2; alignment: start;
+                Text {
+                    text: root.item.title; color: root.item.unavailable ? Ink.disabled : Ink.text; font-size: Ink.body-size; font-weight: Ink.medium; vertical-alignment: center; overflow: elide;
+                    Tooltip { text: @markdown("`\{root.item.key}`"); }
+                }
+            }
+            if root.item.help != "": Text { text: root.item.help; color: root.item.warn || (root.item.unavailable && root.item.kind == SettingKind.bindings) ? Ink.warn-text : Ink.muted; font-size: Ink.caption-size; wrap: word-wrap; }
+            if root.item.problem != "": Text { text: root.item.problem; color: Ink.warn-text; font-size: Ink.caption-size; wrap: word-wrap; }
+      }
+    }
+    // Reset sits just left of the control: a toggle keeps to the right of its column, the rest fill it.
+    IconButton {
+        icon: "undo"; quiet: true; size: 24px; colour: Ink.muted; enabled: App.free && root.resettable; accessible-label: "Reset to default";
+        opacity: root.resettable ? 1 : 0; visible: self.opacity > 0.01;
+        animate opacity { duration: Motion.moderate; easing: Motion.ease-out; enabled: Ink.motion; }
+        x: root.width - (root.item.kind == SettingKind.toggle ? 44px : root.control-width) - Ink.space-2 - self.width;
+        y: (root.height - self.height) / 2;
+        Tooltip { text: @markdown("Reset to default"); }
+        activate => { root.custom = false; root.flipped = false; root.pick = -1; App.clear(root.item.key); }
+    }
+    controls := VerticalLayout {
+            x: root.width - root.control-width; width: root.control-width;
+            height: self.preferred-height; y: (root.height - self.height) / 2;
+            alignment: center; spacing: Ink.space-2;
+            if root.item.kind == SettingKind.bindings: HorizontalLayout { spacing: Ink.space-2;
+                if root.item.chosen < 0 && !App.default-profile: VerticalLayout { alignment: center;
+                    TextLink { label: "Use built-in"; enabled: App.free; activate => { App.choose(root.item.key, 0); } }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Action { label: "Remap"; enabled: root.editable; activate => { App.edit-bindings(); } }
+                IconButton { icon: "folder"; enabled: App.free; accessible-label: "Import key bindings"; activate => { App.choose-path(root.item.key); } }
+            }
+            if root.item.kind == SettingKind.choice: Select {
+                model: root.item.choices;
+                current-index: root.pick >= 0 ? root.pick : root.item.chosen;
+                display-value: root.pick >= 0 ? root.item.choices[root.pick] : root.item.shown;
+                enabled: root.editable;
+                picked(index) => {
+                    root.custom = root.item.open && index == root.item.choices.length - 1;
+                    if !root.custom { root.pick = index == root.item.chosen ? -1 : index; App.choose(root.item.key, index); }
+                }
+            }
+            if root.custom: HorizontalLayout { spacing: Ink.space-2;
+                typed := SavedField {
+                    saved: root.item.text; placeholder: root.item.placeholder; label: root.item.title; enabled: root.editable;
+                    horizontal-stretch: 1;
+                    accepted(value) => { App.set-text(root.item.key, value); }
+                }
+                if root.item.key == "display.frame_interval": Text { text: "FPS"; color: Ink.muted; font-size: Ink.label-size; vertical-alignment: center; }
+                Action { label: "Apply"; enabled: root.editable; activate => { App.set-text(root.item.key, typed.text); root.custom = false; } }
+                IconButton { icon: "x"; quiet: true; accessible-label: "Cancel"; activate => { root.custom = false; } }
+            }
+            if root.item.kind == SettingKind.toggle: HorizontalLayout { alignment: end; Toggle { checked: root.on; label: root.item.title; enabled: root.editable; toggled(on) => {
+                // Turning ray tracing off asks first: the switch stays where it is until the warning is accepted.
+                if root.item.key == "display.load_ray_tracing" && !on { App.rt-warning-open = true; return; }
+                root.flipped = on != root.item.on; App.set-switch(root.item.key, on); } } }
+            if root.item.kind == SettingKind.slider: Slider {
+                value: root.item.number; minimum: root.item.low; maximum: root.item.high; step: root.item.step;
+                label: root.item.title; enabled: root.editable;
+                committed(value) => { App.set-number(root.item.key, value); }
+            }
+            if root.item.kind == SettingKind.text: SavedField { saved: root.item.text; placeholder: root.item.placeholder; label: root.item.title; enabled: root.editable; committed(value) => { App.set-text(root.item.key, value); } }
+            if root.item.kind == SettingKind.path: HorizontalLayout { spacing: Ink.space-2;
+                SavedField { saved: root.item.text; placeholder: root.item.placeholder; label: root.item.title; mono: true; enabled: root.editable; horizontal-stretch: 1; committed(value) => { App.set-text(root.item.key, value); } }
+                IconButton { icon: "folder"; enabled: root.editable; accessible-label: "Choose " + root.item.title; activate => { App.choose-path(root.item.key); } } }
+    }
+}
+
+export component BindingsPage inherits Rectangle {
+    VerticalLayout { padding: Ink.page-padding; spacing: Ink.space-4;
+        PageHeader { title: "Key bindings"; back: "Settings"; go-back => { App.discard-bindings(); }
+            Caption { text: App.profile; vertical-alignment: center; }
+            if App.bindings-dirty: Action { label: "Discard"; activate => { App.discard-bindings(); } }
+            Action { label: "Save to profile"; kind: ActionKind.primary; enabled: App.bindings-dirty; activate => { App.save-bindings(); } }
+        }
+        TextField { placeholder: "Search actions or keys"; label: "Search bindings"; edited(query) => { App.search-bindings(query); } }
+        Card { vertical-stretch: 1;
+            if App.binding-rows.length == 0: VerticalLayout { padding: Ink.card-padding; Caption { text: "No matching actions"; } }
+            ListView { x: Ink.card-padding; width: parent.width - Ink.card-padding * 2; height: parent.height;
+                for row in App.binding-rows: Rectangle { height: Ink.row-height-help;
+                    HorizontalLayout { spacing: Ink.space-4;
+                        VerticalLayout { alignment: center; horizontal-stretch: 1;
+                            BodyText { text: row.action; }
+                            if row.context != "": Caption { text: row.context; overflow: elide; wrap: no-wrap; }
+                        }
+                        VerticalLayout { alignment: center; Select { width: 172px; model: App.keys; current-index: row.choice; display-value: row.key;
+                            picked(index) => { App.rebind(row.index, index); }
+                        } }
+                        VerticalLayout { alignment: center;
+                            pick := Action { label: listen.has-focus ? "Press a key…" : "Change"; width: 144px; kind: listen.has-focus ? ActionKind.primary : ActionKind.secondary;
+                                activate => { listen.focus(); }
+                                listen := FocusScope { width: 0px; height: 0px; focus-on-click: false;
+                                    key-pressed(event) => {
+                                        if event.repeat { return accept; }
+                                        pick.focus();
+                                        if event.text != Key.Escape { App.capture-binding(row.index, event.text); }
+                                        return accept;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Ink.line-soft; }
+                }
+            }
+        }
+    }
+}
+
+// The Import and export section's one row.
+component TransferRow inherits Row {
+    HorizontalLayout {
+        alignment: end; spacing: Ink.space-2;
+        Action { label: "Import"; accessible-label: "Import settings"; enabled: App.free && App.config-error == ""; activate => { App.import-settings(); } }
+        Action { label: "Export"; accessible-label: "Export settings"; enabled: App.config-error == ""; activate => { App.export-settings(); } }
+    }
+}
+
+// One card of Settings: rows on the raised surface, inset from its edges.
+component SettingsCard inherits Rectangle {
+    border-width: 1px; border-color: Ink.line-soft;
+    background: Ink.raised;
+    border-radius: Ink.card-radius;
+    VerticalLayout { padding-left: Ink.space-5; padding-right: Ink.space-5; @children }
+}
+
+// A section's name above its card.
+component SettingsHeading inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> first;
+    padding-top: root.first ? 0px : Ink.space-6; padding-bottom: Ink.space-2; padding-left: 2px; spacing: Ink.space-3;
+    Text { text: root.text; color: Ink.muted; font-size: Ink.label-size; font-weight: Ink.semibold; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+    if root.note != "": Caption { text: root.note; vertical-alignment: center; wrap: no-wrap; }
+}
+
+// The settings of one group, of a search, or one of the launcher's own sections, with the group's name and a way to
+// reset all of it at the top. Each section is its own card.
+// A device seen from above, with a line from each bound button to its label.
+component ControlsDrawing inherits Rectangle {
+    in property <ControlsLayout> layout;
+    in property <int> device;
+    property <length> unit: self.width / max(1, root.layout.width);
+    height: root.layout.height * root.unit;
+    Image {
+        x: root.layout.glyph-x * root.unit; y: root.layout.glyph-y * root.unit;
+        width: root.layout.glyph-width * root.unit; height: root.layout.glyph-height * root.unit;
+        source: root.device == 0 ? @image-url("../assets/controllers/xbox.svg") : root.device == 1 ? @image-url("../assets/controllers/dualsense.svg")
+            : root.device == 2 ? @image-url("../assets/controllers/ds4.svg") : root.device == 3 ? @image-url("../assets/controllers/switch-pro.svg")
+            : root.device == 4 ? @image-url("../assets/controllers/steam-controller.svg") : @image-url("../assets/controllers/keyboard.svg");
+    }
+    Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: root.layout.width; viewbox-height: root.layout.height;
+        commands: root.layout.lines;
+        stroke: Ink.muted; stroke-width: 1px;
+    }
+    // The keyboard's keys: green with one action, yellow with several. A click opens the card that rebinds one.
+    property <int> editing: -1;
+    property <int> s0; property <int> s1; property <int> s2; property <int> s3;
+    if root.device == 5: Rectangle {
+        x: root.layout.glyph-x * root.unit; y: root.layout.glyph-y * root.unit;
+        width: root.layout.glyph-width * root.unit; height: root.layout.glyph-height * root.unit;
+        for k[i] in App.key-caps: Rectangle {
+            x: k.x * root.unit; y: k.y * root.unit; width: k.width * root.unit; height: k.height * root.unit;
+            border-radius: 6 * root.unit;
+            background: k.count > 1 ? Ink.warn.transparentize(25%) : k.count == 1 ? Ink.ok.transparentize(25%) : transparent;
+            border-width: key.has-hover && k.name != "" ? 1.5px : 0px; border-color: Ink.text;
+            key := TouchArea {
+                mouse-cursor: k.name != "" ? MouseCursor.pointer : MouseCursor.default;
+                clicked => {
+                    if k.name != "" {
+                        root.s0 = k.chosen[0]; root.s1 = k.chosen[1]; root.s2 = k.chosen[2]; root.s3 = k.chosen[3];
+                        root.editing = i;
+                    }
+                }
+            }
+            if k.count > 0: Tooltip { text: @markdown("\{k.summary}"); }
+        }
+    }
+    if root.editing >= 0: TouchArea { width: parent.width; height: parent.height; clicked => { root.editing = -1; } }
+    if root.editing >= 0 && root.editing < App.key-caps.length: card := MenuCard {
+        property <KeyCap> k: App.key-caps[root.editing];
+        width: 300px;
+        x: clamp((root.layout.glyph-x + self.k.x + self.k.width / 2) * root.unit - self.width / 2, 0px, root.width - self.width);
+        y: max(0px, (root.layout.glyph-y + self.k.y) * root.unit - self.height - 8px);
+        grow-x: self.width / 2; grow-y: self.height;
+        TouchArea {}
+        VerticalLayout {
+            padding: Ink.space-4; spacing: Ink.space-3;
+            Text { text: card.k.name; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.semibold; }
+            Select { model: App.key-actions; current-index: root.s0; picked(at) => { root.s0 = at; } }
+            Select { model: App.key-actions; current-index: root.s1; picked(at) => { root.s1 = at; } }
+            Select { model: App.key-actions; current-index: root.s2; picked(at) => { root.s2 = at; } }
+            Select { model: App.key-actions; current-index: root.s3; picked(at) => { root.s3 = at; } }
+            if card.k.more > 0: Caption { text: card.k.more == 1 ? "1 more action stays on this key." : card.k.more + " more actions stay on this key."; }
+            HorizontalLayout { alignment: end; spacing: Ink.space-2;
+                Action { label: "Cancel"; kind: ActionKind.quiet; activate => { root.editing = -1; } }
+                Action { label: "Save"; enabled: App.free;
+                    activate => { App.bind-key(App.key-caps[root.editing].name, [root.s0, root.s1, root.s2, root.s3]); root.editing = -1; } }
+            }
+        }
+    }
+    for c in root.layout.callouts: Rectangle {
+        x: c.dot-x * root.unit - 3px; y: c.dot-y * root.unit - 3px; width: 6px; height: 6px; border-radius: 3px; background: Ink.text;
+    }
+    for c in root.layout.callouts: Text {
+        // A centred label has its row's spacing in the drawing as room.
+        property <length> box: c.align == 1 ? 192 * root.unit : 240 * root.unit;
+        x: c.align == 0 ? c.x * root.unit : c.align == 1 ? c.x * root.unit - self.box / 2 : c.x * root.unit - self.box;
+        y: c.y * root.unit - 10px; width: self.box; height: 20px;
+        text: c.label; color: Ink.text; font-size: Ink.caption-size; vertical-alignment: center; overflow: elide;
+        horizontal-alignment: c.align == 0 ? TextHorizontalAlignment.left : c.align == 1 ? TextHorizontalAlignment.center : TextHorizontalAlignment.right;
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    property <bool> show-error;
+    property <bool> resetting;
+    property <string> group: App.group;
+    changed group => { root.resetting = false; }
+    property <bool> settings: App.settings-section == 0 && App.config-error == "";
+    // Rows past this width only spread the label and its control apart.
+    property <length> widest: 920px;
+    // Room past the widest rows, split to both sides so the column sits centred.
+    property <length> spare: max(0px, root.width - Ink.page-padding * 2 - root.widest);
+    VerticalLayout {
+        padding-left: Ink.page-padding + root.spare / 2; padding-right: Ink.page-padding; padding-top: Ink.space-6;
+        spacing: Ink.space-5;
+        HorizontalLayout {
+            height: Ink.control-height; spacing: Ink.space-3;
+            padding-right: root.spare / 2;
+            VerticalLayout { alignment: center; horizontal-stretch: 1; spacing: 2px;
+                PageTitle {
+                    text: App.settings-section == 1 ? "Appearance" : App.settings-section == 2 ? "Import and export" : App.settings-section == 3 ? "Controls"
+                        : App.config-error != "" ? "Configuration" : App.settings-searching ? "Search results" : App.group;
+                }
+            }
+            if root.settings && !App.settings-searching && App.group-reset && !root.resetting: VerticalLayout { alignment: center;
+                Action { label: "Reset all"; icon: "undo"; kind: ActionKind.quiet; enabled: App.free; activate => { root.resetting = true; } }
+            }
+            if root.settings && !App.settings-searching && root.resetting: HorizontalLayout { spacing: Ink.space-3;
+                Caption { text: "Reset every " + App.group + " setting to default?"; color: Ink.text; vertical-alignment: center; }
+                VerticalLayout { alignment: center; Action { label: "Cancel"; kind: ActionKind.quiet; activate => { root.resetting = false; } } }
+                VerticalLayout { alignment: center; Action { label: "Reset"; kind: ActionKind.danger; enabled: App.free; activate => { root.resetting = false; App.reset-group(); } } }
+            }
+        }
+        if App.settings-section == 1: VerticalLayout { alignment: start; padding-right: root.spare / 2;
+            SettingsCard {
+                Row { title: "Theme"; control-width: 360px; divider: App.has-install || Ink.theme == Theme.christmas;
+                    Segmented {
+                        label: "Theme";
+                        model: ["Original", "Light", "Dark", "Christmas"];
+                        current: Ink.theme == Theme.light ? 1 : Ink.theme == Theme.dark ? 2 : Ink.theme == Theme.christmas ? 3 : 0;
+                        picked(index) => { App.set-theme(index == 1 ? Theme.light : index == 2 ? Theme.dark : index == 3 ? Theme.christmas : Theme.original); }
+                    }
+                }
+                if Ink.theme == Theme.christmas: Row { title: "Falling snow";
+                    HorizontalLayout { alignment: end; Toggle { checked: Ink.snow; label: "Falling snow"; toggled(on) => { App.set-snow(on); } } }
+                }
+                if Ink.theme == Theme.christmas: Row { title: "Christmas splash screen"; help: "The title opens with the Christmas logo."; divider: App.has-install;
+                    HorizontalLayout { alignment: end; Toggle { checked: Ink.christmas-splash; label: "Christmas splash screen"; toggled(on) => { App.set-christmas-splash(on); } } }
+                }
+                if App.has-install: Row { title: "Application menu"; help: "Start AKAMKD from your desktop’s app list."; divider: false;
+                    HorizontalLayout { alignment: end;
+                        Action {
+                            label: App.has-shortcut ? "Remove shortcut" : "Add shortcut";
+                            enabled: App.free;
+                            activate => { if App.has-shortcut { App.remove-shortcut(); } else { App.add-shortcut(); } }
+                        }
+                    }
+                }
+            }
+        }
+        if App.settings-section == 3: VerticalLayout { alignment: start; spacing: Ink.space-4; padding-right: root.spare / 2;
+            Segmented {
+                label: "Device";
+                model: ["Xbox", "DualSense", "DualShock 4", "Switch Pro", "Steam Controller", "Keyboard"];
+                current: App.controls-device;
+                picked(index) => { App.controls-device = index; }
+            }
+            if App.controls-device < App.controls.length: SettingsCard {
+                VerticalLayout { padding: Ink.space-5;
+                    ControlsDrawing { layout: App.controls[App.controls-device]; device: App.controls-device; }
+                }
+            }
+        }
+        if App.settings-section == 2: VerticalLayout { alignment: start; padding-right: root.spare / 2;
+            SettingsCard {
+                TransferRow { title: "Settings file"; help: "Pick whole pages or single settings. Folders, drivers and the chosen monitor stay on this PC."; }
+                Row { title: "Saves"; help: "Continue your progress from another build."; divider: false;
+                    HorizontalLayout { alignment: end;
+                        Action { label: "Import"; accessible-label: "Import saves"; enabled: App.free && App.config-error == ""; activate => { App.import-saves(); } }
+                    }
+                }
+            }
+        }
+        if App.settings-section == 0 && App.config-error != "": VerticalLayout { alignment: start; padding-right: root.spare / 2;
+            SettingsCard {
+                VerticalLayout { padding-top: Ink.space-5; padding-bottom: Ink.space-5; spacing: Ink.space-4;
+                    SectionTitle { text: App.repair-key != "" ? "Invalid setting" : "Couldn’t load settings"; }
+                    if App.repair-key != "": BodyText { text: App.repair-key; }
+                    if App.repair-key != "": Caption { text: "Reset keeps a backup and leaves other settings unchanged."; }
+                    if App.repair-key == "" || root.show-error: Text { text: App.config-shown + "\n" + App.config-error; wrap: word-wrap; color: Ink.muted; font-family: Ink.mono-family; font-size: Ink.mono-size; }
+                    HorizontalLayout { alignment: start; spacing: Ink.space-3;
+                        if App.repair-key != "": Action { label: "Reset setting"; kind: ActionKind.primary; enabled: App.free; activate => { App.repair-config(); } }
+                        if App.config-exists: Action { label: "Open config.toml"; activate => { App.open(App.config-path); } }
+                        Action { label: "Reload"; enabled: App.free; activate => { App.refresh(); } }
+                        if App.repair-key != "": VerticalLayout { alignment: center;
+                            TextLink { label: root.show-error ? "Hide details" : "Show details"; activate => { root.show-error = !root.show-error; } }
+                        }
+                    }
+                }
+            }
+        }
+        // The scroll area runs out to the window edge, so its bar sits there, past the page margin.
+        if root.settings: Rectangle { vertical-stretch: 1;
+        scroll := ScrollView {
+            x: 0px; y: 0px; width: parent.width + Ink.page-padding; height: parent.height;
+            content-width: self.visible-width;
+            contents := VerticalLayout {
+                padding-bottom: Ink.page-padding; padding-right: max(Ink.page-padding, scroll.visible-width - root.widest);
+                spacing: 0px; alignment: start;
+                if App.settings.length == 0 && App.settings-searching: Caption {
+                    text: App.show-diagnostics ? "No setting matches the search." : "No setting matches the search. Dev options adds the Profiling and Dev groups.";
+                    color: Ink.disabled;
+                }
+                for s[i] in App.settings: entry := VerticalLayout {
+                    property <bool> first: i == 0 || s.section != App.settings[i - 1].section;
+                    property <bool> last: i == App.settings.length - 1 || s.section != App.settings[i + 1].section;
+                    property <bool> steam: s.key == "game" && !App.settings-searching;
+                    if entry.first: SettingsHeading { text: s.section; note: s.section-note; first: i == 0; }
+                    Rectangle {
+                        background: Ink.raised;
+                        border-top-left-radius: entry.first ? Ink.card-radius : 0px; border-top-right-radius: self.border-top-left-radius;
+                        border-bottom-left-radius: entry.last && !entry.steam ? Ink.card-radius : 0px; border-bottom-right-radius: self.border-bottom-left-radius;
+                        HorizontalLayout { padding-left: Ink.space-5; padding-right: Ink.space-5;
+                            SettingRow {
+                                item: s;
+                                divider: !entry.last || entry.steam;
+                                picked: s.key == App.focus-key;
+                                settings-reset: App.settings-reset;
+                                // Its place in the scrolled content; the row a Profiles pencil opened scrolls into view once
+                                // the layout has placed it.
+                                property <length> at: self.absolute-position.y - contents.absolute-position.y;
+                                changed at => { self.bring-into-view(); }
+                                changed picked => { self.bring-into-view(); }
+                                function bring-into-view() {
+                                    if self.picked { scroll.content-y = max(scroll.visible-height - scroll.content-height, min(0px, Ink.space-5 - self.at)); }
+                                }
+                            }
+                        }
+                    }
+                    if entry.steam: Rectangle {
+                        background: Ink.raised;
+                        border-bottom-left-radius: entry.last ? Ink.card-radius : 0px; border-bottom-right-radius: self.border-bottom-left-radius;
+                        HorizontalLayout { padding-left: Ink.space-5; padding-right: Ink.space-5;
+                            Row {
+                                title: "Add to Steam"; divider: !entry.last;
+                                HorizontalLayout { spacing: Ink.space-2;
+                                    launcher := Action { label: "Launcher"; horizontal-stretch: 1; enabled: App.free && !App.adding-to-steam;
+                                        // With more than one profile, it asks which one the shortcut opens to.
+                                        activate => { if App.profiles.length > 1 { open-to.show(); } else { App.add-to-steam(false, -1); } } }
+                                    Action { label: "Game"; horizontal-stretch: 1; enabled: App.free && !App.adding-to-steam && s.text != "";
+                                        activate => { App.add-to-steam(true, -1); } }
+                                    open-to := PopupWindow {
+                                        close-policy: PopupClosePolicy.close-on-click-outside;
+                                        x: launcher.x; y: launcher.y + launcher.height + Ink.space-1; width: max(launcher.width, 240px);
+                                        MenuCard {
+                                            grow-x: launcher.width / 2;
+                                            VerticalLayout {
+                                                padding: Ink.space-1 + 2px; spacing: 2px;
+                                                HorizontalLayout { padding-left: Ink.space-3; height: 30px; Text { text: "Opens to"; color: Ink.muted; font-size: Ink.caption-size; font-weight: Ink.medium; vertical-alignment: center; } }
+                                                // At most seven at a time, fewer when the window has no room below; more profiles scroll.
+                                                ScrollView {
+                                                    property <length> around: (Ink.space-1 + 2px) * 2 + 30px + 2px;
+                                                    property <length> room: Ink.window-height - launcher.absolute-position.y - launcher.height - Ink.space-1 - Ink.space-4 - self.around;
+                                                    height: min(min(App.profiles.length, 7) * 42px - 2px, max(40px, self.room));
+                                                    content-width: self.visible-width;
+                                                    accessible-role: list;
+                                                    VerticalLayout {
+                                                        spacing: 2px; alignment: start;
+                                                        for p[i] in App.profiles: Pressable {
+                                                            height: 40px;
+                                                            accessible-role: AccessibleRole.button; accessible-label: p.name;
+                                                            activate => { open-to.close(); App.add-to-steam(false, i); }
+                                                            HorizontalLayout {
+                                                                padding-left: Ink.space-3; padding-right: Ink.space-3; spacing: Ink.space-3;
+                                                                VerticalLayout { alignment: center; Dot { colour: p.colour; } }
+                                                                Text { text: p.name; color: Ink.text; font-size: Ink.label-size; font-weight: p.active ? Ink.semibold : Ink.regular; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+        if !root.settings: Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// One entry of the Settings sidebar. The sidebar draws the selection under it and slides it between entries.
+component NavItem inherits Pressable {
+    in property <string> title;
+    in property <string> icon;
+    in property <bool> selected;
+    in property <bool> dot;
+    height: 36px;
+    feedback: false; focus-ring: false;
+    accessible-role: AccessibleRole.list-item; accessible-label: root.title; accessible-item-selected: root.selected;
+    Rectangle {
+        border-radius: Ink.control-radius;
+        background: !root.selected && root.hovered ? Ink.control : transparent;
+        border-width: Ink.focus-visible && root.has-focus ? 2px : 0px; border-color: Ink.focus;
+        animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
+        HorizontalLayout {
+            padding-left: Ink.space-3; padding-right: Ink.space-3; spacing: Ink.space-3;
+            VerticalLayout { alignment: center; Glyph { name: root.icon; colour: root.selected ? Ink.accent : Ink.muted; } }
+            Text {
+                text: root.title; color: root.selected ? Ink.accent : root.hovered ? Ink.text : Ink.muted;
+                font-size: Ink.label-size; font-weight: root.selected ? Ink.semibold : Ink.medium;
+                vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                animate color { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
+            }
+            if root.dot: VerticalLayout { alignment: center; Dot { colour: Ink.accent; width: 6px; height: 6px; border-radius: 3px; } }
+        }
+    }
+}
+
+// The Settings sidebar: the title's settings by group, then the launcher's own pages. The selection is one pill that
+// slides to the chosen entry, as in Quick settings.
+export component SettingsNav inherits Rectangle {
+    property <length> pitch: 38px;
+    property <length> label: 30px;
+    property <length> gap: Ink.space-5;
+    property <bool> settings: App.page == Page.settings;
+    property <int> game: root.settings && App.settings-section == 0 && !App.settings-searching && App.config-error == "" ? App.group-index : -1;
+    property <int> own: App.page == Page.profiles ? 0 : root.settings && App.settings-section == 1 ? 1 : root.settings && App.settings-section == 2 ? 2
+        : App.page == Page.updates ? 3 : App.page == Page.logs || App.page == Page.captures ? 4 : App.page == Page.privacy ? 5 : root.settings && App.settings-section == 3 ? 6 : -1;
+    // A configuration that does not load shows one entry in place of the groups.
+    property <int> games: App.config-error != "" ? 1 : min(App.title-groups, App.groups.length);
+    property <int> devs: App.config-error != "" ? 0 : App.groups.length - root.games;
+    property <length> own-top: root.label + root.games * root.pitch + root.gap + root.label;
+    property <int> owns: App.controls-ready ? 7 : 6;
+    property <length> dev-top: root.own-top + root.owns * root.pitch + root.gap + root.label;
+    // The developer groups slide open under the switch's move down, and slide shut before they leave the list.
+    property <bool> closing;
+    property <float> dev-open: App.show-diagnostics && !root.closing && root.devs > 0 ? 1 : 0;
+    animate dev-open { duration: 260ms; easing: Motion.ease-out; enabled: Ink.motion; }
+    property <length> dev-block: root.gap + root.label + root.devs * root.pitch;
+    collapse := Timer { interval: 260ms; running: false; triggered => { self.running = false; App.toggle-diagnostics(false); root.closing = false; } }
+    // The switch for the developer settings stays last, under them when they show.
+    property <length> switch-y: root.own-top + root.owns * root.pitch + root.dev-block * root.dev-open + root.gap / 2;
+    height: root.switch-y + root.pitch;
+    function go(section: int) {
+        App.settings-section = section;
+        if App.settings-searching { App.settings-query = ""; App.search-settings(""); }
+        if App.page != Page.settings { Nav.go(Page.settings); }
+    }
+    if root.game >= 0 || root.own >= 0: Rectangle {
+        x: 0px; width: parent.width; height: root.pitch - 2px;
+        y: root.game >= root.games ? root.dev-top + (root.game - root.games) * root.pitch
+            : root.game >= 0 ? root.label + root.game * root.pitch : root.own-top + max(0, root.own) * root.pitch;
+        border-radius: Ink.control-radius;
+        background: Ink.selected;
+        animate y { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); enabled: Ink.motion; }
+        Rectangle { x: 0px; y: Ink.space-2; width: 3px; height: parent.height - Ink.space-2 * 2; border-radius: 1.5px; background: Ink.accent; }
+    }
+    Text { x: Ink.space-3; y: 0px; height: root.label; text: "GAME"; letter-spacing: 1px; color: Ink.disabled; font-size: Ink.caption-size; font-weight: Ink.semibold; vertical-alignment: center; }
+    if App.config-error != "": NavItem { x: 0px; y: root.label; width: parent.width; title: "Configuration"; icon: "alert"; selected: root.settings && App.settings-section == 0;
+        activate => { root.go(0); } }
+    Rectangle {
+        x: 0px; y: root.own-top + root.owns * root.pitch; width: parent.width; height: root.dev-block * root.dev-open;
+        clip: true;
+        if root.devs > 0: Text { x: Ink.space-3; y: root.gap; height: root.label; text: "Developer"; color: Ink.disabled; font-size: Ink.caption-size; font-weight: Ink.semibold; vertical-alignment: center; }
+        for g[i] in App.config-error == "" ? App.groups : []: NavItem {
+            x: 0px; y: root.gap + root.label + (i - root.games) * root.pitch; width: parent.width; visible: i >= root.games;
+            title: g; selected: i == root.game;
+            icon: g == "Profiling" ? "activity" : g == "Dev" ? "terminal" : "box";
+            activate => { App.select-group(g); root.go(0); }
+        }
+    }
+    for g[i] in App.config-error == "" ? App.groups : []: NavItem {
+        x: 0px; y: root.label + i * root.pitch; width: parent.width; visible: i < root.games;
+        title: g; selected: i == root.game;
+        icon: g == "General" ? "sliders" : g == "Paths" ? "folder" : g == "Graphics" ? "layers" : g == "Display" ? "monitor"
+            : g == "Input" ? "keyboard" : g == "Overlays" ? "gauge" : g == "System" ? "cpu" : g == "Discord" ? "discord"
+            : g == "Profiling" ? "activity" : g == "Dev" ? "terminal" : "box";
+        activate => { App.select-group(g); root.go(0); }
+    }
+    // Shows the Profiling and Dev groups.
+    Rectangle {
+        x: 0px; y: root.switch-y; width: parent.width; height: root.pitch - 2px;
+        HorizontalLayout {
+            padding-left: Ink.space-3; padding-right: Ink.space-2; spacing: Ink.space-3;
+            VerticalLayout { alignment: center; Glyph { name: "code"; colour: Ink.muted; } }
+            Text { text: "Dev options"; color: Ink.muted; font-size: Ink.label-size; font-weight: Ink.medium; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; Toggle { checked: App.show-diagnostics && !root.closing; label: "Dev options";
+                toggled(v) => {
+                    if v { root.closing = false; collapse.running = false; App.toggle-diagnostics(true); }
+                    else if Ink.motion { root.closing = true; collapse.running = true; }
+                    else { App.toggle-diagnostics(false); }
+                } } }
+        }
+    }
+    Text { x: Ink.space-3; y: root.own-top - root.label; height: root.label; text: "AKAMKD"; letter-spacing: 1px; color: Ink.disabled; font-size: Ink.caption-size; font-weight: Ink.semibold; vertical-alignment: center; }
+    NavItem { x: 0px; y: root.own-top; width: parent.width; title: "Profiles"; icon: "list"; selected: root.own == 0; activate => { Nav.go(Page.profiles); } }
+    NavItem { x: 0px; y: root.own-top + root.pitch; width: parent.width; title: "Appearance"; icon: "contrast"; selected: root.own == 1; activate => { root.go(1); } }
+    NavItem { x: 0px; y: root.own-top + root.pitch * 2; width: parent.width; title: "Import and export"; icon: "save"; selected: root.own == 2; activate => { root.go(2); } }
+    NavItem { x: 0px; y: root.own-top + root.pitch * 3; width: parent.width; title: "Updates"; icon: "download"; dot: App.announce-update; selected: root.own == 3; activate => { Nav.go(Page.updates); } }
+    NavItem { x: 0px; y: root.own-top + root.pitch * 4; width: parent.width; title: "Diagnostics"; icon: "activity"; selected: root.own == 4; activate => { Nav.go(Page.logs); } }
+    NavItem { x: 0px; y: root.own-top + root.pitch * 5; width: parent.width; title: "Privacy"; icon: "shield"; selected: root.own == 5; activate => { Nav.go(Page.privacy); } }
+    if App.controls-ready: NavItem { x: 0px; y: root.own-top + root.pitch * 6; width: parent.width; title: "Controls"; icon: "gamepad"; selected: root.own == 6; activate => { root.go(3); } }
+}

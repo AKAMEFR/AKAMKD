@@ -1,0 +1,152 @@
+import { Ink, Pressable, Glyph, Action, ActionKind, Card, Toggle, Pill, PillVariant, TextLink, TextField, Segmented, PageTitle, SectionTitle, BodyText, Caption, ScrollView } from "kit.slint";
+import { LogPane } from "log.slint";
+import { Replay } from "replay.slint";
+import { Page, Nav, BenchmarkRunItem, App } from "launcher-model.slint";
+import { StopAction, ShaderProgress } from "shell.slint";
+
+component HistoryCells inherits Rectangle {
+    in property <BenchmarkRunItem> item;
+    in property <bool> heading;
+    property <color> tone: root.heading ? Ink.muted : Ink.text;
+    property <length> size: root.heading ? Ink.caption-size : Ink.label-size;
+    // A named run leads with its name and keeps its time underneath.
+    property <bool> named: !root.heading && root.item.name != "";
+    HorizontalLayout {
+        padding-left: Ink.space-5; padding-right: Ink.space-5; spacing: Ink.space-4;
+        VerticalLayout {
+            width: 240px; alignment: center;
+            Text { text: root.heading ? "Run" : root.named ? root.item.name : root.item.when; color: root.tone; font-size: root.size; font-weight: root.named ? Ink.semibold : Ink.regular; overflow: elide;
+                if root.named: Tooltip { text: @markdown("\{root.item.name}"); }
+            }
+            if root.named: Text { text: root.item.when; color: Ink.muted; font-size: Ink.caption-size; overflow: elide; }
+        }
+        Text { text: root.heading ? "Output" : root.item.output; width: 120px; color: root.tone; font-size: root.size; vertical-alignment: center; overflow: elide; }
+        HorizontalLayout {
+            spacing: Ink.space-2; horizontal-stretch: 1;
+            if !root.heading && root.item.problem != "": VerticalLayout { alignment: center; Pill { label: root.item.problem; variant: PillVariant.warn; } }
+            Text { text: root.heading ? "Upscaler" : root.item.preset; color: root.tone; font-size: root.size; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        }
+        Text { text: root.heading ? "Avg FPS" : root.item.fps != "" ? root.item.fps : "—"; width: 80px; color: root.heading || root.item.fps != "" ? root.tone : Ink.disabled; font-size: root.size; font-weight: root.heading ? Ink.medium : Ink.semibold; horizontal-alignment: right; vertical-alignment: center; }
+        Text { text: root.heading ? "1% low" : root.item.low != "" ? root.item.low : "—"; width: 74px; color: root.heading || root.item.low != "" ? root.tone : Ink.disabled; font-size: root.size; horizontal-alignment: right; vertical-alignment: center; }
+        if !root.heading && root.item.instrumented: HorizontalLayout { width: 104px; alignment: end;
+            VerticalLayout { alignment: center; Pill { label: root.item.replay ? "Replay" : "Recorded"; } }
+        }
+        if root.heading || !root.item.instrumented: Text { text: root.heading ? "Avg change" : root.item.delta != "" ? root.item.delta : "—"; width: 104px;
+            color: root.heading || root.item.delta != "" ? root.tone : Ink.disabled; font-size: root.size; horizontal-alignment: right; vertical-alignment: center;
+            if root.item.baseline != "": Tooltip { text: @markdown("Compared with \{root.item.baseline}"); }
+        }
+        VerticalLayout { width: Ink.icon-size; alignment: center; if !root.heading: Glyph { name: "chevron-right"; colour: Ink.muted; } }
+    }
+}
+
+component BenchmarkRow inherits Pressable {
+    in property <BenchmarkRunItem> item;
+    in property <bool> divider: true;
+    height: Ink.row-height;
+    accessible-role: AccessibleRole.list-item; accessible-label: (root.item.name != "" ? root.item.name + " " : "") + root.item.when + " " + root.item.problem + " " + root.item.fps + " FPS";
+    activate => { App.open-benchmark(root.item.id); }
+    HistoryCells { item: root.item; }
+    // The first cell renames the run in place; the rest of the row still opens it.
+    property <bool> editing;
+    if !root.editing: TouchArea {
+        x: Ink.space-5; width: 240px; mouse-cursor: text;
+        clicked => { root.editing = true; }
+    }
+    // The editor closes when the typing area loses the focus; a typed name is committed before that.
+    if root.editing: TextField {
+        x: Ink.space-5 - 2px; width: 244px; y: (parent.height - Ink.control-height) / 2;
+        label: "Run name"; placeholder: "Name this run"; text: root.item.name;
+        init => { self.focus-all(); }
+        accepted => { root.editing = false; }
+        committed(text) => { App.rename-benchmark(root.item.id, text); }
+        changed editing => { if !self.editing { root.editing = false; } }
+    }
+    if root.divider: Rectangle { x: Ink.space-5; width: parent.width - Ink.space-5 * 2; y: parent.height - 1px; height: 1px; background: Ink.line-soft; }
+}
+
+// One figure of the Benchmarks summary: a big number, what it is, and when.
+component BenchmarkFigure inherits Card {
+    in property <string> label;
+    in property <string> value;
+    in property <string> unit;
+    in property <string> detail;
+    // Equal thirds, whatever each one says.
+    horizontal-stretch: 1; preferred-width: 0px; min-width: 0px;
+    VerticalLayout {
+        padding: Ink.space-5; spacing: Ink.space-1;
+        Text { text: root.label; color: Ink.muted; font-size: Ink.caption-size; font-weight: Ink.medium; }
+        HorizontalLayout { spacing: Ink.space-2; alignment: start;
+            Text { text: root.value; color: Ink.text; font-size: 28px; font-weight: Ink.semibold; vertical-alignment: bottom; }
+            if root.unit != "": VerticalLayout { alignment: end; padding-bottom: 4px;
+                Text { text: root.unit; color: Ink.muted; font-size: Ink.label-size; } }
+        }
+        Text { text: root.detail; color: Ink.muted; font-size: Ink.caption-size; overflow: elide; }
+    }
+}
+
+export component BenchmarkPage inherits Rectangle {
+    property <bool> save-images;
+    property <bool> show-log;
+    VerticalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
+        spacing: Ink.space-5;
+        // The page's name and its actions, as on Mods.
+        HorizontalLayout { height: Ink.control-height; spacing: Ink.space-3;
+            PageTitle { text: "Benchmarks"; vertical-alignment: center; }
+            if App.benchmark-runs.length > 0 && (root.width >= 1180px || App.output-name != "AKAMKD benchmark"): Text { text: App.benchmark-runs.length + (App.benchmark-runs.length == 1 ? " run" : " runs"); color: Ink.muted; font-size: Ink.body-size; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if App.output != "" && App.output-name == "AKAMKD benchmark": Action { kind: ActionKind.quiet; icon: "terminal"; label: root.show-log ? "Hide log" : "Show log"; activate => { root.show-log = !root.show-log; } }
+            Action { label: "Open folder"; icon: "folder"; enabled: App.benchmark-folder != ""; activate => { App.open(App.benchmark-folder); } }
+            if !App.benchmarking: Segmented {
+                width: 278px; label: "Benchmark mode"; model: ["Performance", "Frame replay"]; current: App.frame-options ? 1 : 0; enabled: App.free;
+                picked(index) => { App.frame-options = index == 1; }
+            }
+            if !App.benchmarking: Action {
+                label: App.frame-options ? "Record Rush hour" : "Start Rush hour";
+                kind: ActionKind.primary; icon: "play"; enabled: App.free && App.ready;
+                activate => { if App.frame-options { App.record-frames(root.save-images); } else { App.benchmark(); } }
+            }
+            if App.benchmarking: StopAction {}
+        }
+        if App.frame-options && !App.benchmarking: Card { VerticalLayout {
+            padding: Ink.space-5; spacing: Ink.space-3;
+            HorizontalLayout { spacing: Ink.space-4;
+                VerticalLayout { spacing: Ink.space-1; alignment: center; horizontal-stretch: 1;
+                    SectionTitle { text: "10 frames per scene"; }
+                    Caption { text: "Recorded runs don’t count toward FPS comparisons."; wrap: word-wrap; }
+                }
+                HorizontalLayout { spacing: Ink.space-2; alignment: start;
+                    VerticalLayout { alignment: center; Toggle { checked: root.save-images; label: "Save image layers"; toggled(on) => { root.save-images = on; } } }
+                    Caption { text: "Save image layers"; vertical-alignment: center; }
+                }
+                Action { label: "Open recording"; enabled: App.free; activate => { Replay.open(); } }
+            }
+            if root.save-images: Caption { text: "Image layers can take several gigabytes per run."; }
+        } }
+        if !App.ready && !App.benchmarking && App.headline != "": HorizontalLayout { spacing: Ink.space-3; alignment: start;
+            BodyText { text: App.headline; }
+            TextLink { label: "View checks"; activate => { Nav.go(Page.home); } }
+        }
+        if App.benchmarking && App.preparing: ShaderProgress { vertical-stretch: 0; }
+        if App.benchmark-status != "" && !(App.benchmarking && App.preparing): BodyText { text: App.stopping && App.benchmarking ? "Stopping…" : App.benchmark-status; }
+        if App.benchmark-summary.shown: HorizontalLayout { spacing: Ink.space-4;
+            BenchmarkFigure { label: "Latest"; value: App.benchmark-summary.fps; unit: "FPS"; detail: App.benchmark-summary.when + " · " + App.benchmark-summary.setup; }
+            BenchmarkFigure { label: "1% low"; value: App.benchmark-summary.low != "" ? App.benchmark-summary.low : "—"; unit: App.benchmark-summary.low != "" ? "FPS" : ""; detail: "Latest run"; }
+            BenchmarkFigure { label: "Best"; value: App.benchmark-summary.best; unit: "FPS"; detail: App.benchmark-summary.best-when + " · same setup"; }
+        }
+        Card { vertical-stretch: 1;
+            VerticalLayout {
+                if App.benchmark-runs.length == 0: VerticalLayout { vertical-stretch: 1; alignment: center; spacing: Ink.space-2;
+                    Text { text: App.reading-history ? "Loading runs…" : "No runs yet"; color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; horizontal-alignment: center; }
+                }
+                if App.benchmark-runs.length > 0: HistoryCells { heading: true; height: Ink.control-height + Ink.space-2; }
+                if App.benchmark-runs.length > 0: ScrollView { vertical-stretch: 1; content-width: self.visible-width;
+                    VerticalLayout { alignment: start;
+                        for r[i] in App.benchmark-runs: BenchmarkRow { item: r; divider: i < App.benchmark-runs.length - 1; }
+                    }
+                }
+            }
+        }
+        if root.show-log && App.output != "" && App.output-name == "AKAMKD benchmark": LogPane { height: 180px; name: "Benchmark log"; text: App.output; source: App.output-source; }
+    }
+}

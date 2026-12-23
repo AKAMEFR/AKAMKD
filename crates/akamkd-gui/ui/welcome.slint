@@ -1,0 +1,275 @@
+import { Ink, Motion, Glyph, Action, Button, ActionKind, Card, Select, Pill, PillVariant, Icon, PrimaryButton, Segmented, Row, IconButton, PageTitle, BodyText, Caption, ScrollView } from "kit.slint";
+import { TitleBar, WindowAction } from "window.slint";
+import { StepState, Component, StepItem, App } from "launcher-model.slint";
+import { Wordmark } from "shell.slint";
+import { PageIn } from "page-kit.slint";
+
+// One line of the first run's summary.
+component WelcomeFact inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> divider: true;
+    padding-top: Ink.space-3; padding-bottom: Ink.space-3; spacing: Ink.space-4;
+    Text { text: root.label; color: Ink.muted; font-size: Ink.label-size; width: 140px; }
+    Text { text: root.value; color: Ink.text; font-size: Ink.label-size; horizontal-stretch: 1; overflow: elide; }
+}
+
+// One row of the first run's Graphics Components step: what the component is for, where it stands, and Install.
+component WelcomeComponent inherits Rectangle {
+    in property <StepItem> item;
+    in property <bool> divider: true;
+    property <bool> amd-driver: root.item.component == Component.mesa;
+    property <string> about:
+        root.item.component == Component.mesa ? "The graphics driver the title runs on. Required on AMD cards."
+        : root.item.component == Component.fsr4 ? "AMD's upscaler: a sharper picture from a lower render resolution."
+        : root.item.component == Component.fsr-mfg ? "Adds up to three generated frames for each one rendered."
+        : root.item.component == Component.ray-regeneration ? "Cleaner reflections and shadows on Radeon RX 9000 cards."
+        : root.item.component == Component.dlss ? "NVIDIA's upscaler, for GeForce RTX cards."
+        : root.item.component == Component.dlssg ? "NVIDIA's frame generation, for GeForce RTX 40 cards and newer."
+        : root.item.component == Component.xess ? "Intel's upscaler, for most recent cards."
+        : root.item.component == Component.dlssnr ? (root.running || root.item.state == StepState.failed ? "Refines detail on Radeon RX 9000 cards." : root.item.meta)
+        : root.item.component == Component.xefg ? "Intel's frame generation."
+        : "Frame generation for any card, in beta.";
+    property <bool> running: root.item.state == StepState.running;
+    property <bool> done: root.item.state == StepState.done;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-top: Ink.space-3; padding-bottom: Ink.space-3; spacing: Ink.space-4;
+            VerticalLayout { alignment: center; Icon {
+                name: root.done ? "check" : root.running ? "active-dot" : root.item.state == StepState.failed ? "cross" : "pending-ring";
+                colour: root.done ? Ink.ok : root.running || root.item.state == StepState.failed ? Ink.accent : root.amd-driver ? Ink.warn : Ink.line; } }
+            VerticalLayout {
+                alignment: center; spacing: 2px; horizontal-stretch: 1;
+                HorizontalLayout { spacing: Ink.space-2; alignment: start;
+                    Text { text: root.item.title; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.semibold; vertical-alignment: center; }
+                    if root.amd-driver && !root.done: VerticalLayout { alignment: center; Pill { label: "Required on AMD"; variant: PillVariant.warn; } }
+                }
+                Text { text: root.about; color: Ink.muted; font-size: Ink.caption-size; wrap: word-wrap; }
+                if root.running || root.item.state == StepState.failed: Text { text: root.item.meta; color: root.running ? Ink.muted : Ink.warn-text; font-size: Ink.caption-size; wrap: word-wrap; }
+                if root.running && root.item.progress > 0: VerticalLayout { padding-top: Ink.space-1;
+                    Rectangle { height: Ink.space-1; border-radius: self.height / 2; background: Ink.control; clip: true;
+                        Rectangle { x: 0; width: parent.width * root.item.progress; border-radius: parent.height / 2; background: Ink.accent; } } }
+            }
+            VerticalLayout { alignment: center;
+                Action {
+                    label: root.done ? "Installed" : root.item.component == Component.dlssnr ? "Choose model…" : root.item.state == StepState.failed ? "Retry" : "Install";
+                    icon: root.done ? "check" : root.item.component == Component.dlssnr ? "folder" : root.item.state == StepState.failed ? "refresh" : "download";
+                    kind: root.amd-driver && !root.done ? ActionKind.primary : ActionKind.secondary;
+                    enabled: App.free && !root.done; activate => { App.setup(root.item.component); }
+                }
+            }
+        }
+        if root.divider: Rectangle { height: 1px; background: Ink.line-soft; }
+    }
+}
+
+// The first run: five steps on one quiet page, nothing written until Finish.
+export component WelcomePage inherits Rectangle {
+    callback window-action(WindowAction);
+    property <int> steps: 5;
+    property <int> installed: App.steps-installed;
+    property <bool> can-continue: App.welcome-step != 0 || App.welcome-game-ok;
+    background: Ink.page;
+    border-radius: Ink.window-radius;
+    TouchArea {}
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape && App.welcome-step > 0 {
+                App.welcome-step -= 1;
+                return accept;
+            }
+            reject
+        }
+    }
+    property <length> panel: root.width >= 1100px ? root.width * 0.61 : root.width;
+    if root.width > root.panel: Rectangle {
+        x: root.panel; width: root.width - root.panel; height: root.height;
+        clip: true; background: #101329;
+        Image {
+            source: @image-url("../assets/brand/sundown.svg");
+            width: max(parent.width * 2, parent.height * 1440 / 520);
+            height: self.width * 520 / 1440;
+            x: parent.width / 2 - self.width * 0.72;
+            y: (parent.height - self.height) / 2; image-fit: fill;
+        }
+        Rectangle { background: @linear-gradient(180deg, #0d102087 0%, #0d102000 26%); }
+    }
+    VerticalLayout {
+        width: min(root.panel - 64px, 610px);
+        x: (root.panel - self.width) / 2;
+        padding-top: 48px; padding-bottom: Ink.page-padding; spacing: Ink.space-4;
+        Text { text: "AKAMKD    /    SETUP     0" + (App.welcome-step + 1) + "   /   0" + root.steps;
+            color: Ink.accent; font-family: Ink.mono-family; letter-spacing: 1px; font-size: 13px; font-weight: Ink.semibold; }
+        // Where the steps stand: a short bar each, the done ones in the accent.
+        HorizontalLayout {
+            spacing: Ink.space-2; height: 4px;
+            for i in root.steps: Rectangle {
+                border-radius: 2px; background: Ink.control;
+                Rectangle {
+                    x: 0; height: parent.height; border-radius: 2px; background: Ink.accent;
+                    width: i <= App.welcome-step ? parent.width : 0px;
+                    animate width { duration: Motion.moderate; easing: Motion.ease-out; enabled: Ink.motion; }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if App.welcome-step == 0: PageIn {
+                VerticalLayout {
+                    alignment: center; spacing: Ink.space-5;
+                    padding-bottom: Ink.space-8;
+                    HorizontalLayout { alignment: start; Wordmark { size: 64px; } }
+                    VerticalLayout { spacing: Ink.space-2;
+                        PageTitle { text: "Welcome"; }
+                        BodyText { text: "Choose your game folder to get started. You can change it later in Settings."; }
+                    }
+                    Card {
+                        HorizontalLayout {
+                            padding: Ink.space-4; spacing: Ink.space-4;
+                            VerticalLayout { alignment: center; Glyph { name: "folder"; colour: App.welcome-game-ok ? Ink.ok : Ink.muted; } }
+                            VerticalLayout { alignment: center; spacing: 2px; horizontal-stretch: 1;
+                                Text { text: App.welcome-game != "" ? App.welcome-game : "Title folder"; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.semibold; overflow: elide; }
+                                Text {
+                                    text: App.welcome-game-note != "" ? App.welcome-game-note : "Holds game_scarlett_master.exe and shaders.rpf.";
+                                    color: App.welcome-game == "" ? Ink.muted : App.welcome-game-ok ? Ink.ok : Ink.accent;
+                                    font-size: Ink.caption-size; wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout { alignment: center; Button { label: App.welcome-game != "" ? "Change" : "Choose"; activate => { App.welcome-pick-game(); } } }
+                        }
+                    }
+                }
+            }
+            if App.welcome-step == 1: PageIn {
+                VerticalLayout {
+                    alignment: center; spacing: Ink.space-5;
+                    padding-bottom: Ink.space-8;
+                    VerticalLayout { spacing: Ink.space-2;
+                        PageTitle { text: "Saves"; }
+                        BodyText { text: "Bring saves from another emulator, another PC or an earlier install. The originals stay where they are."; }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding-left: Ink.space-4; padding-right: Ink.space-3;
+                            for folder[i] in App.welcome-saves: HorizontalLayout {
+                                spacing: Ink.space-3; height: Ink.row-height;
+                                VerticalLayout { alignment: center; Glyph { name: "save"; colour: Ink.muted; } }
+                                Text { text: folder; color: Ink.text; font-size: Ink.label-size; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                VerticalLayout { alignment: center;
+                                    IconButton { icon: "x"; quiet: true; size: 34px; colour: Ink.muted; accessible-label: "Remove " + folder; activate => { App.welcome-remove-saves(i); } }
+                                }
+                            }
+                            HorizontalLayout {
+                                height: Ink.row-height + Ink.space-2; alignment: start;
+                                VerticalLayout { alignment: center; Action { label: "Add a folder"; icon: "plus"; kind: ActionKind.quiet; activate => { App.welcome-add-saves(); } } }
+                            }
+                        }
+                    }
+                    Caption { text: "AKAMKD finds the title's saves anywhere inside the folders you add, and keeps a copy of any save they replace."; }
+                }
+            }
+            if App.welcome-step == 2: PageIn {
+                VerticalLayout {
+                    alignment: center; spacing: Ink.space-5;
+                    padding-bottom: Ink.space-8;
+                    VerticalLayout { spacing: Ink.space-2;
+                        PageTitle { text: "Graphics"; }
+                        BodyText { text: "The same choices as Quick settings on the home page."; }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding-left: Ink.space-5; padding-right: Ink.space-4;
+                            Row { title: "Graphics card"; control-width: 300px;
+                                Select { model: App.gpus; current-index: App.welcome-gpu; accessible-label: "Graphics card"; picked(i) => { App.welcome-pick-gpu(i); } }
+                            }
+                            Row { title: "Display"; control-width: 300px;
+                                Select { model: App.monitors; current-index: App.welcome-monitor; accessible-label: "Display"; picked(i) => { App.welcome-pick-monitor(i); } }
+                            }
+                            Row { title: "Resolution"; control-width: 300px;
+                                Select { model: App.welcome-resolutions; current-index: App.welcome-resolution; accessible-label: "Resolution"; picked(i) => { App.welcome-pick-resolution(i); } }
+                            }
+                            Row { title: "Console"; help: App.welcome-console == 0 ? "Lighter on the card." : "Sharper, and heavier on the card."; divider: false; control-width: 300px;
+                                Segmented { model: ["Series S", "Series X"]; current: App.welcome-console; label: "Console"; picked(i) => { App.welcome-pick-console(i); } }
+                            }
+                        }
+                    }
+                }
+            }
+            if App.welcome-step == 3: PageIn {
+                VerticalLayout {
+                    alignment: center; spacing: Ink.space-4;
+                    padding-bottom: Ink.space-6;
+                    VerticalLayout { spacing: Ink.space-2;
+                        PageTitle { text: "Graphics Components"; }
+                        BodyText { text: "Drivers, upscalers and frame generation AKAMKD can install for you. Install what your card can use, or skip and come back to it from the home page."; }
+                    }
+                    Card {
+                        background: Ink.warn.transparentize(90%);
+                        HorizontalLayout {
+                            padding: Ink.space-3; padding-left: Ink.space-4; spacing: Ink.space-3;
+                            VerticalLayout { alignment: center; Glyph { name: "alert"; colour: Ink.warn; } }
+                            Text { text: "On an AMD card the title needs Patched RADV to run. Everything else is optional."; color: Ink.warn-text; font-size: Ink.label-size; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                        }
+                    }
+                    Card { VerticalLayout {
+                        ScrollView {
+                            height: min(components.preferred-height, 380px);
+                            content-width: self.visible-width;
+                            content-height: components.preferred-height;
+                            components := VerticalLayout { alignment: start;
+                                padding-left: Ink.space-4; padding-right: Ink.space-4;
+                                for step[i] in App.steps: WelcomeComponent { item: step; divider: i < App.steps.length - 1; }
+                                if App.steps.length == 0: Caption { text: "Choose the title folder first."; }
+                            }
+                        }
+                    } }
+                }
+            }
+            if App.welcome-step == 4: PageIn {
+                VerticalLayout {
+                    alignment: center; spacing: Ink.space-5;
+                    padding-bottom: Ink.space-8;
+                    VerticalLayout { spacing: Ink.space-2;
+                        PageTitle { text: "Ready"; }
+                        BodyText { text: "Nothing is saved until you finish."; }
+                    }
+                    Card {
+                        VerticalLayout {
+                            padding-left: Ink.space-5; padding-right: Ink.space-5; padding-top: Ink.space-1; padding-bottom: Ink.space-1;
+                            WelcomeFact { label: "Title folder"; value: App.welcome-game; }
+                            WelcomeFact { label: "Saves"; value: App.welcome-saves.length == 0 ? "None to bring" : App.welcome-saves.length == 1 ? App.welcome-saves[0] : App.welcome-saves.length + " folders"; }
+                            WelcomeFact { label: "Graphics card"; value: App.welcome-gpu < App.gpus.length ? App.gpus[App.welcome-gpu] : "Automatic"; }
+                            WelcomeFact { label: "Display"; value: App.welcome-monitor < App.monitors.length ? App.monitors[App.welcome-monitor] : "Automatic"; }
+                            WelcomeFact { label: "Resolution"; value: App.welcome-resolution < App.welcome-resolutions.length ? App.welcome-resolutions[App.welcome-resolution] : ""; }
+                            WelcomeFact { label: "Console"; value: App.welcome-console == 0 ? "Series S" : "Series X"; }
+                            WelcomeFact { label: "Graphics Components"; value: root.installed == 0 ? "None installed" : root.installed + " installed"; }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Ink.space-3; alignment: space-between;
+            HorizontalLayout { alignment: start;
+                if App.welcome-step > 0: VerticalLayout { alignment: center;
+                    Action { label: "Back"; icon: "arrow-left"; kind: ActionKind.quiet; activate => { App.welcome-step -= 1; } }
+                }
+            }
+            HorizontalLayout { alignment: end; spacing: Ink.space-3;
+                VerticalLayout { alignment: center;
+                    PrimaryButton {
+                        label: App.welcome-step == root.steps - 1 ? "Finish" : (App.welcome-step == 1 && App.welcome-saves.length == 0) || (App.welcome-step == 3 && root.installed == 0) ? "Skip" : "Continue";
+                        icon: App.welcome-step == root.steps - 1 ? "check" : "arrow-right"; icon-after: App.welcome-step < root.steps - 1;
+                        enabled: root.can-continue;
+                        activate => { if App.welcome-step == root.steps - 1 { App.welcome-finish(); } else { App.welcome-step += 1; } }
+                    }
+                }
+            }
+        }
+    }
+    TitleBar {
+        x: 0; y: 0; width: parent.width;
+        action(command) => { root.window-action(command); }
+    }
+}

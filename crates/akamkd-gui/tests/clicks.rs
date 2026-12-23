@@ -128,6 +128,9 @@ fn review_setup_during_the_opening_does_not_run_the_game() {
     let played = Rc::new(RefCell::new(0));
     let seen = played.clone();
     ui.global::<App>().on_play(move || *seen.borrow_mut() += 1);
+    let checks = Rc::new(RefCell::new(0));
+    let requested = checks.clone();
+    ui.global::<App>().on_open_checks(move || *requested.borrow_mut() += 1);
     ui.show().expect("show");
     ui.invoke_play_intro();
     // Home routes an unconfigured launcher to setup.
@@ -135,7 +138,45 @@ fn review_setup_during_the_opening_does_not_run_the_game() {
     let (px, py) = common::button_center(&ui, "Review setup");
     click(&ui, px, py);
     assert_eq!(*played.borrow(), 0, "Play is off");
-    assert!(ui.get_intro_over(), "the click falls through to the opening's skip");
+    assert_eq!(*checks.borrow(), 1, "setup must open exactly once");
+    assert!(ui.get_intro_over(), "the click should end the opening");
+}
+
+#[test]
+fn dashboard_actions_fit_the_smallest_window_and_keep_their_destinations() {
+    let surface = Offscreen::new(1100, 700).expect("offscreen window");
+    let ui = AppWindow::new().expect("window");
+    ui.global::<Ink>().set_motion(false);
+    ui.invoke_skip_intro();
+    ui.global::<App>().set_ready(true);
+    ui.global::<App>().set_profile("A very long profile name that should be elided in the launcher".into());
+    let pages = Rc::new(RefCell::new(Vec::new()));
+    let seen = pages.clone();
+    ui.global::<App>().on_navigate(move |page| seen.borrow_mut().push(page));
+    ui.show().expect("show");
+    surface.frame();
+    let mut bounds = Vec::new();
+    for label in ["Play", "Profiles", "Diagnostics", "Photos", "Achievements", "Graphics", "Latest benchmark"] {
+        let rects = common::button_rects(&ui, label);
+        assert_eq!(rects.len(), 1, "expected one {label}");
+        let (x, y, w, h) = rects[0];
+        assert!(x >= 0.0 && y >= 64.0 && x + w <= 1100.5 && y + h <= 700.5, "{label} outside window: {rects:?}");
+        for &(name, l, t, r, b) in &bounds {
+            assert!(x >= r || x + w <= l || y >= b || y + h <= t, "{label} overlaps {name}");
+        }
+        bounds.push((label, x, y, x + w, y + h));
+    }
+    for (label, target) in [
+        ("Profiles", Page::Profiles),
+        ("Diagnostics", Page::Logs),
+        ("Photos", Page::Photos),
+        ("Latest benchmark", Page::Benchmark),
+    ] {
+        let (x, y) = common::button_center(&ui, label);
+        click(&ui, x, y);
+        surface.frame();
+        assert_eq!(pages.borrow_mut().drain(..).collect::<Vec<_>>(), vec![target], "{label}");
+    }
 }
 
 #[test]

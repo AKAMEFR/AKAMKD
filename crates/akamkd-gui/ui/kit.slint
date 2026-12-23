@@ -302,7 +302,7 @@ export component Action inherits Pressable {
         animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
         background: !root.enabled ? (root.kind == ActionKind.quiet ? transparent : Ink.control)
             : root.kind == ActionKind.primary ? (root.hovered ? Ink.accent-hover : Ink.accent)
-            : root.kind == ActionKind.danger ? (root.hovered ? Ink.control : transparent)
+            : root.kind == ActionKind.danger ? (root.hovered ? Ink.control-hover : Ink.raised)
             : root.kind == ActionKind.quiet ? (root.hovered ? Ink.control : transparent)
             : (root.hovered ? Ink.control-hover : Ink.control);
         border-width: (Ink.focus-visible && root.has-focus) ? 2px : (root.kind == ActionKind.danger || root.subtle-edge) ? 1px : 0px;

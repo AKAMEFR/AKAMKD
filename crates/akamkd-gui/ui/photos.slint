@@ -1,0 +1,119 @@
+import { Ink, Pressable, Glyph, Action, ActionKind, Card, IconButton, SectionTitle, BodyText, Caption, ScrollView } from "kit.slint";
+import { Page, Nav, PhotoItem, App } from "launcher-model.slint";
+import { PageHeader } from "page-kit.slint";
+
+// One photo in the grid: its picture, and under it when it was taken.
+component PhotoTile inherits Pressable {
+    in property <PhotoItem> photo;
+    property <length> caption: 28px;
+    feedback: false; focus-ring: false;
+    accessible-role: button; accessible-label: "Photo from " + root.photo.when;
+    Rectangle {
+        x: 0px; y: 0px; height: parent.height - root.caption;
+        border-radius: Ink.card-radius; clip: true; background: Ink.well;
+        if root.photo.thumb.width > 0: Image { width: 100%; height: 100%; source: root.photo.thumb; image-fit: cover; }
+        if root.photo.thumb.width == 0: Glyph { name: "image"; colour: Ink.disabled; width: Ink.icon-size-large; height: Ink.icon-size-large; }
+        Rectangle { background: root.pressed ? #00000030 : root.hovered ? #ffffff0c : transparent; }
+        Rectangle {
+            border-radius: Ink.card-radius;
+            border-width: Ink.focus-visible && root.has-focus ? 2px : 0px; border-color: Ink.focus;
+        }
+    }
+    Caption { x: 2px; y: parent.height - root.caption; width: parent.width - 4px; height: root.caption; text: root.photo.when; wrap: no-wrap; overflow: elide; vertical-alignment: center; }
+}
+
+// The photos the title's photo mode saved, newest first.
+export component PhotosPage inherits Rectangle {
+    property <length> gap: Ink.space-4;
+    VerticalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
+        spacing: Ink.space-5;
+        PageHeader { title: "Photos"; back: "Home"; go-back => { Nav.go(Page.home); }
+            if App.photo-files: Action { label: "Open folder"; icon: "folder"; activate => { App.open-photos(); } }
+        }
+        if App.photos.length == 0: Card {
+            vertical-stretch: 1;
+            VerticalLayout { alignment: center; spacing: Ink.space-2;
+                HorizontalLayout { alignment: center; Glyph { name: "image"; colour: Ink.muted; width: Ink.icon-size-large; height: Ink.icon-size-large; } }
+                SectionTitle { text: "No photos yet"; horizontal-alignment: center; }
+                Caption { text: "Photos you take in the title show up here."; horizontal-alignment: center; }
+            }
+        }
+        if App.photos.length > 0: ScrollView {
+            vertical-stretch: 1; content-width: self.visible-width; content-height: grid.height;
+            grid := Rectangle {
+                // Room on the right for the scroll bar.
+                x: 0px; y: 0px; width: parent.width - 16px;
+                property <int> columns: max(1, floor((self.width + root.gap) / (220px + root.gap)));
+                property <length> wide: (self.width - (self.columns - 1) * root.gap) / self.columns;
+                // Square, as the phone camera's photos are; a wider photo shows its middle here and whole when opened.
+                property <length> tall: self.wide + 28px;
+                height: ceil(App.photos.length / self.columns) * (self.tall + root.gap) - root.gap;
+                for photo[i] in App.photos: PhotoTile {
+                    x: mod(i, grid.columns) * (grid.wide + root.gap); y: floor(i / grid.columns) * (grid.tall + root.gap);
+                    width: grid.wide; height: grid.tall;
+                    photo: photo;
+                    activate => { App.show-photo(i); }
+                }
+            }
+        }
+    }
+}
+
+// One photo over the window, as large as fits, with what can be done with it under it.
+export component PhotoView inherits Rectangle {
+    property <int> at: App.photo-zoomed;
+    property <PhotoItem> photo: App.photos[root.at];
+    property <image> shown: App.photo-full.width > 0 ? App.photo-full : root.photo.thumb;
+    property <float> ratio: root.shown.height > 0 ? root.shown.width / root.shown.height : 16 / 9;
+    property <length> bar: Ink.control-height + Ink.space-5;
+    property <string> deleting;
+    property <bool> confirming: root.deleting != "" && root.deleting == root.photo.path;
+    changed at => { root.deleting = ""; }
+    border-radius: Ink.window-radius;
+    background: #000000d9;
+    FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if root.confirming { root.deleting = ""; } else { App.show-photo(-1); }
+                return accept;
+            }
+            if event.text == Key.LeftArrow { if root.at > 0 { App.show-photo(root.at - 1); } return accept; }
+            if event.text == Key.RightArrow { if root.at < App.photos.length - 1 { App.show-photo(root.at + 1); } return accept; }
+            reject
+        }
+        TouchArea { clicked => { App.show-photo(-1); } }
+        Rectangle {
+            width: round(min(parent.width - 176px, (parent.height - root.bar - 96px) * root.ratio) / 1px) * 1px;
+            height: round(self.width / root.ratio / 1px) * 1px;
+            x: round((parent.width - self.width) / 2 / 1px) * 1px;
+            y: round((parent.height - root.bar - self.height) / 2 / 1px) * 1px;
+            background: Ink.well; border-radius: Ink.card-radius; clip: true;
+            if App.photo-failed: BodyText { text: "Couldn’t open this photo"; horizontal-alignment: center; vertical-alignment: center; }
+            if !App.photo-failed: Image { width: 100%; height: 100%; source: root.shown; image-fit: fill;
+                accessible-role: AccessibleRole.image; accessible-label: "Photo from " + root.photo.when; }
+            // A click on the photo keeps it open.
+            TouchArea {}
+        }
+        IconButton { x: Ink.space-5; y: (parent.height - root.bar - self.height) / 2; icon: "arrow-left"; enabled: root.at > 0;
+            accessible-label: "Previous photo"; activate => { App.show-photo(root.at - 1); } }
+        IconButton { x: parent.width - self.width - Ink.space-5; y: (parent.height - root.bar - self.height) / 2; icon: "arrow-right"; enabled: root.at < App.photos.length - 1;
+            accessible-label: "Next photo"; activate => { App.show-photo(root.at + 1); } }
+        IconButton { x: parent.width - self.width - Ink.space-5; y: Ink.space-5; icon: "x";
+            accessible-label: "Close"; activate => { App.show-photo(-1); } }
+        HorizontalLayout {
+            x: 0px; y: parent.height - root.bar - Ink.space-5; width: parent.width; height: Ink.control-height;
+            alignment: center; spacing: Ink.space-3;
+            VerticalLayout { alignment: center; padding-right: Ink.space-3; Text { text: root.photo.when; color: #ffffffb0; font-size: Ink.label-size; } }
+            if !root.confirming && !App.photo-failed: Action {
+                label: App.photo-saving ? "Saving photo…" : "Save a copy"; icon: "download";
+                enabled: !App.photo-saving && App.photo-full.width > 0;
+                activate => { App.save-photo(root.at); }
+            }
+            if !root.confirming && root.photo.own: Action { enabled: !App.photo-saving; label: "Delete"; icon: "trash"; kind: ActionKind.danger; activate => { root.deleting = root.photo.path; } }
+            if root.confirming: Action { label: "Keep"; activate => { root.deleting = ""; } }
+            if root.confirming: Action { label: "Delete this photo"; icon: "trash"; kind: ActionKind.danger; activate => { root.deleting = ""; App.delete-photo(root.at); } }
+        }
+    }
+}

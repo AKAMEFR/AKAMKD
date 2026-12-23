@@ -2804,9 +2804,11 @@ impl App {
 
 fn screenshots(app: &App, surface: &akamkd_gui::Offscreen, folder: &Path) -> std::io::Result<()> {
     let card = |vendor, device, name: &str, integrated| Adapter { vendor, device, name: name.to_owned(), integrated, local_vram_mib: 0, preference: 0 };
+    // Keep the sample machine deterministic without changing runtime adapter selection.
+    app.app().set_reading_history(false);
     app.show_gpus(vec![
-        card(0x1002, 0x744c, "AMD Radeon RX 7900 XTX (RADV NAVI31)", false),
         card(0x10de, 0x2487, "NVIDIA GeForce RTX 3060", false),
+        card(0x1002, 0x744c, "AMD Radeon RX 7900 XTX (RADV NAVI31)", false),
         card(0x1002, 0x13c0, "AMD Ryzen 9 9950X3D 16-Core Processor (RADV RAPHAEL_MENDOCINO)", true),
     ]);
     let pages = [
