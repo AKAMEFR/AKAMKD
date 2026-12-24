@@ -15,7 +15,8 @@ component HistoryCells inherits Rectangle {
         padding-left: Ink.space-5; padding-right: Ink.space-5; spacing: Ink.space-4;
         VerticalLayout {
             width: 240px; alignment: center;
-            Text { text: root.heading ? "Run" : root.named ? root.item.name : root.item.when; color: root.tone; font-size: root.size; font-weight: root.named ? Ink.semibold : Ink.regular; overflow: elide;
+            Text { accessible-role: text; accessible-label: self.text;
+                text: root.heading ? "Run" : root.named ? root.item.name : root.item.when; color: root.tone; font-size: root.size; font-weight: root.named ? Ink.semibold : Ink.regular; overflow: elide;
                 if root.named: Tooltip { text: @markdown("\{root.item.name}"); }
             }
             if root.named: Text { text: root.item.when; color: Ink.muted; font-size: Ink.caption-size; overflow: elide; }
@@ -72,11 +73,12 @@ component BenchmarkFigure inherits Card {
     in property <string> detail;
     // Equal thirds, whatever each one says.
     horizontal-stretch: 1; preferred-width: 0px; min-width: 0px;
+    Rectangle { width: 3px; x: 0px; height: parent.height - 32px; border-radius: 1.5px; background: Ink.accent; }
     VerticalLayout {
         padding: Ink.space-5; spacing: Ink.space-1;
-        Text { text: root.label; color: Ink.muted; font-size: Ink.caption-size; font-weight: Ink.medium; }
+        Text { text: root.label; color: Ink.muted; font-family: Ink.mono-family; font-size: Ink.caption-size; font-weight: Ink.medium; }
         HorizontalLayout { spacing: Ink.space-2; alignment: start;
-            Text { text: root.value; color: Ink.text; font-size: 28px; font-weight: Ink.semibold; vertical-alignment: bottom; }
+            Text { text: root.value; color: Ink.text; font-family: Ink.mono-family; font-size: 29px; font-weight: Ink.semibold; vertical-alignment: bottom; }
             if root.unit != "": VerticalLayout { alignment: end; padding-bottom: 4px;
                 Text { text: root.unit; color: Ink.muted; font-size: Ink.label-size; } }
         }
@@ -90,9 +92,10 @@ export component BenchmarkPage inherits Rectangle {
     VerticalLayout {
         padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
         spacing: Ink.space-5;
-        // The page's name and its actions, as on Mods.
+        // The command row remains available while results scroll.
         HorizontalLayout { height: Ink.control-height; spacing: Ink.space-3;
-            PageTitle { text: "Benchmarks"; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Glyph { name: "gauge"; width: 26px; height: 26px; colour: Ink.accent; } }
+            PageTitle { text: "Performance"; vertical-alignment: center; }
             if App.benchmark-runs.length > 0 && (root.width >= 1180px || App.output-name != "AKAMKD benchmark"): Text { text: App.benchmark-runs.length + (App.benchmark-runs.length == 1 ? " run" : " runs"); color: Ink.muted; font-size: Ink.body-size; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
             if App.output != "" && App.output-name == "AKAMKD benchmark": Action { kind: ActionKind.quiet; icon: "terminal"; label: root.show-log ? "Hide log" : "Show log"; activate => { root.show-log = !root.show-log; } }
@@ -136,8 +139,14 @@ export component BenchmarkPage inherits Rectangle {
         }
         Card { vertical-stretch: 1;
             VerticalLayout {
-                if App.benchmark-runs.length == 0: VerticalLayout { vertical-stretch: 1; alignment: center; spacing: Ink.space-2;
+                if App.benchmark-runs.length == 0: VerticalLayout { vertical-stretch: 1; alignment: center; spacing: Ink.space-3;
+                    HorizontalLayout { alignment: center;
+                        Rectangle { width: 68px; height: 68px; border-radius: 18px; background: Ink.selected;
+                            Glyph { name: "activity"; colour: Ink.accent; width: 34px; height: 34px; }
+                        }
+                    }
                     Text { text: App.reading-history ? "Loading runs…" : "No runs yet"; color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; horizontal-alignment: center; }
+                    if !App.reading-history: Caption { text: App.ready ? "Run a benchmark to compare frame times and FPS." : "Finish setup to record your first benchmark."; horizontal-alignment: center; }
                 }
                 if App.benchmark-runs.length > 0: HistoryCells { heading: true; height: Ink.control-height + Ink.space-2; }
                 if App.benchmark-runs.length > 0: ScrollView { vertical-stretch: 1; content-width: self.visible-width;

@@ -59,10 +59,10 @@ static PROBE_TICK: AtomicU32 = AtomicU32::new(0);
 const PROBE_BOTTOM: f32 = 0.20;
 const PROBE_EVERY: u32 = 2;
 const VERSION_RGB: [u8; 3] = [78, 78, 84];
-/// The logo's red (`.cls-6` in splash.svg), also the load bar's fill.
-const LOGO_RED: [u8; 3] = [0xd0, 0x1b, 0x33];
+/// The amber mark in splash.svg also supplies the progress colour.
+const LOGO_ACCENT: [u8; 3] = [0xff, 0xbd, 0x51];
 /// What the logo (transparent in splash.svg) is drawn on, and the screen around it.
-const LOGO_BACKGROUND: [u8; 3] = [0x11, 0x11, 0x11];
+const LOGO_BACKGROUND: [u8; 3] = [0x0d, 0x0e, 0x13];
 /// The Christmas theme's page colour, under splash-xmas.svg.
 const CHRISTMAS_BACKGROUND: [u8; 3] = [0x3a, 0x15, 0x19];
 /// The launcher's Christmas theme is on: the splash wears it too.
@@ -186,7 +186,7 @@ fn bar_images(ctx: &'static VkContext) -> Option<(&'static NativeImage, &'static
     static BAR: OnceLock<Option<(NativeImage, NativeImage)>> = OnceLock::new();
     BAR.get_or_init(|| {
         upload(ctx, 1, 1, &[46, 46, 46, 46])
-            .and_then(|t| upload(ctx, 1, 1, &[LOGO_RED[0], LOGO_RED[1], LOGO_RED[2], 255]).map(|f| (t, f)))
+            .and_then(|t| upload(ctx, 1, 1, &[LOGO_ACCENT[0], LOGO_ACCENT[1], LOGO_ACCENT[2], 255]).map(|f| (t, f)))
             .inspect_err(|e| tracing::warn!(error = %e, "splash: no load bar"))
             .ok()
     })
@@ -594,7 +594,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_logo_rasterises_at_the_asked_height_opaque_on_its_own_background_with_the_load_bars_red() {
+    fn the_logo_rasterises_at_the_asked_height_opaque_on_its_own_background_with_the_load_bars_accent() {
         const LOGO: &[u8] = include_bytes!("../../../assets/splash.svg");
         // (height, width): the viewBox is 1795 x 1506.
         let cases = [(803, 957), (1071, 1277), (1606, 1914), (360, 429)];
@@ -604,7 +604,7 @@ mod tests {
             assert_eq!(rgba.len(), (w * h * 4) as usize, "bytes at {height}");
             assert!(rgba.chunks(4).all(|p| p[3] == 255), "opaque at {height}");
             assert_eq!(lay::corner_colour(&rgba, w, h), LOGO_BACKGROUND, "background at {height}");
-            assert!(rgba.chunks(4).any(|p| p[..3] == LOGO_RED), "red at {height}");
+            assert!(rgba.chunks(4).any(|p| p[..3] == LOGO_ACCENT), "accent at {height}");
         }
     }
 

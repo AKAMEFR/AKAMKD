@@ -98,18 +98,24 @@ export component WelcomePage inherits Rectangle {
     VerticalLayout {
         width: min(root.panel - 64px, 610px);
         x: (root.panel - self.width) / 2;
-        padding-top: 48px; padding-bottom: Ink.page-padding; spacing: Ink.space-4;
-        Text { text: "AKAMKD    /    SETUP     0" + (App.welcome-step + 1) + "   /   0" + root.steps;
-            color: Ink.accent; font-family: Ink.mono-family; letter-spacing: 1px; font-size: 13px; font-weight: Ink.semibold; }
-        // Where the steps stand: a short bar each, the done ones in the accent.
+        padding-top: 48px; padding-bottom: Ink.page-padding; spacing: Ink.space-3;
         HorizontalLayout {
-            spacing: Ink.space-2; height: 4px;
-            for i in root.steps: Rectangle {
-                border-radius: 2px; background: Ink.control;
-                Rectangle {
-                    x: 0; height: parent.height; border-radius: 2px; background: Ink.accent;
-                    width: i <= App.welcome-step ? parent.width : 0px;
-                    animate width { duration: Motion.moderate; easing: Motion.ease-out; enabled: Ink.motion; }
+            spacing: 8px; height: 42px;
+            for step[i] in ["Game", "Saves", "Graphics", "Drivers", "Finish"]: Rectangle {
+                horizontal-stretch: 1; preferred-width: 0px;
+                border-radius: Ink.control-radius;
+                background: i == App.welcome-step ? Ink.accent : i < App.welcome-step ? Ink.selected : Ink.raised;
+                HorizontalLayout {
+                    alignment: center; spacing: 6px;
+                    if i < App.welcome-step: VerticalLayout { alignment: center;
+                        Glyph { name: "check"; width: 15px; height: 15px; colour: Ink.accent; }
+                    }
+                    if i >= App.welcome-step: Text {
+                        text: "0" + (i + 1); color: i == App.welcome-step ? Ink.on-accent : Ink.disabled;
+                        font-family: Ink.mono-family; font-size: 11px; vertical-alignment: center;
+                    }
+                    Text { text: step; color: i == App.welcome-step ? Ink.on-accent : Ink.text; font-size: 13px;
+                        font-weight: Ink.semibold; vertical-alignment: center; }
                 }
             }
         }

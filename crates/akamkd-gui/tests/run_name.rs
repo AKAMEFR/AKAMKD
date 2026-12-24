@@ -87,6 +87,13 @@ fn a_field_left_as_it_was_names_nothing() {
     assert!(named.borrow().is_empty());
 }
 
+fn press_run_name(ui: &AppWindow, row: usize) {
+    let mut names = common::text_rects(ui, "2026-12-13 13:48:31");
+    names.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let (x, y, w, h) = names[row];
+    press(ui, (x + w / 2.0, y + h / 2.0));
+}
+
 #[test]
 fn clicking_a_runs_name_in_the_list_renames_it_in_place() {
     use akamkd_gui::BenchmarkRunItem;
@@ -104,7 +111,7 @@ fn clicking_a_runs_name_in_the_list_renames_it_in_place() {
     ui.global::<Ink>().set_motion(false);
     ui.invoke_skip_intro();
     surface.frame();
-    press(&ui, (120.0, 238.0));
+    press_run_name(&ui, 0);
     surface.frame();
     key(&ui, "a");
     key(&ui, Key::Return);
@@ -129,7 +136,7 @@ fn the_save_button_waits_for_a_change_and_names_the_run_once() {
     assert!(!common::button_enabled(&ui, "Save"), "saved");
 }
 
-/// Two runs in the history list, in a 1280 by 800 window; the rows centre at y 238 and 294.
+/// Two runs in the history list, in a 1280 by 800 window.
 fn list() -> (Offscreen, AppWindow, Named) {
     use akamkd_gui::BenchmarkRunItem;
     use akamkd_gui::slint::{ModelRc, VecModel};
@@ -156,10 +163,10 @@ fn open_editors(ui: &AppWindow) -> usize {
 #[test]
 fn an_untouched_editor_closes_when_another_name_is_clicked() {
     let (surface, ui, named) = list();
-    press(&ui, (120.0, 238.0));
+    press_run_name(&ui, 0);
     surface.frame();
     assert_eq!(open_editors(&ui), 1);
-    press(&ui, (120.0, 294.0));
+    press_run_name(&ui, 1);
     surface.frame();
     assert_eq!(open_editors(&ui), 1, "only the row clicked last is open");
     assert!(named.borrow().is_empty(), "nothing was typed, nothing is saved");
@@ -168,10 +175,10 @@ fn an_untouched_editor_closes_when_another_name_is_clicked() {
 #[test]
 fn a_typed_name_is_saved_when_another_row_is_clicked() {
     let (surface, ui, named) = list();
-    press(&ui, (120.0, 238.0));
+    press_run_name(&ui, 0);
     surface.frame();
     key(&ui, "a");
-    press(&ui, (120.0, 294.0));
+    press_run_name(&ui, 1);
     surface.frame();
     assert_eq!(*named.borrow(), [("a".repeat(32), "a".to_owned())]);
     assert_eq!(open_editors(&ui), 1);

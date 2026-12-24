@@ -560,7 +560,7 @@ component ProgressStep inherits Rectangle {
 component PreviousBuilds inherits Card {
     in-out property <int> selected: -1;
     VerticalLayout {
-        padding: Ink.space-5; spacing: Ink.space-3;
+        padding: 12px; spacing: 6px;
         SectionTitle { text: "Roll back to an earlier build"; }
         ListView { vertical-stretch: 1;
             // The row's button is its one keyboard and controller stop; a click anywhere on the row picks it too.
@@ -622,14 +622,14 @@ component UpdatesPage inherits Rectangle {
     property <bool> history: App.has-install && !App.restart-offered && !root.busy && !root.show-log && !App.checking;
     changed busy => { if root.busy { root.hide-log = false; } }
     VerticalLayout {
-        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
-        spacing: App.update-notes != "" && root.height < 700px ? Ink.space-4 : Ink.space-5;
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: 12px; padding-bottom: 12px;
+        spacing: root.height < 820px ? 10px : Ink.space-4;
         PageHeader { title: "Updates";
         }
         Card {
             vertical-stretch: 0;
             VerticalLayout {
-                padding: Ink.space-5; spacing: Ink.space-5;
+                padding: 12px; spacing: 12px;
                 HorizontalLayout {
                     height: Ink.space-8; spacing: Ink.space-4;
                     VerticalLayout { alignment: center;

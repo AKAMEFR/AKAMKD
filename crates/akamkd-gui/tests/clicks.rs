@@ -416,3 +416,44 @@ fn an_empty_mods_page_offers_a_folder_unless_the_config_is_unread() {
         assert!(!beside(not), "{folder:?}, unread {unread}: {not} is offered");
     }
 }
+
+#[test]
+fn the_settings_directory_opens_both_columns_and_closes_after_selection() {
+    use i_slint_core::items::AccessibleRole;
+    let surface = Offscreen::new(1100, 700).unwrap();
+    let ui = AppWindow::new().unwrap();
+    ui.global::<Ink>().set_motion(false);
+    ui.invoke_skip_intro();
+    ui.show().unwrap();
+    let app = ui.global::<App>();
+    app.set_page(Page::Settings);
+    app.set_groups(ModelRc::new(VecModel::from(["General", "Display", "Graphics", "Input", "Overlays", "System", "Discord", "Paths"].map(akamkd_gui::slint::SharedString::from).to_vec())));
+    app.set_title_groups(8);
+    surface.frame();
+    let click = |(x, y): (f32, f32)| {
+        let position = LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+        surface.frame();
+    };
+    click(common::button_center(&ui, "All settings"));
+    let rows = common::popup_items(&ui, AccessibleRole::ListItem);
+    let graphics = rows.iter().find(|r| r.0 == "Graphics").unwrap();
+    let appearance = rows.iter().find(|r| r.0 == "Appearance").unwrap();
+    assert!(appearance.1 >= graphics.1 + graphics.3);
+    click((appearance.1 + appearance.3 / 2.0, appearance.2 + appearance.4 / 2.0));
+    assert_eq!(app.get_settings_section(), 1);
+    assert!(common::popup_items(&ui, AccessibleRole::ListItem).is_empty());
+    click(common::button_center(&ui, "All settings"));
+    let rows = common::popup_items(&ui, AccessibleRole::ListItem);
+    let graphics = rows.iter().find(|r| r.0 == "Graphics").unwrap();
+    let picked = Rc::new(RefCell::new(String::new()));
+    let seen = picked.clone();
+    app.on_select_group(move |name| *seen.borrow_mut() = name.to_string());
+    click((graphics.1 + graphics.3 / 2.0, graphics.2 + graphics.4 / 2.0));
+    assert_eq!(picked.borrow().as_str(), "Graphics");
+    assert_eq!(app.get_settings_section(), 0);
+    assert!(common::popup_items(&ui, AccessibleRole::ListItem).is_empty());
+}

@@ -360,7 +360,7 @@ export component IconButton inherits Pressable {
 }
 
 // Page-level and section-level type.
-export component PageTitle inherits Text { color: Ink.text; font-size: Ink.page-title-size; font-weight: Ink.semibold; letter-spacing: -0.3px; overflow: elide; }
+export component PageTitle inherits Text { color: Ink.text; font-size: Ink.page-title-size; font-weight: Ink.bold; letter-spacing: -0.75px; overflow: elide; }
 export component SectionTitle inherits Text { color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; overflow: elide; }
 export component BodyText inherits Text { color: Ink.text; font-size: Ink.body-size; wrap: word-wrap; }
 export component Caption inherits Text { color: Ink.muted; font-size: Ink.caption-size; wrap: word-wrap; }
@@ -533,11 +533,11 @@ export component Toggle inherits Pressable {
     property <length> knob-size: 18px;
     property <length> inset: 3px;
     width: 44px; height: 24px;
-    feedback-radius: root.height / 2;
+    feedback-radius: 7px;
     focus-ring: false;
     accessible-role: AccessibleRole.checkbox; accessible-label: Locale.t(root.label); accessible-checked: checked;
     Rectangle {
-        border-radius: root.height / 2;
+        border-radius: 7px;
         // Greyed out, the track stays visible (a well with an outline) so the control reads as there but unavailable.
         background: root.enabled ? (root.checked ? Ink.accent : Ink.control-hover) : Ink.well;
         border-width: (Ink.focus-visible && root.has-focus) ? 2px : root.enabled ? 0px : 1px;
@@ -545,8 +545,10 @@ export component Toggle inherits Pressable {
         animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
         knob := Rectangle {
             x: root.checked ? root.width - root.inset - root.knob-size : root.inset; y: root.inset;
-            width: root.knob-size; height: root.knob-size; border-radius: root.knob-size / 2;
+            width: root.knob-size; height: root.knob-size; border-radius: 4px;
             background: root.enabled ? (root.checked ? Ink.on-accent : Ink.muted) : Ink.disabled;
+            Glyph { name: root.checked ? "check" : "minus"; width: 14px; height: 14px;
+                colour: root.checked && root.enabled ? Ink.accent : Ink.well; }
             animate x { duration: Motion.moderate; easing: Motion.ease-in-out; enabled: Ink.motion; }
             animate background { duration: Motion.moderate; easing: Motion.ease-hover; enabled: Ink.motion; }
         }
@@ -571,8 +573,9 @@ export component Segmented inherits Rectangle {
         x: Ink.space-1 + root.current * (root.share + Ink.space-1); y: Ink.space-1;
         width: root.share; height: parent.height - Ink.space-1 * 2;
         border-radius: Ink.control-radius - Ink.space-1 / 2;
-        background: Ink.accent;
-        animate x { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); enabled: Ink.motion; }
+        background: Ink.selected;
+        Rectangle { y: parent.height - 2px; height: 2px; width: max(0px, parent.width - 18px); background: Ink.accent; }
+        animate x { duration: 145ms; easing: cubic-bezier(0.22, 1, 0.36, 1); enabled: Ink.motion; }
     }
     HorizontalLayout {
         padding: Ink.space-1; spacing: Ink.space-1;
@@ -589,7 +592,7 @@ export component Segmented inherits Rectangle {
                 border-color: Ink.focus;
                 animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
                 Text {
-                    text: Locale.t(option); color: i == root.current ? Ink.on-accent : Ink.muted;
+                    text: Locale.t(option); color: i == root.current ? Ink.accent : Ink.muted;
                     font-size: Ink.label-size; font-weight: i == root.current ? Ink.semibold : Ink.medium;
                     horizontal-alignment: center; vertical-alignment: center; overflow: elide;
                     animate color { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }

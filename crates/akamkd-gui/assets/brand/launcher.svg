@@ -1,11 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+  <title>AKAMKD</title>
   <defs>
-    <linearGradient id="ak-ic" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#00e5ff"/>
-      <stop offset="100%" stop-color="#76b900"/>
+    <linearGradient id="night" x2="0.28" y2="1">
+      <stop stop-color="#343148"/><stop offset="1" stop-color="#0e1019"/>
+    </linearGradient>
+    <linearGradient id="amber" x2="0.15" y2="1">
+      <stop stop-color="#ffe692"/><stop offset="0.55" stop-color="#ffbd51"/><stop offset="1" stop-color="#ff864b"/>
     </linearGradient>
   </defs>
-  <rect x="12" y="12" width="232" height="232" rx="48" fill="#090d16" stroke="url(#ak-ic)" stroke-width="8"/>
-  <path fill="#f8fafc" fill-rule="evenodd" d="M 128 46 L 198 206 L 168 206 L 154 170 L 102 170 L 88 206 L 58 206 Z M 128 96 L 111 146 L 145 146 Z"/>
-  <path fill="url(#ak-ic)" d="M 92 178 L 164 178 L 171 196 L 85 196 Z"/>
+  <rect x="7" y="7" width="242" height="242" rx="56" fill="url(#night)" stroke="#525060" stroke-width="4"/>
+  <path transform="translate(36 41) scale(4.6)" d="M0 33 16 3H25L9 33ZM27 9 40 33H30L22 18ZM20 23 25 33H15Z" fill="url(#amber)"/>
 </svg>

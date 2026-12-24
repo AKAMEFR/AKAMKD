@@ -82,7 +82,7 @@ fn word_at(surface: &Offscreen, ui: &AppWindow, point: (f32, f32)) -> String {
 
 fn setup_output(app: &App) {
     app.set_output(OUTPUT.into());
-    app.set_output_name("akamkd setup".into());
+    app.set_output_name("AKAMKD setup graphics".into());
 }
 
 /// `line000`, `line001`, … with `digits` digits each, one per text line.
@@ -98,7 +98,7 @@ fn number(word: &str) -> u32 {
 fn opened_on(output: String) -> (Offscreen, AppWindow) {
     opened(|app| {
         app.set_output(output.into());
-        app.set_output_name("akamkd setup".into());
+        app.set_output_name("AKAMKD setup graphics".into());
     })
 }
 

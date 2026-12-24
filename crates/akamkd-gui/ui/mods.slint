@@ -1121,7 +1121,8 @@ export component ModsPage inherits Rectangle {
         padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: root.gap + 6px;
         padding-bottom: root.gap + 4px; spacing: root.gap;
         HorizontalLayout { height: Ink.control-height; spacing: Ink.space-3;
-            PageTitle { text: "Mods"; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Glyph { name: "layers"; width: 26px; height: 26px; colour: Ink.accent; } }
+            PageTitle { text: "Library"; vertical-alignment: center; }
             Segmented {
                 width: 210px;
                 label: "Mods view";
@@ -1158,6 +1159,11 @@ export component ModsPage inherits Rectangle {
                 // Why nothing is listed, most specific first.
                 property <string> why: Mods.query != "" ? "search" : Mods.unread ? "config" : !root.listed ? "unset" : Mods.busy ? "reading" : "folder";
                 VerticalLayout { alignment: center; spacing: 14px; padding: 32px;
+                    HorizontalLayout { alignment: center;
+                        Rectangle { width: 68px; height: 68px; border-radius: 18px; background: Ink.selected;
+                            Glyph { name: why == "search" ? "search" : "folder"; colour: Ink.accent; width: 34px; height: 34px; }
+                        }
+                    }
                     PageTitle {
                         text: why == "search" ? "No matching mods" : why == "config" ? "Check your settings" : why == "unset" ? "No mods folder"
                             : why == "reading" ? "Reading mods…" : Mods.problem != "" ? "Can't read this folder" : "No mods in this folder";
