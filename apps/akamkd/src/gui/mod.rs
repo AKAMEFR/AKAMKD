@@ -2847,15 +2847,17 @@ fn screenshots(app: &App, surface: &akamkd_gui::Offscreen, folder: &Path) -> std
     // The Controls section is not out yet; its picture goes with the work in progress.
     app.app().set_page(Page::Settings);
     app.app().set_controls_ready(true);
+    // Offscreen captures select the section directly. The menu entries only
+    // exist while the directory is open, and the same section serves every device.
+    app.app().set_settings_section(3);
     for (name, device) in [("controls", 0), ("controls-dualsense", 1), ("controls-ds4", 2), ("controls-switch", 3), ("controls-steam", 4), ("controls-keyboard", 5)] {
-        akamkd_gui::navigation::activate(&app.ui, "Controls")?;
         app.app().set_controls_device(device);
         let path = folder.join(format!("{name}.png"));
         surface.save(&path)?;
         println!("{}", path.display());
     }
     app.app().set_controls_ready(false);
-    akamkd_gui::navigation::activate(&app.ui, "Import and export")?;
+    app.app().set_settings_section(2);
     let path = folder.join("settings-transfer.png");
     surface.save(&path)?;
     println!("{}", path.display());
@@ -3530,18 +3532,17 @@ mod tests {
         app.ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
     }
 
-    // Places in the Settings rail, which sits at the same spot from the window's top left at any window size.
-    const SEARCH_FIELD: (f32, f32) = (140.0, 118.0);
-    const WIDTH: u32 = 900;
-    const HEIGHT: u32 = 560;
-    // Down the control column, just inside the left edge of its boxes and left of their text: the page's padding and
-    // the card's inset in from the right edge.
-    const CONTROLS: u32 = WIDTH - 64 - 280 + 4;
+    // The sample window matches the Windows preview. The settings card is
+    // centred in the space to the right of the 100 px navigation rail.
+    const SEARCH_FIELD: (f32, f32) = (365.0, 85.0);
+    const WIDTH: u32 = 1280;
+    const HEIGHT: u32 = 800;
+    const CONTROLS: u32 = (WIDTH + 100 + 920) / 2 - 24 - 252 + 5;
 
     /// The heights at which a control box covers that column, below the header.
     fn control_boxes(surface: &akamkd_gui::Offscreen) -> Vec<u32> {
         let frame = settled(surface);
-        let control = |pixel: &slint::Rgb8Pixel| (pixel.r, pixel.g, pixel.b) == (0x22, 0x1f, 0x23);
+        let control = |pixel: &slint::Rgb8Pixel| (pixel.r, pixel.g, pixel.b) == (0x27, 0x2a, 0x35);
         (150..HEIGHT).filter(|y| control(&frame[(y * WIDTH + CONTROLS) as usize])).collect()
     }
 
@@ -4349,7 +4350,7 @@ mod tests {
 
     #[test]
     fn the_settings_search_field_filters_as_typed_and_empties_when_the_search_ends() {
-        let (_surface, _folder, _file, app) = settings_window("", None, "Input");
+        let (surface, _folder, _file, app) = settings_window("", None, "Input");
         let listed = || app.settings.iter().map(|item| (item.key.to_string(), item.section.to_string())).collect::<Vec<_>>();
         let only_input = |rows: &[(String, String)]| {
             let state = app.state.borrow();
@@ -4389,6 +4390,8 @@ mod tests {
         assert_eq!(app.app().get_settings_query(), "y");
 
         // Appearance ends it too, so the box is not left holding words while the pane shows the theme.
+        akamkd_gui::navigation::activate(&app.ui, "All settings").unwrap();
+        settled(&surface);
         akamkd_gui::navigation::activate(&app.ui, "Appearance").unwrap();
         assert_eq!(app.app().get_settings_query(), "");
         click(&app, SEARCH_FIELD);
