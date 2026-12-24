@@ -316,8 +316,22 @@ fn establish(ui: &AppWindow, scope: &Scope) {
         page,
         Page::Settings | Page::Profiles | Page::Logs | Page::Captures | Page::Updates | Page::Privacy
     );
-    let left = if shell && !scope.popup { ui.global::<Nav>().get_sidebar_width() } else { 0.0 };
-    if let Some(control) = remembered.or_else(|| scope.first(top, left)) {
+    let nav = ui.global::<Nav>();
+    let top = if shell && !scope.popup { top + nav.get_tools_height() } else { top };
+    let left = if scope.popup { 0.0 } else { nav.get_rail_width() };
+    // On Home the primary action is below the picture. Prefer the first
+    // action in the launch panel over the higher shortcuts to its right.
+    let launch = || {
+        if scope.popup || page != Page::Home || ui.global::<App>().get_welcome_open() {
+            return None;
+        }
+        let middle = (left + ui.global::<Ink>().get_window_width()) / 2.0;
+        scope.controls.iter()
+            .filter(|control| control.scrolled_out_of.is_none() && control.rect.y >= top
+                && control.rect.x >= left && control.rect.x < middle)
+            .min_by(|a, b| a.rect.y.total_cmp(&b.rect.y).then(a.rect.x.total_cmp(&b.rect.x)))
+    };
+    if let Some(control) = remembered.or_else(launch).or_else(|| scope.first(top, left)) {
         focus(ui, control);
     }
 }
@@ -452,11 +466,11 @@ pub fn dispatch(ui: &AppWindow, action: Action) {
             let app = ui.global::<App>();
             let nav = ui.global::<Nav>();
             let pages = [
-                Page::Experiments,
-                Page::Settings,
                 Page::Home,
                 Page::Mods,
                 Page::Benchmark,
+                Page::Experiments,
+                Page::Settings,
             ];
             // While a switch fades, the next press counts from where it lands.
             let from = if nav.get_leaving() {

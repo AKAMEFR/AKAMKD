@@ -201,86 +201,94 @@ export component ShaderProgress inherits ShaderCard {
 }
 
 
-component DestinationKey inherits Pressable {
+// The first five entries and controller shoulders share the same order.
+component RailKey inherits Pressable {
     in property <string> label;
     in property <string> symbol;
     in property <bool> current;
     in property <bool> notify;
-    in property <bool> compact;
     accessible-role: tab;
-    accessible-label: root.symbol == "home" ? "AKAMKD" : Locale.t(root.label);
-    accessible-item-selected: current;
-    feedback: false;
-    focus-ring: false;
-    height: Ink.header-height;
+    accessible-label: Locale.t(root.label);
+    accessible-item-selected: root.current;
+    feedback: false; focus-ring: false;
     Rectangle {
-        height: 38px; width: parent.width - 4px;
-        border-radius: 9px;
-        background: root.current ? Ink.selected : root.hovered ? Ink.control : transparent;
-        border-color: Ink.focus-visible && root.has-focus ? Ink.focus : root.current ? Ink.accent.transparentize(76%) : transparent;
-        border-width: 1px;
+        width: parent.width - 14px; height: parent.height - 4px;
+        border-radius: 12px;
+        background: root.current ? Ink.accent : root.hovered ? Ink.control : transparent;
+        border-color: Ink.focus; border-width: Ink.focus-visible && root.has-focus ? 2px : 0px;
         animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
-        HorizontalLayout {
-            alignment: center; padding-left: 4px; padding-right: 4px; spacing: 7px;
-            if !root.compact || root.symbol == "home": VerticalLayout {
-                alignment: center;
-                Glyph { name: root.symbol; colour: root.current ? Ink.accent : Ink.muted; }
+        VerticalLayout {
+            alignment: center; spacing: 6px;
+            HorizontalLayout { alignment: center;
+                Glyph { name: root.symbol; width: 23px; height: 23px;
+                    colour: root.current ? Ink.on-accent : root.hovered ? Ink.text : Ink.muted; }
             }
-            Text {
-                text: Locale.t(root.label); color: root.current ? Ink.accent : root.hovered ? Ink.text : Ink.muted;
-                font-size: 13px; font-weight: Ink.semibold; vertical-alignment: center; overflow: elide;
-            }
+            Text { text: Locale.t(root.label); color: root.current ? Ink.on-accent : Ink.text;
+                horizontal-alignment: center; font-size: 11px; font-weight: Ink.semibold; overflow: elide; }
         }
-        if root.notify: Rectangle { x: parent.width - 7px; y: 1px; width: 6px; height: 6px; border-radius: 3px; background: Ink.ok; }
+        if root.notify: Rectangle { x: parent.width - 13px; y: 8px; width: 6px; height: 6px; border-radius: 3px; background: root.current ? Ink.on-accent : Ink.ok; }
+    }
+}
+
+export component NavigationRail inherits Rectangle {
+    callback switch(Page);
+    width: Nav.rail-width;
+    background: Ink.well;
+    border-top-left-radius: Ink.window-radius; border-bottom-left-radius: Ink.window-radius;
+    property <int> tab: Nav.leaving ? Nav.index-of(Nav.target) : App.main-tab;
+    property <bool> pad: Ink.controller-active && Nav.controller-family != ControllerFamily.disconnected;
+    property <length> pitch: clamp(52px, (root.height - 166px) / 5, 82px);
+    Rectangle { width: 1px; x: parent.width - 1px; background: Ink.line-soft; }
+    Path {
+        y: 19px; width: 42px; height: 37px; viewbox-width: 40; viewbox-height: 36; fill: Ink.accent;
+        commands: "M0 33 16 3H25L9 33ZM27 9 40 33H30L22 18ZM20 23 25 33H15Z";
+    }
+    VerticalLayout {
+        y: max(66px, (root.height - root.pitch * 5) / 2);
+        height: root.pitch * 5; width: parent.width;
+        RailKey { height: root.pitch; symbol: "home"; label: "Home"; current: root.tab == 0; activate => { root.switch(Page.home); } }
+        RailKey { height: root.pitch; symbol: "layers"; label: "Mods"; current: root.tab == 1; activate => { root.switch(Page.mods); } }
+        RailKey { height: root.pitch; symbol: "gauge"; label: "Benchmarks"; current: root.tab == 2; activate => { root.switch(Page.benchmark); } }
+        RailKey { height: root.pitch; symbol: "activity"; label: "Experiments"; notify: Lab.working; current: root.tab == 3; activate => { root.switch(Page.experiments); } }
+        RailKey { height: root.pitch; symbol: "sliders"; label: "Settings"; notify: App.announce-update; current: root.tab == 4; activate => { root.switch(Page.settings); } }
+    }
+    if root.pad: HorizontalLayout {
+        y: parent.height - 53px; height: 24px; alignment: center; spacing: 6px;
+        ShoulderHint { label: Nav.left-shoulder; available: root.tab > 0; }
+        ShoulderHint { label: Nav.right-shoulder; right: true; available: root.tab < 4; }
+    }
+    if !root.pad: HorizontalLayout {
+        y: parent.height - 42px; height: 14px; alignment: center; spacing: 4px;
+        for i in 5: Rectangle {
+            width: 5px; height: 12px; transform-rotation: 26deg; background: root.tab == i ? Ink.accent : Ink.line;
+        }
     }
 }
 
 export component Header inherits TitleBar {
-    callback switch(Page);
     height: Ink.header-height;
     background: Ink.page;
-    border-top-left-radius: Ink.window-radius; border-top-right-radius: Ink.window-radius;
-    property <int> tab: !Nav.leaving ? App.main-tab : Nav.target == Page.experiments ? 0 : Nav.target == Page.mods ? 3
-        : Nav.target == Page.benchmark || Nav.target == Page.details ? 4 : Nav.target == Page.home || Nav.target == Page.photos ? 2 : 1;
+    border-top-right-radius: Ink.window-radius;
     property <bool> showing-job: (App.page == Page.updates && App.activity == Activity.updating)
         || (App.setup-open && App.activity == Activity.setting-up)
         || (App.preparing && ((App.page == Page.home && App.activity == Activity.playing) || (App.page == Page.benchmark && App.benchmarking)));
     property <bool> busy: App.job != "" && !root.showing-job;
     property <bool> update: App.has-install && (App.update-offer != "" || App.restart-offered);
-    property <bool> controller: Ink.controller-active && Nav.controller-family != ControllerFamily.disconnected;
-    property <length> pitch: clamp(94px, (root.width - 548px - (root.controller ? 72px : 0px)) / 5, 136px);
-    property <bool> compact: root.pitch < 125px;
-    property <length> edge: (root.width - 5 * root.pitch) / 2;
-    out property <[length]> centres: [root.edge + 0.5 * root.pitch, root.edge + 1.5 * root.pitch,
-        root.edge + 2.5 * root.pitch, root.edge + 3.5 * root.pitch, root.edge + 4.5 * root.pitch];
-    out property <int> chosen: root.tab;
+    property <string> section: App.page == Page.profiles ? "Profiles" : App.page == Page.photos ? "Photos"
+        : App.page == Page.updates ? "Updates" : App.page == Page.logs ? "Diagnostics"
+        : App.page == Page.captures ? "Captures" : App.page == Page.bindings ? "Key bindings"
+        : App.page == Page.privacy ? "Privacy" : App.page == Page.reports ? "Reports"
+        : App.main-tab == 0 ? "Home" : App.main-tab == 1 ? "Mods" : App.main-tab == 2 ? "Benchmarks"
+        : App.main-tab == 3 ? "Experiments" : "Settings";
     Rectangle { y: parent.height - 1px; height: 1px; background: Ink.line-soft; }
-    if !root.busy: HorizontalLayout {
-        x: 24px; width: self.preferred-width; spacing: 9px;
-        VerticalLayout { alignment: center;
-            Path {
-                width: 33px; height: 30px; viewbox-width: 40; viewbox-height: 36; fill: Ink.accent;
-                commands: "M0 33 16 3H25L9 33ZM27 9 40 33H30L22 18ZM20 23 25 33H15Z";
-            }
-        }
-        VerticalLayout { alignment: center; Wordmark { size: 25px; } }
-    }
-    if root.busy: VerticalLayout { x: 20px; width: 156px; alignment: center; JobPill {} }
-    if root.update: UpdateButton { x: 184px; y: (parent.height - self.height) / 2; }
-    if root.controller: ShoulderHint { x: root.edge - 36px; label: Nav.left-shoulder; available: App.main-tab > 0; }
     HorizontalLayout {
-        x: root.edge; width: 5 * root.pitch; height: parent.height; spacing: 0px;
-        DestinationKey { width: root.pitch; compact: root.compact; symbol: "activity"; label: "Experiments"; notify: Lab.working; current: root.tab == 0; activate => { root.switch(Page.experiments); } }
-        DestinationKey { width: root.pitch; compact: root.compact; symbol: "sliders"; label: "Settings"; notify: App.announce-update; current: root.tab == 1; activate => { root.switch(Page.settings); } }
-        DestinationKey { width: root.pitch; compact: root.compact; symbol: "home"; label: "Home"; current: root.tab == 2; activate => { root.switch(Page.home); } }
-        DestinationKey { width: root.pitch; compact: root.compact; symbol: "layers"; label: "Mods"; current: root.tab == 3; activate => { root.switch(Page.mods); } }
-        DestinationKey { width: root.pitch; compact: root.compact; symbol: "gauge"; label: "Benchmarks"; current: root.tab == 4; activate => { root.switch(Page.benchmark); } }
-    }
-    if root.controller: ShoulderHint { x: root.width - root.edge + 4px; label: Nav.right-shoulder; right: true; available: App.main-tab < 4; }
-    if App.page != Page.bindings: VerticalLayout {
-        alignment: center;
-        width: min(202px, root.edge - root.controls-width - 30px - (root.controller ? 36px : 0px));
-        x: root.width - root.controls-width - self.width - 24px;
-        ProfileSwitcher {}
+        x: 24px; width: root.width - root.controls-width - 52px; spacing: 16px;
+        VerticalLayout { alignment: center; Wordmark { size: 27px; } }
+        Text { text: "/"; color: Ink.disabled; font-size: 18px; vertical-alignment: center; }
+        Text { text: Locale.t(root.section); color: Ink.muted; font-size: 14px; font-weight: Ink.medium; vertical-alignment: center; overflow: elide; }
+        Rectangle { horizontal-stretch: 1; }
+        if root.busy: VerticalLayout { alignment: center; JobPill {} }
+        if root.update: VerticalLayout { alignment: center; UpdateButton {} }
+        if App.page != Page.bindings: VerticalLayout { alignment: center; width: 182px; ProfileSwitcher {} }
     }
 }

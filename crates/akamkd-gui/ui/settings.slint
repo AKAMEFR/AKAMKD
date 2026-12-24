@@ -459,7 +459,7 @@ export component SettingsPage inherits Rectangle {
     }
 }
 
-// One entry of the Settings sidebar. The sidebar draws the selection under it and slides it between entries.
+// One destination in the settings menu.
 component NavItem inherits Pressable {
     in property <string> title;
     in property <string> icon;
@@ -470,7 +470,7 @@ component NavItem inherits Pressable {
     accessible-role: AccessibleRole.list-item; accessible-label: root.title; accessible-item-selected: root.selected;
     Rectangle {
         border-radius: Ink.control-radius;
-        background: !root.selected && root.hovered ? Ink.control : transparent;
+        background: root.selected ? Ink.selected : root.hovered ? Ink.control : transparent;
         border-width: Ink.focus-visible && root.has-focus ? 2px : 0px; border-color: Ink.focus;
         animate background { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
         HorizontalLayout {
@@ -487,88 +487,115 @@ component NavItem inherits Pressable {
     }
 }
 
-// The Settings sidebar: the title's settings by group, then the launcher's own pages. The selection is one pill that
-// slides to the chosen entry, as in Quick settings.
-export component SettingsNav inherits Rectangle {
-    property <length> pitch: 38px;
-    property <length> label: 30px;
-    property <length> gap: Ink.space-5;
-    property <bool> settings: App.page == Page.settings;
-    property <int> game: root.settings && App.settings-section == 0 && !App.settings-searching && App.config-error == "" ? App.group-index : -1;
-    property <int> own: App.page == Page.profiles ? 0 : root.settings && App.settings-section == 1 ? 1 : root.settings && App.settings-section == 2 ? 2
-        : App.page == Page.updates ? 3 : App.page == Page.logs || App.page == Page.captures ? 4 : App.page == Page.privacy ? 5 : root.settings && App.settings-section == 3 ? 6 : -1;
-    // A configuration that does not load shows one entry in place of the groups.
-    property <int> games: App.config-error != "" ? 1 : min(App.title-groups, App.groups.length);
-    property <int> devs: App.config-error != "" ? 0 : App.groups.length - root.games;
-    property <length> own-top: root.label + root.games * root.pitch + root.gap + root.label;
-    property <int> owns: App.controls-ready ? 7 : 6;
-    property <length> dev-top: root.own-top + root.owns * root.pitch + root.gap + root.label;
-    // The developer groups slide open under the switch's move down, and slide shut before they leave the list.
-    property <bool> closing;
-    property <float> dev-open: App.show-diagnostics && !root.closing && root.devs > 0 ? 1 : 0;
-    animate dev-open { duration: 260ms; easing: Motion.ease-out; enabled: Ink.motion; }
-    property <length> dev-block: root.gap + root.label + root.devs * root.pitch;
-    collapse := Timer { interval: 260ms; running: false; triggered => { self.running = false; App.toggle-diagnostics(false); root.closing = false; } }
-    // The switch for the developer settings stays last, under them when they show.
-    property <length> switch-y: root.own-top + root.owns * root.pitch + root.dev-block * root.dev-open + root.gap / 2;
-    height: root.switch-y + root.pitch;
-    function go(section: int) {
-        App.settings-section = section;
+component MenuSection inherits Text {
+    color: Ink.accent; font-family: Ink.mono-family; letter-spacing: 1.3px;
+    font-size: 12px; font-weight: Ink.medium; height: 30px; vertical-alignment: center;
+}
+
+component Directory inherits Action {
+    label: "All settings"; icon: "chevron-down"; icon-after: true;
+    target-height: 40px;
+    property <int> token;
+    activate => {
+        root.token = Ink.popup-seq; Ink.popup-seq += 1; Ink.active-popup = root.token;
+        directory.show(); Ink.popup-shown();
+    }
+    function dismiss() {
+        if Ink.active-popup == root.token { Ink.active-popup = 0; }
+        directory.close();
+    }
+    function section(index: int) {
+        App.settings-section = index;
         if App.settings-searching { App.settings-query = ""; App.search-settings(""); }
         if App.page != Page.settings { Nav.go(Page.settings); }
+        root.dismiss();
     }
-    if root.game >= 0 || root.own >= 0: Rectangle {
-        x: 0px; width: parent.width; height: root.pitch - 2px;
-        y: root.game >= root.games ? root.dev-top + (root.game - root.games) * root.pitch
-            : root.game >= 0 ? root.label + root.game * root.pitch : root.own-top + max(0, root.own) * root.pitch;
-        border-radius: Ink.control-radius;
-        background: Ink.selected;
-        animate y { duration: 260ms; easing: cubic-bezier(0.22, 1, 0.36, 1); enabled: Ink.motion; }
-        Rectangle { x: 0px; y: Ink.space-2; width: 3px; height: parent.height - Ink.space-2 * 2; border-radius: 1.5px; background: Ink.accent; }
+    function open-page(page: Page) {
+        root.dismiss();
+        Nav.go(page);
     }
-    Text { x: Ink.space-3; y: 0px; height: root.label; text: "GAME"; letter-spacing: 1px; color: Ink.disabled; font-size: Ink.caption-size; font-weight: Ink.semibold; vertical-alignment: center; }
-    if App.config-error != "": NavItem { x: 0px; y: root.label; width: parent.width; title: "Configuration"; icon: "alert"; selected: root.settings && App.settings-section == 0;
-        activate => { root.go(0); } }
-    Rectangle {
-        x: 0px; y: root.own-top + root.owns * root.pitch; width: parent.width; height: root.dev-block * root.dev-open;
-        clip: true;
-        if root.devs > 0: Text { x: Ink.space-3; y: root.gap; height: root.label; text: "Developer"; color: Ink.disabled; font-size: Ink.caption-size; font-weight: Ink.semibold; vertical-alignment: center; }
-        for g[i] in App.config-error == "" ? App.groups : []: NavItem {
-            x: 0px; y: root.gap + root.label + (i - root.games) * root.pitch; width: parent.width; visible: i >= root.games;
-            title: g; selected: i == root.game;
-            icon: g == "Profiling" ? "activity" : g == "Dev" ? "terminal" : "box";
-            activate => { App.select-group(g); root.go(0); }
+    property <bool> in-settings: App.page == Page.settings;
+    property <int> selected: root.in-settings && App.settings-section == 0 && !App.settings-searching ? App.group-index : -1;
+    property <int> groups: min(App.title-groups, App.groups.length);
+    directory := PopupWindow {
+        close-policy: PopupClosePolicy.no-auto-close;
+        x: -root.absolute-position.x; y: -root.absolute-position.y;
+        width: Ink.window-width; height: Ink.window-height;
+        forward-focus: dismiss-area;
+        dismiss-area := FocusScope {
+            focus-on-tab-navigation: false;
+            key-pressed(event) => { if event.text == Key.Escape { root.dismiss(); return accept; } reject }
+            TouchArea { clicked => { root.dismiss(); } }
+            MenuCard {
+                x: root.absolute-position.x; y: root.absolute-position.y + root.height + 6px;
+                width: 540px; height: min(458px, Ink.window-height - self.y - 12px);
+                TouchArea {}
+                HorizontalLayout {
+                    padding: 14px; spacing: 12px;
+                    ScrollView {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            alignment: start; spacing: 3px;
+                            MenuSection { text: "GAME"; }
+                            if App.config-error != "": NavItem { title: "Configuration"; icon: "alert"; activate => { root.section(0); } }
+                            for g[i] in App.config-error == "" ? App.groups : []: NavItem {
+                                visible: i < root.groups || App.show-diagnostics;
+                                title: g; selected: i == root.selected;
+                                icon: g == "General" ? "sliders" : g == "Paths" ? "folder" : g == "Graphics" ? "layers" : g == "Display" ? "monitor"
+                                    : g == "Input" ? "keyboard" : g == "Overlays" ? "gauge" : g == "System" ? "cpu" : g == "Discord" ? "discord"
+                                    : g == "Profiling" ? "activity" : g == "Dev" ? "terminal" : "box";
+                                activate => { App.select-group(g); root.section(0); }
+                            }
+                        }
+                    }
+                    Rectangle { width: 1px; background: Ink.line-soft; }
+                    ScrollView {
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            alignment: start; spacing: 3px;
+                            MenuSection { text: "AKAMKD"; }
+                            NavItem { title: "Profiles"; icon: "layers"; selected: App.page == Page.profiles; activate => { root.open-page(Page.profiles); } }
+                            NavItem { title: "Appearance"; icon: "contrast"; selected: root.in-settings && App.settings-section == 1; activate => { root.section(1); } }
+                            NavItem { title: "Import and export"; icon: "save"; selected: root.in-settings && App.settings-section == 2; activate => { root.section(2); } }
+                            NavItem { title: "Updates"; icon: "download"; dot: App.announce-update; selected: App.page == Page.updates; activate => { root.open-page(Page.updates); } }
+                            NavItem { title: "Diagnostics"; icon: "activity"; selected: App.page == Page.logs || App.page == Page.captures; activate => { root.open-page(Page.logs); } }
+                            NavItem { title: "Privacy"; icon: "shield"; selected: App.page == Page.privacy; activate => { root.open-page(Page.privacy); } }
+                            if App.controls-ready: NavItem { title: "Controls"; icon: "gamepad"; selected: root.in-settings && App.settings-section == 3; activate => { root.section(3); } }
+                            HorizontalLayout {
+                                height: 42px; padding-left: 12px; padding-right: 10px;
+                                Text { text: "Dev options"; color: Ink.muted; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                                VerticalLayout { alignment: center; Toggle { label: "Dev options"; checked: App.show-diagnostics; toggled(on) => { App.toggle-diagnostics(on); } } }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
-    for g[i] in App.config-error == "" ? App.groups : []: NavItem {
-        x: 0px; y: root.label + i * root.pitch; width: parent.width; visible: i < root.games;
-        title: g; selected: i == root.game;
-        icon: g == "General" ? "sliders" : g == "Paths" ? "folder" : g == "Graphics" ? "layers" : g == "Display" ? "monitor"
-            : g == "Input" ? "keyboard" : g == "Overlays" ? "gauge" : g == "System" ? "cpu" : g == "Discord" ? "discord"
-            : g == "Profiling" ? "activity" : g == "Dev" ? "terminal" : "box";
-        activate => { App.select-group(g); root.go(0); }
-    }
-    // Shows the Profiling and Dev groups.
-    Rectangle {
-        x: 0px; y: root.switch-y; width: parent.width; height: root.pitch - 2px;
-        HorizontalLayout {
-            padding-left: Ink.space-3; padding-right: Ink.space-2; spacing: Ink.space-3;
-            VerticalLayout { alignment: center; Glyph { name: "code"; colour: Ink.muted; } }
-            Text { text: "Dev options"; color: Ink.muted; font-size: Ink.label-size; font-weight: Ink.medium; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-            VerticalLayout { alignment: center; Toggle { checked: App.show-diagnostics && !root.closing; label: "Dev options";
-                toggled(v) => {
-                    if v { root.closing = false; collapse.running = false; App.toggle-diagnostics(true); }
-                    else if Ink.motion { root.closing = true; collapse.running = true; }
-                    else { App.toggle-diagnostics(false); }
-                } } }
+}
+
+export component SettingsToolbar inherits Rectangle {
+    height: Nav.tools-height;
+    HorizontalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; spacing: 10px;
+        VerticalLayout { alignment: center; Directory {} }
+        VerticalLayout { alignment: center; horizontal-stretch: 1; max-width: 440px;
+            TextField {
+                text <=> App.settings-query; placeholder: "Search settings"; label: "Search settings"; search: true;
+                edited(text) => {
+                    App.settings-section = 0;
+                    if App.page != Page.settings { Nav.go(Page.settings); }
+                    App.search-settings(text);
+                }
+            }
         }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; Action { label: "Profiles"; icon: "layers"; target-height: 40px;
+            kind: App.page == Page.profiles ? ActionKind.secondary : ActionKind.quiet; activate => { Nav.go(Page.profiles); } } }
+        VerticalLayout { alignment: center; Action { label: "Diagnostics"; icon: "activity"; target-height: 40px;
+            kind: App.page == Page.logs || App.page == Page.captures ? ActionKind.secondary : ActionKind.quiet; activate => { Nav.go(Page.logs); } } }
+        VerticalLayout { alignment: center; Action { label: "Updates"; icon: "download"; target-height: 40px;
+            kind: App.page == Page.updates ? ActionKind.secondary : ActionKind.quiet; activate => { Nav.go(Page.updates); } } }
     }
-    Text { x: Ink.space-3; y: root.own-top - root.label; height: root.label; text: "AKAMKD"; letter-spacing: 1px; color: Ink.disabled; font-size: Ink.caption-size; font-weight: Ink.semibold; vertical-alignment: center; }
-    NavItem { x: 0px; y: root.own-top; width: parent.width; title: "Profiles"; icon: "list"; selected: root.own == 0; activate => { Nav.go(Page.profiles); } }
-    NavItem { x: 0px; y: root.own-top + root.pitch; width: parent.width; title: "Appearance"; icon: "contrast"; selected: root.own == 1; activate => { root.go(1); } }
-    NavItem { x: 0px; y: root.own-top + root.pitch * 2; width: parent.width; title: "Import and export"; icon: "save"; selected: root.own == 2; activate => { root.go(2); } }
-    NavItem { x: 0px; y: root.own-top + root.pitch * 3; width: parent.width; title: "Updates"; icon: "download"; dot: App.announce-update; selected: root.own == 3; activate => { Nav.go(Page.updates); } }
-    NavItem { x: 0px; y: root.own-top + root.pitch * 4; width: parent.width; title: "Diagnostics"; icon: "activity"; selected: root.own == 4; activate => { Nav.go(Page.logs); } }
-    NavItem { x: 0px; y: root.own-top + root.pitch * 5; width: parent.width; title: "Privacy"; icon: "shield"; selected: root.own == 5; activate => { Nav.go(Page.privacy); } }
-    if App.controls-ready: NavItem { x: 0px; y: root.own-top + root.pitch * 6; width: parent.width; title: "Controls"; icon: "gamepad"; selected: root.own == 6; activate => { root.go(3); } }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Ink.line-soft; }
 }

@@ -11,8 +11,12 @@ export enum ControllerFamily { disconnected, xbox, play-station, nintendo }
 export global Nav {
     in property <ControllerFamily> controller-family;
     in-out property <int> cancel;
-    // The width of the sidebar beside Settings and the launcher's own pages: the controller starts on the page beside it.
-    out property <length> sidebar-width: 272px;
+    out property <length> rail-width: 100px;
+    out property <length> tools-height: 58px;
+    public pure function index-of(page: Page) -> int {
+        return page == Page.home || page == Page.photos ? 0 : page == Page.mods ? 1
+            : page == Page.benchmark || page == Page.details ? 2 : page == Page.experiments ? 3 : 4;
+    }
     // Where a tab switch lands, and whether the page is fading out before it.
     in-out property <Page> target;
     in-out property <bool> leaving;
@@ -82,7 +86,7 @@ export global App {
     callback save-bindings();
     callback discard-bindings();
     in-out property <Page> page;
-    out property <int> main-tab: root.page == Page.experiments ? 0 : root.page == Page.mods ? 3 : root.page == Page.benchmark || root.page == Page.details ? 4 : root.page == Page.home || root.page == Page.photos ? 2 : 1;
+    out property <int> main-tab: Nav.index-of(root.page);
     in property <Activity> activity;
     in property <bool> switching-profile;
     out property <bool> free: root.activity == Activity.idle && !Replay.busy && !root.switching-profile && !Mods.assets-busy && !Mods.build-busy && !root.cleaning;

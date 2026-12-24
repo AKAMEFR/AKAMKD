@@ -113,7 +113,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path previews | Out-Null
           & .\dist\AKAMKD-Windows-NVIDIA-x64\AKAMKD.exe gui --screenshot "$PWD\previews"
           if ($LASTEXITCODE -ne 0) { throw "Offscreen rendering failed ($LASTEXITCODE)" }
-          foreach ($page in "home", "settings", "profiles", "welcome-0", "welcome-1", "welcome-2", "welcome-3", "welcome-4") {
+          foreach ($page in "home", "settings", "profiles", "benchmark", "mods", "logs", "updates", "welcome-0", "welcome-1", "welcome-2", "welcome-3", "welcome-4") {
             if ((Get-Item "previews/$page.png").Length -eq 0) { throw "Empty preview for $page" }
           }
 
@@ -126,5 +126,9 @@ jobs:
             previews/home.png
             previews/settings.png
             previews/profiles.png
+            previews/benchmark.png
+            previews/mods.png
+            previews/logs.png
+            previews/updates.png
             previews/welcome-*.png
           retention-days: 7

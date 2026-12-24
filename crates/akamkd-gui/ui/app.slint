@@ -12,11 +12,11 @@ import { ShaderTotals } from "shaders.slint";
 import { Privacy, PrivacyPage, Permission, Record, LocalFile, FieldRow, DataRow } from "privacy.slint";
 import { Reports, ReportsPage, ReviewModal, DataModal, ReportItem, Note, TeamMessage, Cover, Offer } from "reports.slint";
 import { Page, Activity, ControllerFamily, Nav, PreviousBuild, UpdateStage, UpdateProgress, Mark, CheckAction, StepState, Component, SettingKind, ProfileItem, CheckPart, CheckItem, StepItem, SettingItem, Place, TransferItem, Override, LogItem, PhotoItem, BenchmarkSummary, BenchmarkRunItem, Callout, ControlsLayout, KeyCap, BindingRow, AchievementItem, App } from "launcher-model.slint";
-import { Header, StopAction } from "shell.slint";
+import { NavigationRail, Header, StopAction } from "shell.slint";
 import { HomePage } from "home.slint";
 import { PageIn, PageHeader, InstallCommand, StatusRow, RailItem } from "page-kit.slint";
 import { ProfilesPage } from "profiles.slint";
-import { SettingsPage, SettingsNav, BindingsPage } from "settings.slint";
+import { SettingsPage, SettingsToolbar, BindingsPage } from "settings.slint";
 import { WelcomePage } from "welcome.slint";
 import { BenchmarkPage } from "benchmarks.slint";
 import { AchievementsModal } from "achievements.slint";
@@ -32,112 +32,6 @@ export { PickWindow, SaveRow } from "pick.slint";
 export { ShaderWindow, ShaderTotals } from "shaders.slint";
 
 export { Page, Activity, ControllerFamily, Nav, PreviousBuild, UpdateStage, UpdateProgress, Mark, CheckAction, StepState, Component, SettingKind, ProfileItem, CheckPart, CheckItem, StepItem, SettingItem, Place, TransferItem, Override, LogItem, PhotoItem, BenchmarkSummary, BenchmarkRunItem, Callout, ControlsLayout, KeyCap, BindingRow, AchievementItem, App }
-
-// A string of lights at a fixed pitch, centred: a wider window adds bulbs rather than stretching them. White and green
-// by turns, red where they hang under [red-x, red-x + red-w]. Each glows a little brighter and dimmer at its own pace.
-// One bulb of the Christmas lights, with the wire from it to the next one.
-component LightBulb inherits Rectangle {
-    in property <int> index;
-    // How red it glows, 0 to 1: the chosen tab's bulbs are red, and the red glides through the others on a switch.
-    in property <float> redness;
-    in property <length> step;
-    in property <float> t;
-    in property <length> drop;
-    property <color> plain: mod(self.index, 2) == 0 ? #fff3d6 : #3ee07f;
-    property <color> base: #ff3347.mix(self.plain, self.redness);
-    // Each bulb's own pace and phase, from its index; red bulbs pulse faster and brighter.
-    property <float> pace: (1 + 1.6 * self.redness) * (0.7 + 0.6 * abs(sin(self.index * 37.1deg)));
-    property <float> glow: 0.5 + 0.5 * sin((self.t * self.pace + self.index * 1.7) * 1rad);
-    property <float> halo: 0.3 + 0.12 * self.glow + self.redness * (0.2 + 0.23 * self.glow);
-    width: 0px; height: 0px;
-    // The wire: up to the header halfway to the next bulb and down again. Only its length follows the gap.
-    if root.step > 0: Path {
-        x: 0px; y: 0px; width: root.step; height: 10px;
-        viewbox-width: 100; viewbox-height: 10;
-        commands: "M0 9 Q50 -7 100 9";
-        stroke: #1c3a24; stroke-width: 1.5px;
-        accessible-role: AccessibleRole.none;
-    }
-    Rectangle {
-        x: -13px; y: 7px; width: 26px; height: 33px;
-        Rectangle {
-            x: 0px; y: 2px + root.drop; width: 26px; height: 26px;
-            background: @radial-gradient(circle, root.base.with-alpha(root.halo) 0%, root.base.with-alpha(0) 70%);
-        }
-        // The lead and socket.
-        Rectangle { x: 12px; y: 0px; width: 2px; height: 2px + root.drop; background: #1c3a24; }
-        Rectangle { x: 11px; y: root.drop; width: 4px; height: 5px; border-radius: 1px; background: #24452d; }
-        // Bulb, hanging down, with a small highlight.
-        Rectangle {
-            x: 10px; y: 4px + root.drop; width: 6px; height: 11px; border-radius: 3px;
-            background: root.base.brighter(0.15 * root.glow * root.redness)
-                .mix(root.base.darker(0.25), root.redness + (1 - root.redness) * (0.9 + 0.1 * root.glow));
-            Rectangle { x: 1px; y: 2px; width: 1.5px; height: 3px; border-radius: 1px; background: #ffffff; opacity: 0.55; }
-        }
-    }
-}
-
-component ChristmasLights inherits Rectangle {
-    // The tabs' centres from left to right, and which of them is chosen.
-    in property <[length]> centres;
-    in property <int> chosen;
-    property <length> pitch: 32px;
-    // Both ends sit this far from the window's edges.
-    property <length> margin: 16px;
-    // The ends and the tabs' middles each have a bulb. Between two tabs the count is even, so every tab's bulb hangs
-    // lower than the two beside it.
-    property <[length]> anchors: [root.margin, root.centres[0], root.centres[1], root.centres[2], root.centres[3],
-        root.centres[4], root.width - root.margin];
-    property <[int]> counts: [
-        max(1, round((root.anchors[1] - root.anchors[0]) / root.pitch)),
-        max(2, 2 * round((root.anchors[2] - root.anchors[1]) / root.pitch / 2)),
-        max(2, 2 * round((root.anchors[3] - root.anchors[2]) / root.pitch / 2)),
-        max(2, 2 * round((root.anchors[4] - root.anchors[3]) / root.pitch / 2)),
-        max(2, 2 * round((root.anchors[5] - root.anchors[4]) / root.pitch / 2)),
-        max(1, round((root.anchors[6] - root.anchors[5]) / root.pitch))];
-    property <[int]> offsets: [0, root.counts[0], root.counts[0] + root.counts[1],
-        root.counts[0] + root.counts[1] + root.counts[2], root.counts[0] + root.counts[1] + root.counts[2] + root.counts[3],
-        root.counts[0] + root.counts[1] + root.counts[2] + root.counts[3] + root.counts[4],
-        root.counts[0] + root.counts[1] + root.counts[2] + root.counts[3] + root.counts[4] + root.counts[5]];
-    // The spacing at each fixed bulb, per bulb: the gaps on both sides averaged, so it changes smoothly through it.
-    property <[length]> slopes: [
-        (root.anchors[1] - root.anchors[0]) / root.counts[0],
-        (root.anchors[2] - root.anchors[0]) / (root.counts[0] + root.counts[1]),
-        (root.anchors[3] - root.anchors[1]) / (root.counts[1] + root.counts[2]),
-        (root.anchors[4] - root.anchors[2]) / (root.counts[2] + root.counts[3]),
-        (root.anchors[5] - root.anchors[3]) / (root.counts[3] + root.counts[4]),
-        (root.anchors[6] - root.anchors[4]) / (root.counts[4] + root.counts[5]),
-        (root.anchors[6] - root.anchors[5]) / root.counts[5]];
-    // Where bulb `j` of a stretch hangs: a smooth curve through the fixed bulbs, so the spacing never jumps.
-    pure function at(stretch: int, j: int) -> length {
-        let n = root.counts[stretch];
-        let u = j / n;
-        let a = root.anchors[stretch];
-        let b = root.anchors[stretch + 1];
-        return (2 * u * u * u - 3 * u * u + 1) * a + (u * u * u - 2 * u * u + u) * n * root.slopes[stretch]
-            + (3 * u * u - 2 * u * u * u) * b + (u * u * u - u * u) * n * root.slopes[stretch + 1];
-    }
-    // The red's place along the string, in bulbs: it glides to the chosen tab as the underline slides in the other themes.
-    property <float> red-at: root.offsets[root.chosen + 1];
-    animate red-at { duration: Motion.moderate; easing: Motion.ease-in-out; enabled: Ink.motion; }
-    property <float> t: Ink.clock;
-    height: 40px;
-    clip: true;
-    for stretch in 6: Rectangle {
-        for j in root.counts[stretch]: LightBulb {
-            property <int> at: root.offsets[stretch] + j;
-            x: root.at(stretch, j); y: 0px;
-            index: self.at; step: root.at(stretch, j + 1) - self.x; t: root.t;
-            // Counted from the first tab's bulb: those in line with a tab hang lower, the others higher.
-            drop: mod(self.at - root.counts[0] + 1000, 2) == 0 ? 4px : 0px;
-            redness: clamp(2 - abs(self.at - root.red-at), 0, 1);
-        }
-    }
-    LightBulb {
-        x: root.anchors[6]; y: 0px; index: root.offsets[6]; step: 0px; t: root.t; redness: 0;
-        drop: mod(root.offsets[6] - root.counts[0] + 1000, 2) == 0 ? 4px : 0px;
-    }
-}
 
 // Snow over the Christmas theme: flakes of a few sizes fall at their own speeds and sway a little. Positions come from
 // the clock alone, so nothing is kept per flake.
@@ -976,35 +870,10 @@ component LogsPage inherits Rectangle {
 
 // Settings and the launcher's own pages beside one sidebar, which stays put while the page beside it changes.
 component SettingsShell inherits Rectangle {
-    Rectangle {
-        x: 0px; width: Nav.sidebar-width; height: parent.height; background: Ink.well;
-        Rectangle { x: parent.width - 1px; width: 1px; height: 100%; background: Ink.line-soft; }
-    }
-    HorizontalLayout {
-        VerticalLayout {
-            width: Nav.sidebar-width; padding-left: 18px; padding-right: 14px; padding-top: Ink.space-6; padding-bottom: Ink.space-5; spacing: Ink.space-3;
-            HorizontalLayout {
-                height: 36px; spacing: 10px; alignment: start;
-                VerticalLayout { alignment: center; Glyph { name: "sliders"; colour: Ink.accent; width: 22px; height: 22px; } }
-                Text { text: Locale.t("Settings"); color: Ink.text; font-size: 21px; font-weight: Ink.bold; vertical-alignment: center; }
-            }
-            TextField {
-                text <=> App.settings-query; placeholder: "Search settings"; label: "Search settings"; search: true;
-                edited(text) => {
-                    App.settings-section = 0;
-                    if App.page != Page.settings { Nav.go(Page.settings); }
-                    App.search-settings(text);
-                }
-            }
-            ScrollView {
-                vertical-stretch: 1;
-                content-width: self.visible-width;
-                content-height: nav.height;
-                nav := SettingsNav { width: parent.width - 16px; }
-            }
-        }
+    VerticalLayout {
+        SettingsToolbar {}
         Rectangle {
-            horizontal-stretch: 1;
+            vertical-stretch: 1;
             if App.page == Page.settings: PageIn { SettingsPage {} }
             if App.page == Page.profiles: PageIn { ProfilesPage {} }
             if App.page == Page.logs: PageIn { LogsPage {} }
@@ -1325,21 +1194,25 @@ export component AppWindow inherits FramedWindow {
             if p >= 1 { self.running = false; }
         }
     }
-    // The Christmas clock: smooth enough for snow while it falls, slower when only the lights glow.
+    // Only advance the seasonal overlay while it is visible.
     Timer {
-        interval: 50ms; running: Ink.festive > 0 && Ink.motion;
+        interval: 50ms; running: Ink.festive >= 1 && Ink.snow && Ink.motion;
         triggered => { Ink.clock += 0.05; }
     }
     // A click on empty space leaves the field being typed in, as the field takes the focus back on its next click.
     TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { blur.focus(); } } }
     // A click anywhere the launcher does not take ends the opening.
     if !root.intro-over: TouchArea { clicked => { root.intro-done = true; } }
-    VerticalLayout {
+    HorizontalLayout {
         visible: !root.viewing-photo;
-        header := Header {
+        NavigationRail {
+            opacity: root.intro-home ? root.part(root.bar-run) : root.shell;
+            switch(page) => { root.switch-tab(page); }
+        }
+        VerticalLayout {
+        Header {
             opacity: root.intro-home ? root.part(root.bar-run) : root.shell;
             pressed-empty => { root.intro-done = true; }
-            switch(page) => { root.switch-tab(page); }
             action(command) => { root.handle-window-action(command); }
         }
         Rectangle { vertical-stretch: 1;
@@ -1444,13 +1317,9 @@ export component AppWindow inherits FramedWindow {
             VerticalLayout { alignment: center; IconButton { icon: "x"; quiet: true; size: 36px; colour: Ink.muted; accessible-label: "Dismiss"; activate => { App.message = ""; } } }
         }
     }
+    }
     if App.achievements-open: AchievementsModal {
         width: parent.width; height: parent.height;
-    }
-    // Christmas lights hang from the header's bottom edge over the page.
-    if Ink.festive > 0 && !root.viewing-photo: ChristmasLights {
-        y: Ink.header-height - 1px; width: parent.width; opacity: Ink.festive * header.opacity;
-        centres: header.centres; chosen: header.chosen;
     }
     if Ink.festive >= 1 && Ink.snow && Ink.motion: Snow { width: parent.width; height: parent.height; opacity: Ink.festive; }
     if App.rt-warning-open: RtWarningModal {

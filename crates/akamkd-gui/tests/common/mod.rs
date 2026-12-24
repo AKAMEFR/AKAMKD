@@ -25,8 +25,8 @@ fn root_item(ui: &AppWindow) -> ItemRc {
     ItemRc::new(WindowInner::from_pub(ui.window()).component(), 0)
 }
 
-/// Header tab rectangles as `(label, x, width)` in window coordinates.
-pub fn tab_rects(ui: &AppWindow) -> Vec<(String, f32, f32)> {
+/// Rail tab rectangles as `(label, x, y, width, height)` in window coordinates.
+pub fn tab_rects(ui: &AppWindow) -> Vec<(String, f32, f32, f32, f32)> {
     let mut out = Vec::new();
     walk(&root_item(ui), &mut |item| {
         if item.accessible_role() == AccessibleRole::Tab
@@ -34,8 +34,8 @@ pub fn tab_rects(ui: &AppWindow) -> Vec<(String, f32, f32)> {
         {
             let g = item.geometry();
             let o = item.map_to_window(g.origin);
-            if g.size.width > 0.0 && o.y < 64.0 {
-                out.push((label.to_string(), o.x, g.size.width));
+            if g.size.width > 0.0 && g.size.height > 0.0 && o.x < 100.0 {
+                out.push((label.to_string(), o.x, o.y, g.size.width, g.size.height));
             }
         }
         true

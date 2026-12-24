@@ -17,7 +17,7 @@ members = [
 exclude = ["tests/fixtures", "mods/example-mod"]
 
 [workspace.package]
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 rust-version = "1.100"
 license = "GPL-3.0-or-later"

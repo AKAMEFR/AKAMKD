@@ -19,10 +19,6 @@ fn click(ui: &AppWindow, x: f32, y: f32) {
     window.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
 }
 
-fn tab_center_x(ui: &AppWindow, label: &str) -> f32 {
-    common::tab_center(ui, label).0
-}
-
 #[test]
 fn one_click_on_each_tab_opens_its_page_after_the_opening() {
     let surface = Offscreen::new(1280, 800).expect("offscreen window");
@@ -38,14 +34,14 @@ fn one_click_on_each_tab_opens_its_page_after_the_opening() {
     surface.frame();
 
     let tabs = [
-        (tab_center_x(&ui, "Mods"), Page::Mods),
-        (tab_center_x(&ui, "Settings"), Page::Settings),
-        (tab_center_x(&ui, "Experiments"), Page::Experiments),
-        (tab_center_x(&ui, "Benchmarks"), Page::Benchmark),
-        (tab_center_x(&ui, "AKAMKD"), Page::Home),
+        (common::tab_center(&ui, "Mods"), Page::Mods),
+        (common::tab_center(&ui, "Settings"), Page::Settings),
+        (common::tab_center(&ui, "Experiments"), Page::Experiments),
+        (common::tab_center(&ui, "Benchmarks"), Page::Benchmark),
+        (common::tab_center(&ui, "Home"), Page::Home),
     ];
-    for (x, _) in tabs {
-        click(&ui, x, 32.0);
+    for ((x, y), _) in tabs {
+        click(&ui, x, y);
     }
 
     let expected: Vec<Page> = tabs.iter().map(|(_, page)| *page).collect();
@@ -53,29 +49,27 @@ fn one_click_on_each_tab_opens_its_page_after_the_opening() {
 }
 
 #[test]
-fn header_centers_akamkd_with_symmetric_wings_and_no_overlap() {
+fn navigation_rail_fits_and_follows_the_controller_order() {
     let surface = Offscreen::new(1360, 860).expect("offscreen window");
     let ui = AppWindow::new().expect("window");
     ui.global::<Ink>().set_motion(false);
     ui.invoke_skip_intro();
-    ui.global::<App>().set_profile("personal".into());
     ui.show().expect("show");
-    surface.frame();
-
-    let rects = common::tab_rects(&ui);
-    assert_eq!(
-        rects.iter().map(|(n, _, _)| n.as_str()).collect::<Vec<_>>(),
-        vec!["Experiments", "Settings", "AKAMKD", "Mods", "Benchmarks"]
-    );
-    let (_, home_x, home_w) = rects[2];
-    let home_cx = home_x + home_w / 2.0;
-    assert!((home_cx - 680.0).abs() <= 1.0, "AKAMKD center {home_cx} must sit on 680");
-
-    let settings_right = rects[1].1 + rects[1].2;
-    let mods_left = rects[3].1;
-    let left_gap = home_x - settings_right;
-    let right_gap = mods_left - (home_x + home_w);
-    assert!((left_gap - right_gap).abs() <= 1.0, "flanking gaps differ: {left_gap} vs {right_gap}");
+    for (width, height) in [(1360, 860), (1100, 700), (1920, 1080)] {
+        surface.resize(width, height);
+        surface.frame();
+        let rects = common::tab_rects(&ui);
+        assert_eq!(
+            rects.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+            ["Home", "Mods", "Benchmarks", "Experiments", "Settings"]
+        );
+        let mut bottom = 56.0;
+        for (name, x, y, w, h) in rects {
+            assert!(x >= 0.0 && x + w <= 100.5 && y >= bottom && h >= 44.0, "rail overlap at {name}");
+            bottom = y + h;
+        }
+        assert!(bottom <= height as f32 - 40.0);
+    }
 }
 
 #[test]
@@ -91,10 +85,10 @@ fn a_click_during_the_opening_acts_and_ends_it() {
     surface.frame();
     assert!(!ui.get_intro_over(), "the opening plays");
 
-    let settings_x = tab_center_x(&ui, "Settings");
-    click(&ui, settings_x, 32.0);
+    let (settings_x, settings_y) = common::tab_center(&ui, "Settings");
+    click(&ui, settings_x, settings_y);
 
-    // The tab fades out for 220 ms before it opens.
+    // The tab fades out for 105 ms before it opens.
     surface.advance(std::time::Duration::from_millis(250));
     surface.frame();
 
@@ -108,8 +102,8 @@ fn a_click_on_the_page_or_a_key_ends_the_opening() {
     let ui = AppWindow::new().expect("window");
     ui.show().expect("show");
     ui.invoke_play_intro();
-    // An empty spot on the left side of the header, left of the centered tabs.
-    click(&ui, 100.0, 32.0);
+    // A clear spot between the page name and the profile.
+    click(&ui, 510.0, 32.0);
     assert!(ui.get_intro_over(), "a click on the page must end the opening");
 
     let ui = AppWindow::new().expect("window");

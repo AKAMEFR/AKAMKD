@@ -44,11 +44,11 @@ component QuickSettingsPicker inherits Pressable {
         key-pressed(event) => { if event.text == Key.Escape { gone.running = false; root.leaving = false; if Ink.active-popup == root.popup-token { Ink.active-popup = 0; } menu.close(); return accept; } reject }
         TouchArea { clicked => { root.leave(); } }
         MenuCard {
-            // It ends above the window's bottom edge; with more displays and cards than fit, it scrolls.
-            width: 316px; height: min(body.preferred-height, max(120px, Ink.window-height - self.y - Ink.space-4));
-            // On whole pixels: its fade draws it on a layer that snaps to them, so it would shift a hair as it ends.
-            x: round((root.absolute-position.x + (root.width - self.width) / 2) / 1px) * 1px; y: round((root.absolute-position.y + root.height + Ink.space-2) / 1px) * 1px;
-            grow-x: self.width / 2; grow-y: 0px; leaving: root.leaving;
+            // The launch controls sit at the foot of the poster. Open upward and scroll long lists.
+            width: 316px; height: min(body.preferred-height, max(100px, root.absolute-position.y - Ink.space-6));
+            x: round((root.absolute-position.x + (root.width - self.width) / 2) / 1px) * 1px;
+            y: round((root.absolute-position.y - self.height - Ink.space-2) / 1px) * 1px;
+            grow-x: self.width / 2; grow-y: self.height; leaving: root.leaving;
             TouchArea {}
             scroll := ScrollView {
             width: parent.width; height: parent.height;
@@ -359,24 +359,23 @@ component SessionPanel inherits Rectangle {
     background: Ink.raised;
     border-radius: Ink.card-radius; border-width: 1px; border-color: Ink.line-soft;
     VerticalLayout {
-        padding: 10px; spacing: 6px;
+        padding: 12px; spacing: 5px;
         HorizontalLayout {
-            padding-left: 16px; padding-right: 3px; height: 39px;
-            Text { text: "Activity"; font-weight: Ink.bold; font-size: 18px; color: Ink.text; vertical-alignment: center; }
-            Rectangle { horizontal-stretch: 1; }
-            Action { kind: ActionKind.quiet; label: "Profiles"; icon: "layers"; target-height: 36px; font-size: 13px;
-                activate => { Nav.go(Page.profiles); } }
-            Action { kind: ActionKind.quiet; label: "Diagnostics"; icon: "terminal"; target-height: 36px; font-size: 13px;
-                activate => { Nav.go(Page.logs); } }
+            padding-left: 14px; padding-right: 10px; height: 32px; spacing: 10px;
+            Text { text: "ACTIVITY"; font-family: Ink.mono-family; letter-spacing: 1.5px; font-size: 13px; font-weight: Ink.medium; color: Ink.accent; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Rectangle { height: 1px; background: Ink.line; } horizontal-stretch: 1; }
         }
-        Rectangle { height: 1px; background: Ink.line-soft; }
         HorizontalLayout {
-            vertical-stretch: 1; spacing: 2px;
+            vertical-stretch: 1; spacing: 3px;
             SessionCell { label: "Play time"; symbol: "clock"; value: App.play-time; enabled: false; }
             SessionCell { label: "Last played"; symbol: "activity"; value: App.last-played; enabled: App.has-last;
                 warning: App.has-last && App.last-bad; activate => { App.open-run-log(); }
                 if App.has-last: Tooltip { text: @markdown("\{App.last-title}  \{App.last-detail}"); }
             }
+        }
+        Rectangle { height: 1px; background: Ink.line-soft; }
+        HorizontalLayout {
+            vertical-stretch: 1; spacing: 3px;
             SessionCell { label: "Achievements"; symbol: "trophy"; value: App.achievements-count; progress: App.achievements-ratio;
                 activate => { App.open-achievements(); } }
             SessionCell { label: "Photos"; symbol: "image"; value: App.photo-count;
@@ -389,7 +388,13 @@ component PerformancePanel inherits Rectangle {
     background: Ink.raised;
     border-radius: Ink.card-radius; border-width: 1px; border-color: Ink.line-soft;
     VerticalLayout {
-        padding: 7px; spacing: 3px;
+        padding: 10px; spacing: 2px;
+        HorizontalLayout {
+            padding-left: 16px; padding-right: 12px; height: 40px; spacing: 10px;
+            Text { text: "SHORTCUTS"; font-family: Ink.mono-family; letter-spacing: 1.5px; font-size: 13px;
+                font-weight: Ink.medium; color: Ink.accent; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Rectangle { height: 1px; background: Ink.line; } horizontal-stretch: 1; }
+        }
         Shortcut {
             symbol: "cpu"; label: "Graphics";
             value: App.gpu >= 0 && App.gpu < App.gpus.length ? App.gpus[App.gpu] : "Display settings";
@@ -402,6 +407,13 @@ component PerformancePanel inherits Rectangle {
                 : App.benchmark-summary.fps + " FPS" + (App.benchmark-summary.low == "" ? "" : "   ·   1% low  " + App.benchmark-summary.low);
             activate => { Nav.go(Page.benchmark); }
         }
+        HorizontalLayout {
+            height: 44px; spacing: 8px; padding: 2px;
+            Action { label: "Profiles"; icon: "layers"; target-height: 40px; horizontal-stretch: 1; horizontal-padding: 10px; font-size: 13px;
+                activate => { Nav.go(Page.profiles); } }
+            Action { label: "Diagnostics"; icon: "terminal"; target-height: 40px; horizontal-stretch: 1; horizontal-padding: 10px; font-size: 13px;
+                activate => { Nav.go(Page.logs); } }
+        }
     }
 }
 
@@ -410,19 +422,24 @@ component LaunchPanel inherits Rectangle {
     in property <float> actions;
     property <bool> playing: App.activity == Activity.playing;
     property <bool> preparing: App.preparing && root.playing;
-    property <length> inset: clamp(32px, root.width * 0.05, 96px);
-    clip: true; border-radius: 18px; background: #101329;
+    property <length> inset: clamp(26px, root.width * 0.06, 65px);
+    clip: true; border-radius: Ink.card-radius; background: #101329;
+    // Keep the horizon above the title, even at the minimum window size.
     Image {
         source: @image-url("../assets/brand/sundown.svg");
-        width: 100%; height: 100%; image-fit: cover;
+        width: max(parent.height * 2.08, parent.width * 1.74); height: self.width * 520 / 1440;
+        x: max(parent.width - self.width, parent.width * 0.58 - self.width * 0.72);
+        y: min(0px, parent.height * 0.27 - self.height * 0.39); image-fit: fill;
     }
     Rectangle {
-        width: 100%; height: 100%; border-radius: 18px;
-        border-width: 1px; border-color: #ffffff1a;
+        background: @linear-gradient(180deg, #0d102000 26%, #0c0f1b1a 39%, #0c0f1be6 65%, #0c0f1b 77%);
+    }
+    Rectangle {
+        border-radius: Ink.card-radius; border-width: 1px; border-color: #ffffff22;
     }
     if !root.preparing: VerticalLayout {
-        x: root.inset; y: 0px; width: min(515px, root.width * 0.47); height: parent.height;
-        alignment: center;
+        x: root.inset; y: 0px; width: root.width - root.inset * 2; height: root.height;
+        alignment: end; padding-bottom: root.inset;
         HorizontalLayout {
             alignment: start; spacing: 9px; height: 18px; opacity: root.words;
             VerticalLayout { alignment: center; Rectangle {
@@ -431,9 +448,9 @@ component LaunchPanel inherits Rectangle {
             Text { text: root.playing ? "IN SESSION" : App.ready ? "READY TO PLAY" : "SETUP REQUIRED";
                 color: #fffcf4; font-family: Ink.mono-family; letter-spacing: 1.6px; font-size: 12px; font-weight: Ink.medium; vertical-alignment: center; }
         }
-        Rectangle { height: clamp(8px, root.height * 0.042, 22px); }
+        Rectangle { height: 5px; }
         HorizontalLayout { alignment: start; opacity: root.words;
-            Wordmark { size: clamp(74px, root.height * 0.235, 119px); ink: #fffbf0; accessible-role: text; accessible-label: "AKAMKD"; }
+            Wordmark { size: min(min(root.width * 0.193, root.height * 0.172), 142px); ink: #fffbf0; accessible-role: text; accessible-label: "AKAMKD"; }
         }
         HorizontalLayout {
             opacity: root.words; spacing: 9px; height: 24px;
@@ -441,11 +458,11 @@ component LaunchPanel inherits Rectangle {
             Text { text: Locale.t("Profile") + "   /   " + App.profile; color: #e9e9fa; font-size: 15px;
                 vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
         }
-        Rectangle { height: clamp(16px, root.height * 0.081, 42px); }
+        Rectangle { height: clamp(16px, root.height * 0.043, 38px); }
         HorizontalLayout {
             spacing: 12px; height: 48px; opacity: root.actions; alignment: start;
             if !root.playing: PrimaryButton {
-                min-width: 192px; target-height: 48px; corner-radius: 10px; horizontal-padding: 21px;
+                min-width: clamp(188px, root.width * 0.37, 308px); target-height: 48px; corner-radius: Ink.control-radius; horizontal-padding: 21px;
                 font-size: 16px; icon-size: 18px; icon-gap: 9px;
                 label: App.ready ? "Play" : "Review setup";
                 icon: App.ready ? "play" : "checklist"; enabled: App.free;
@@ -456,8 +473,8 @@ component LaunchPanel inherits Rectangle {
         }
     }
     if root.preparing: ShaderProgress {
-        x: root.inset; width: min(610px, root.width * 0.56);
-        y: (parent.height - self.height) / 2; height: self.preferred-height; controls: true;
+        x: root.inset; width: root.width - 2 * root.inset;
+        y: max(0px, parent.height - self.height - root.inset); height: self.preferred-height; controls: true;
     }
 }
 
@@ -465,19 +482,19 @@ export component HomePage inherits Rectangle {
     in property <float> words: 1;
     in property <float> actions: 1;
     in property <float> card: 1;
-    property <length> gutter: clamp(18px, root.width * 0.022, 44px);
-    property <length> gap: root.height < 630px ? 12px : 18px;
-    property <length> stats: clamp(144px, root.height * 0.245, 204px);
-    property <length> stage: max(0px, root.height - root.gutter - 2 * root.gap - root.stats - 56px);
+    property <length> gutter: clamp(16px, root.width * 0.021, 38px);
+    property <length> gap: clamp(12px, root.height * 0.024, 24px);
+    property <length> stage: max(0px, root.height - root.gutter - root.gap - 56px);
+    property <length> side: clamp(350px, root.width * 0.355, 560px);
     LaunchPanel {
-        x: root.gutter; y: root.gutter; width: root.width - 2 * root.gutter; height: root.stage;
+        x: root.gutter; y: root.gutter; width: root.width - 2 * root.gutter - root.side - root.gap; height: root.stage;
         words: root.words; actions: root.actions;
     }
-    HorizontalLayout {
-        x: root.gutter; y: root.gutter + root.stage + root.gap;
-        width: root.width - 2 * root.gutter; height: root.stats; spacing: root.gap; opacity: root.card;
-        SessionPanel { horizontal-stretch: 1; }
-        PerformancePanel { width: 34%; }
+    VerticalLayout {
+        x: root.width - root.gutter - root.side; y: root.gutter; width: root.side; height: root.stage;
+        spacing: root.gap; opacity: root.card;
+        SessionPanel { vertical-stretch: 1; }
+        PerformancePanel { vertical-stretch: 1; }
     }
     HorizontalLayout {
         x: root.gutter; y: root.height - 56px; width: root.width - 2 * root.gutter; height: 40px; spacing: 8px;
